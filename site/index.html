@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101712">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>PickleHub — Club Manager</title>
+  <meta name="description" content="Fair pickleball court rotations, live scoring, and competitive club rankings.">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="top-inner"><a class="brand" href="#play" aria-label="PickleHub home"><img src="/icon-192.png" alt=""><span>Pickle<span class="lime">Hub</span></span></a><div class="top-actions"><span id="connection" class="pill demo"></span><button class="button small" id="club-button"></button></div></div></header>
+  <main id="screen"></main>
+  <nav class="navigation" id="tabs" aria-label="Main navigation"></nav>
+  <div role="status" id="toast" hidden></div>
+  <dialog id="dialog"></dialog>
+</body>
+</html>
