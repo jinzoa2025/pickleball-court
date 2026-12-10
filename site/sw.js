@@ -1,4 +1,4 @@
-const CACHE = 'picklehub-v1'
+const CACHE = 'picklehub-v2'
 const FILES = ['/', '/index.html', '/style.css', '/app.js', '/model.js', '/cloud.js', '/manifest.webmanifest', '/court.webp', '/icon-192.png', '/icon-512.png']
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)))

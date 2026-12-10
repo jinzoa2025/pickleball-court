@@ -27,6 +27,7 @@ async function authorized(request, key) {
 function validState(state) {
   if (!state || !Array.isArray(state.players) || !Array.isArray(state.history) ||
       !Array.isArray(state.courts) || !Array.isArray(state.audit) || !state.settings ||
+      (state.paused !== undefined && !Array.isArray(state.paused)) ||
       !Number.isFinite(state.session) || !Number.isSafeInteger(state.round)) return false
   const players = new Set()
   for (const p of state.players) {
@@ -47,7 +48,7 @@ function validState(state) {
   const matchIds = new Set()
   const slots = new Set()
   const activePlayers = new Set()
-  for (const matches of [state.courts, state.history]) {
+  for (const matches of [state.courts, state.history, state.paused || []]) {
     const active = matches === state.courts
     for (const m of matches) {
       if (!m || typeof m.id !== 'string' || matchIds.has(m.id) || !Array.isArray(m.teams) || m.teams.length !== 2 ||
@@ -58,7 +59,9 @@ function validState(state) {
       if (new Set(participants).size !== 4 || !participants.every(id => players.has(id))) return false
       matchIds.add(m.id)
       if (!active) {
-        if (![0, 1].includes(m.winner) || !Number.isFinite(m.ended)) return false
+        if (matches === state.history) {
+          if (![0, 1].includes(m.winner) || !Number.isFinite(m.ended)) return false
+        } else if (!Number.isFinite(m.pausedAt)) return false
         continue
       }
       if (!Number.isInteger(m.slot) || m.slot < 1 || m.slot > s.courts || slots.has(m.slot) ||

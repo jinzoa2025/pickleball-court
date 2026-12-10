@@ -10,9 +10,13 @@ Serve the `site/` folder with a static HTTP server. For example, run `python3 -m
 
 1. Add players and set their attendance in **Players**.
 2. In **Settings**, choose court count, match format, draw mode and scoring. Rally scoring awards a point on every rally. Side-out scoring awards points to the serving team and tracks first and second serves.
-3. In **Play**, shuffle for the open courts and review the draw. Assign the draw to start matches. Use a court’s **Details** to review the draw and adjust its players before scoring. An adjustment requires a reason, which is recorded with the match.
+3. In **Play**, review the automatic **Up next** lineup or shuffle for another draw. Assign the lineup once a court is open. Use a court’s **Details** to review the draw and adjust its players before scoring. An adjustment requires a reason, which is recorded with the match.
 4. Tap the rally winner, use **Undo** to correct a rally, and save the result when the target and winning margin are met. The players rejoin the queue and the result appears in **History**.
 5. Open **Rankings** to see lifetime Elo and select a player for match format, teammate, streak and rating history.
+
+Changing the court count takes effect immediately. Matches from closed courts retain their scores in the paused list and their players rejoin the queue. Resume a paused match when an enabled court and all four players are available.
+
+For a roster you have permission to copy from Reclub, choose **Players → Import roster** and paste one name per line. Optionally add `M` or `F` as a comma-separated second column. Review the entries before adding them. Import uses the pasted text, and live sync requires access through Reclub’s Developer Partner Program.
 
 Mixed doubles requires one male and one female per team. The gender-separated format fills courts with men’s or women’s matches. Open doubles has no gender constraint. Smart and competitive draws sample eligible lineups, score them against the configured rules and select randomly among near-best samples. Ranked wins apply a team-average Elo calculation with K=32 to each player. The first 10 ranked matches are provisional.
 
@@ -36,4 +40,4 @@ Install from **Settings → Install app**, or use the browser’s Add to Home Sc
 - **Core and competitive open play** — roster, attendance, courts, fair draws, ranked/casual scoring, match logs and analytics.
 - **Club access** — individual organizer and scorer accounts, QR check-in and a read-only spectator view.
 - **Competition formats** — court ladders, rotating-partner round robins, tournaments and seasonal standings.
-- **Integrations** — reviewed roster imports and authorized external rating integrations.
+- **Integrations** — authorized live roster and external rating integrations.

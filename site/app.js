@@ -1,4 +1,4 @@
-import { formats, modes, available, assign, demoClub, division, expected, finish, planDraw, playerBy, rally, ratingOf, undoRally, winnerOf, winRate, validTeams } from './model.js'
+import { formats, modes, available, assign, demoClub, division, expected, finish, openSlots, planDraw, playerBy, rally, ratingOf, resumeMatch, resumeSlot, setCourtCount, undoRally, winnerOf, winRate, validTeams } from './model.js'
 import * as cloud from './cloud.js'
 
 const icons = {
@@ -26,7 +26,10 @@ let historyPeriod = 'all'
 let noticeTimer
 let installEvent
 let syncError = ''
-let generation = 0
+let previousPage
+let previousLineup
+let importRows = []
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function state() { return cloud.active ? cloud.club.state : demo }
 function notify(message) {
@@ -49,8 +52,6 @@ function mutate(change) {
     demo = next
     localStorage.setItem(demoKey, JSON.stringify(demo))
   }
-  pendingDraw = null
-  generation++
   render()
   if (typeof message === 'string') notify(message)
   void sync()
@@ -84,6 +85,10 @@ function header() {
   document.querySelector('#club-button').textContent = cloud.active ? 'Club settings' : 'Connect club'
 }
 
+function motion(element, frames, options) {
+  if (element && !reducedMotion.matches) element.animate(frames, options)
+}
+
 function render() {
   header()
   const page = location.hash.slice(1) in labels ? location.hash.slice(1) : 'play'
@@ -92,6 +97,19 @@ function render() {
   tabs.innerHTML = Object.entries(labels).map(([id, label]) => '<a href="#' + id + '" class="' + (id === page ? 'active' : '') + '"' +
     (id === page ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + icons[id] + '</span>' + label + '</a>').join('')
   screen.innerHTML = ({ play, players, rankings, history, settings })[page](club)
+  const lineup = screen.querySelector('.draw-preview')
+  const lineupKey = lineup?.dataset.lineup
+  if (page !== previousPage) {
+    const intro = screen.querySelector('.hero-copy, .page-heading')
+    motion(intro, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 320, easing: 'cubic-bezier(.2,.75,.3,1)' })
+  }
+  if (lineupKey && lineupKey !== previousLineup) {
+    motion(lineup, [{ opacity: .45, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 260, easing: 'cubic-bezier(.2,.75,.3,1)' })
+  }
+  previousPage = page
+  previousLineup = lineupKey
   if (previousControls?.action) {
     const same = [...screen.querySelectorAll('[data-action]')].find(control =>
       control.dataset.action === previousControls.action && control.dataset.id === previousControls.id &&
@@ -122,35 +140,69 @@ function matchCard(club, match) {
       '" aria-label="Team ' + (side + 1) + ' wins rally on court ' + match.slot + '" ' + (winner !== null ? 'disabled' : '') + '>' +
       (match.scoring === 'rally' ? '+ Point' : 'Won rally') + '</button></div>'
   }).join('')
-  return '<article class="court"><div class="court-head"><h3><span class="dot"></span>Court ' + match.slot + '</h3><span>' +
+  return '<article class="court" data-match="' + match.id + '"><div class="court-head"><h3><span class="dot"></span>Court ' + match.slot + '</h3><span>' +
     (match.ranked ? 'Ranked' : 'Casual') + ' · ' + formats[match.format] + '</span></div><div class="sides">' + sides + '</div>' +
     '<div class="court-foot"><span>' + (winner === null ? 'To ' + match.target + ' · Win by ' + match.winBy : 'Team ' + (winner + 1) + ' wins') +
     '</span><div>' + (match.events.length ? iconButton('Undo', 'undo', data) : '') +
     (winner === null ? iconButton('Details', 'details', data) : iconButton('Save result', 'finish', data, true)) + '</div></div></article>'
 }
 
+function drawKey(club, queue, slots) {
+  return JSON.stringify([cloud.active, club.session, club.settings, slots,
+    queue.map(p => [p.id, p.rating, p.today, p.waitSince, p.sitOuts]),
+    [...club.history, ...club.courts].slice(-40).map(match => match.teams)])
+}
+
+function rememberDraw(club, draw, queue = available(club), slots = openSlots(club)) {
+  pendingDraw = { key: drawKey(club, queue, slots), draw }
+  return draw
+}
+
+function nextDraw(club, queue, slots, redraw = false) {
+  const key = drawKey(club, queue, slots)
+  if (!redraw && pendingDraw?.key === key) return pendingDraw.draw
+  const draw = planDraw(club, Math.random, slots.length ? slots : [null])
+  return rememberDraw(club, draw, queue, slots)
+}
+
+function courtCount(club, id) {
+  return '<label class="court-capacity" for="' + id + '"><span>Courts</span><select id="' + id + '" aria-label="Available courts" data-setting="courts">' +
+    options({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6 }, club.settings.courts) + '</select></label>'
+}
+
+function pausedMatches(club) {
+  return (club.paused || []).map(match => '<div class="paused-match"><div><strong>Paused · ' + match.score.join('–') +
+    '</strong><small>' + match.teams.map(team => team.map(id => nameOf(club, id)).join(' + ')).join(' vs ') + '</small></div>' +
+    iconButton('Resume', 'resume', 'data-id="' + match.id + '" ' + (resumeSlot(club, match) ? '' : 'disabled title="An open court and all four players are required"')) + '</div>').join('')
+}
+
 function play(club) {
   const queue = available(club)
   const courts = [...club.courts].sort((a, b) => a.slot - b.slot)
   const finished = club.history.filter(match => match.ended >= club.session).length
-  const draw = pendingDraw?.generation === generation ? pendingDraw.draw : null
-  const allBusy = courts.length >= club.settings.courts
+  const slots = openSlots(club)
+  const draw = nextDraw(club, queue, slots)
   return '<section class="hero"><div class="hero-copy"><span class="hero-kicker"><span class="dot"></span> CLUB SESSION</span><h1>Ready to play.</h1>' +
     '<p>' + (cloud.active ? 'Club open play' : 'Open play · Sample club') + ' <span>·</span> ' + formats[club.settings.format] + '</p></div></section>' +
     '<section class="metrics" aria-label="Session totals">' + metric('Present', club.players.filter(p => p.status === 'present').length) +
     metric('Courts', courts.length + '/' + club.settings.courts) + metric('Waiting', queue.length) + metric('Finished', finished) + '</section>' +
-    '<div class="play-grid"><section class="court-section"><div class="section-head"><h2>Live courts</h2><span class="subtle">' + courts.length + ' active</span></div>' +
+    '<div class="play-grid"><section class="next-panel panel"><div class="section-head"><h2>Up next</h2><span class="pill neutral">' + queue.length + ' waiting</span></div>' +
+    (draw ? '<div class="draw-preview" data-lineup="' + safe(draw.plans.map(plan => plan.teams.flat().join(',')).join('|')) + '">' +
+      draw.plans.map(plan => '<div class="lineup"><div class="lineup-head"><strong>' + (plan.slot ? 'Court ' + plan.slot : 'First court to open') +
+        '</strong><span>' + Math.round(plan.probability * 100) + '% / ' + (100 - Math.round(plan.probability * 100)) +
+        '% win estimate</span></div><div class="lineup-teams">' +
+        plan.teams.map(team => '<span>' + team.map(id => nameOf(club, id)).join(' + ') + '</span>').join(' <small>vs</small> ') +
+        '</div><small>' + plan.partnerRepeats + ' repeat partners · ' + plan.opponentRepeats +
+        ' repeat opponents · ' + plan.waitingPriority + '/4 from front of queue</small></div>').join('') + '</div>' :
+      '<p class="lineup-empty">' + (queue.length < 4 ? 'Waiting for four available players.' : 'Waiting for players who fit this match format.') + '</p>') +
+    '<div class="draw-controls"><label class="draw-format"><span>Match format</span><select data-setting="format">' +
+      options(formats, club.settings.format) + '</select></label>' +
+      iconButton('Shuffle teams', 'shuffle', draw ? '' : 'disabled') +
+      (draw && slots.length ? iconButton('Assign courts', 'assign', '', true) : '') + '</div></section>' +
+    '<section class="court-section"><div class="section-head"><h2>Live courts</h2>' + courtCount(club, 'play-court-count') + '</div>' +
     (courts.length ? '<div class="courts">' + courts.map(match => matchCard(club, match)).join('') + '</div>' :
-      empty('Courts are open', 'Check in players and shuffle a draw to start scoring.')) + '</section>' +
-    '<section class="queue-panel"><div class="section-head"><h2>Up next</h2><span class="pill neutral">' + queue.length + ' waiting</span></div>' +
-    '<div class="draw-controls"><label for="play-format">Match format</label><select id="play-format" data-setting="format">' +
-      options(formats, club.settings.format) + '</select>' + iconButton('⤨  Shuffle teams', 'shuffle', allBusy || queue.length < 4 ? 'disabled' : '', true) +
-    (allBusy ? '<small>Draws open when a court is available.</small>' : '') + '</div>' +
-    (draw ? '<div class="draw-preview"><h3>Proposed draw</h3>' + draw.plans.map(plan => '<div><strong>Court ' + plan.slot + '</strong><p>' +
-      plan.teams.map(team => team.map(id => nameOf(club, id)).join(' + ')).join(' <span class="versus">vs</span> ') +
-      '</p><small>' + (club.settings.mode === 'random' ? 'Pure random · ' : '') + Math.round(plan.probability * 100) + '% / ' + (100 - Math.round(plan.probability * 100)) +
-      '% win estimate · ' + plan.partnerRepeats + ' recent partner repeats · ' + plan.opponentRepeats + ' recent opponent repeats · ' +
-      plan.waitingPriority + '/4 from front of queue</small></div>').join('') + iconButton('Assign courts', 'assign', '', true) + '</div>' : '') +
+      empty('Courts are open', 'Assign the upcoming lineup to start scoring.')) + pausedMatches(club) + '</section>' +
+    '<section class="queue-panel"><div class="section-head"><h2>Queue</h2><span class="subtle">Available players</span></div>' +
     '<div class="queue-title"><span>Player</span><span>Games</span><span>Elo</span></div>' +
     (queue.length ? queue.map((p, i) => '<div class="queue-row"><span><small>' + (i + 1) + '</small>' + avatar(p) + '<strong>' + safe(p.name) +
       '</strong></span><span>' + p.today + '</span><span>' + p.rating + '</span></div>').join('') :
@@ -158,7 +210,8 @@ function play(club) {
 }
 
 function players(club) {
-  return heading('Players', 'Manage the roster and courtside attendance.', iconButton('+ Add player', 'add', '', true)) +
+  return heading('Players', 'Manage the roster and courtside attendance.', '<div class="player-actions">' +
+    iconButton('Import roster', 'import') + iconButton('+ Add player', 'add', '', true) + '</div>') +
     '<div class="roster">' + (club.players.length ? club.players.map(p => {
       const playing = club.courts.some(match => match.teams.flat().includes(p.id))
       return '<article class="roster-row">' + avatar(p) + '<div class="roster-name"><button class="text-button" data-action="profile" data-id="' + p.id + '">' +
@@ -182,7 +235,7 @@ function periodControl() {
 function rankings(club) {
   const matches = periodMatches(club)
   const points = matches.reduce((sum, match) => sum + match.score[0] + match.score[1], 0)
-  const length = matches.length ? Math.round(matches.reduce((sum, match) => sum + match.ended - match.started, 0) / matches.length / 60000) : 0
+  const length = matches.length ? Math.round(matches.reduce((sum, match) => sum + match.ended - match.started - (match.pausedMs || 0), 0) / matches.length / 60000) : 0
   const days = Array.from({ length: 7 }, (_, index) => {
     const start = new Date()
     start.setHours(0, 0, 0, 0)
@@ -225,8 +278,8 @@ function settings(club) {
   return heading('Settings', 'Court capacity, scoring and draw priorities.') +
     (cloud.active && cloud.club.conflict ? '<section class="panel conflict"><h2>Sync conflict</h2><p>Another device saved changes first. Export this device’s pending copy before reloading the shared club.</p>' +
       iconButton('Export pending copy', 'export') + iconButton('Reload shared club', 'recover') + '</section>' : '') +
-    '<div class="settings-grid"><form id="settings-form" class="panel form"><h2>Match setup</h2><div class="form-grid">' +
-    select('Available courts', 'courts', { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6 }) + select('Match format', 'format', formats) +
+    '<div class="settings-grid"><form id="settings-form" class="panel form"><div class="section-head"><h2>Match setup</h2>' +
+    courtCount(club, 'settings-court-count') + '</div><div class="form-grid">' + select('Match format', 'format', formats) +
     select('Draw mode', 'mode', modes) + select('Scoring', 'scoring', { rally: 'Rally scoring', sideout: 'Side-out scoring' }) +
     select('Play to', 'target', { 11: 11, 15: 15, 21: 21 }) + select('Win by', 'winBy', { 1: 1, 2: 2 }) +
     '</div><label class="check"><input name="ranked" type="checkbox" ' + (s.ranked ? 'checked' : '') +
@@ -248,7 +301,7 @@ function showDialog(title, body) {
 
 function playerEditor(p) {
   const playing = p && state().courts.some(match => match.teams.flat().includes(p.id))
-  const lockedGender = p && (playing || state().history.some(match => match.teams.flat().includes(p.id)))
+  const lockedGender = p && (playing || [...state().history, ...(state().paused || [])].some(match => match.teams.flat().includes(p.id)))
   showDialog(p ? 'Edit player' : 'Add player', '<form id="player-form" class="form" data-id="' + (p?.id || '') + '">' +
     '<label>Name<input name="name" required maxlength="50" value="' + safe(p?.name || '') + '" autofocus></label>' +
     '<div class="form-grid"><label>Gender<select name="gender" ' + (lockedGender ? 'disabled' : '') + '>' + options({ M: 'Male', F: 'Female' }, p?.gender || 'M') +
@@ -256,6 +309,55 @@ function playerEditor(p) {
     options({ present: 'Present', resting: 'Resting', out: 'Checked out' }, p?.status || 'present') + '</select></label></div>' +
     (p ? '' : '<label>Starting Elo<input name="rating" type="number" required min="500" max="3000" value="1500"></label>') +
     '<button class="button primary">' + (p ? 'Save player' : 'Add to roster') + '</button></form>')
+}
+
+function addPlayer(club, name, gender, status = 'present', rating = 1500) {
+  club.players.push({ id: crypto.randomUUID(), name, gender, status, rating,
+    wins: 0, losses: 0, rankedGames: 0, today: 0, waitSince: Date.now(), sitOuts: 0 })
+}
+
+const rosterKey = name => name.trim().replace(/\s+/g, ' ').normalize('NFKC').toLowerCase()
+
+function rosterImport() {
+  importRows = []
+  showDialog('Import roster', '<form id="import-roster-form" class="form"><p>Paste a list from Reclub or another source. Use one player name per line. You can include a gender as a second column, such as Alex, M.</p>' +
+    '<label>Player list<textarea name="roster" rows="7" maxlength="12000" required autofocus placeholder="Alex, M&#10;Grace, F"></textarea></label>' +
+    '<div class="form-message" role="status"></div><button class="button primary">Review players</button></form>')
+}
+
+function reviewImport(raw, form) {
+  const known = new Set(state().players.map(player => rosterKey(player.name)))
+  const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  const genders = { m: 'M', male: 'M', f: 'F', female: 'F' }
+  let skipped = 0
+  if (lines.length > 100) {
+    form.querySelector('.form-message').textContent = 'Import up to 100 players at a time.'
+    return
+  }
+  const rows = []
+  for (const line of lines) {
+    if (/^name\s*[,\t]\s*gender$/i.test(line)) continue
+    const parts = line.match(/^(.*)[,\t]\s*(M|F|Male|Female)$/i)
+    const name = (parts ? parts[1] : line).trim()
+    if (!name || name.length > 50) {
+      form.querySelector('.form-message').textContent = 'Each player needs a name between 1 and 50 characters.'
+      return
+    }
+    const key = rosterKey(name)
+    if (known.has(key)) { skipped++; continue }
+    known.add(key)
+    rows.push({ name, gender: parts ? genders[parts[2].toLowerCase()] : '' })
+  }
+  if (!rows.length) {
+    form.querySelector('.form-message').textContent = 'No new player names found. Existing names and duplicate rows were skipped.'
+    return
+  }
+  importRows = rows
+  showDialog('Review roster', '<form id="review-roster-form" class="form"><p>Imported players start checked out with 1500 Elo. ' +
+    (skipped ? skipped + ' duplicate or existing ' + (skipped === 1 ? 'name skipped.' : 'names skipped.') : '') + '</p><div class="import-rows">' +
+    rows.map((row, index) => '<label class="import-row"><span>' + safe(row.name) + '</span><select name="gender-' + index + '" required aria-label="Gender for ' +
+      safe(row.name) + '">' + options({ '': 'Choose gender', M: 'Male', F: 'Female' }, row.gender) + '</select></label>').join('') +
+    '</div><button class="button primary">Add ' + rows.length + (rows.length === 1 ? ' player' : ' players') + '</button></form>')
 }
 
 function profile(p) {
@@ -331,29 +433,46 @@ function exportData() {
 
 const actions = {
   shuffle: () => {
-    const draw = planDraw(state())
-    if (!draw) return notify('There aren’t enough eligible players for this format.')
-    pendingDraw = { draw, generation, version: cloud.active ? cloud.club.version : null }
+    const club = state()
+    nextDraw(club, available(club), openSlots(club), true)
     render()
   },
   assign: () => {
-    if (!pendingDraw || pendingDraw.generation !== generation || cloud.active && pendingDraw.version !== cloud.club.version) {
-      pendingDraw = null
+    const club = state()
+    const slots = openSlots(club)
+    const key = drawKey(club, available(club), slots)
+    if (!slots.length || pendingDraw?.key !== key || !pendingDraw.draw) {
       render()
-      return notify('The lineup changed. Shuffle again to use the current queue.')
+      return notify('Review the updated lineup before assigning courts.')
     }
-    mutate(club => { assign(club, pendingDraw.draw); return 'Courts assigned.' })
+    const draw = pendingDraw.draw
+    mutate(next => { assign(next, draw); return 'Courts assigned.' })
   },
+  resume: id => mutate(club => {
+    const match = club.paused?.find(item => item.id === id)
+    const slot = match && resumeSlot(club, match)
+    if (!slot) return false
+    resumeMatch(club, match, slot)
+    return 'Match resumed on Court ' + slot + '.'
+  }),
   add: () => playerEditor(),
+  import: rosterImport,
   edit: id => playerEditor(playerBy(state(), id)),
   profile: id => profile(playerBy(state(), id)),
   details: id => { const match = state().courts.find(m => m.id === id); if (match) details(match) },
   override: id => { const match = state().courts.find(m => m.id === id); if (match) overrideEditor(match) },
-  score: (id, side) => mutate(club => {
-    const match = club.courts.find(m => m.id === id)
-    if (!match) return false
-    rally(match, Number(side))
-  }),
+  score: (id, side) => {
+    const before = state().courts.find(m => m.id === id)?.score[side]
+    mutate(club => {
+      const match = club.courts.find(m => m.id === id)
+      if (!match) return false
+      rally(match, Number(side))
+    })
+    if (state().courts.find(m => m.id === id)?.score[side] === before) return
+    const score = screen.querySelectorAll('[data-match="' + CSS.escape(id) + '"] .score')[Number(side)]
+    motion(score, [{ transform: 'scale(.91)', opacity: .65 }, { transform: 'scale(1.08)', opacity: 1 }, { transform: 'scale(1)' }],
+      { duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)' })
+  },
   undo: id => mutate(club => {
     const match = club.courts.find(m => m.id === id)
     if (!match) return false
@@ -362,7 +481,12 @@ const actions = {
   }),
   finish: id => mutate(club => {
     const match = club.courts.find(m => m.id === id)
+    const onDeck = !openSlots(club).length ? nextDraw(club, available(club), [])?.plans[0] : null
     if (!match || !finish(club, match)) return false
+    if (onDeck) {
+      const waiting = available(club).filter(p => !onDeck.teams.flat().includes(p.id)).map(p => p.id)
+      rememberDraw(club, { plans: [{ ...onDeck, slot: match.slot }], waiting })
+    }
     return 'Result saved. Players returned to the queue.'
   }),
   connect: connectDialog,
@@ -404,18 +528,34 @@ document.querySelector('#club-button').addEventListener('click', () => {
 })
 document.addEventListener('change', event => {
   if (event.target.id === 'period') { historyPeriod = event.target.value; render(); document.querySelector('#period')?.focus() }
-  if (event.target.dataset.setting === 'format') mutate(club => { club.settings.format = event.target.value })
+  const setting = event.target.dataset.setting
+  if (setting === 'format') mutate(club => { club.settings.format = event.target.value })
+  if (setting === 'courts') {
+    const count = Number(event.target.value)
+    const id = event.target.id
+    const form = event.target.form
+    const draft = form ? new FormData(form) : null
+    mutate(club => {
+      const closed = setCourtCount(club, count)
+      return closed ? closed + (closed === 1 ? ' match paused. Its score was saved.' : ' matches paused. Their scores were saved.') : undefined
+    })
+    if (draft) {
+      for (const field of document.querySelector('#settings-form').elements) {
+        if (field.type === 'checkbox') field.checked = draft.has(field.name)
+        else if (draft.has(field.name)) field.value = draft.get(field.name)
+      }
+    }
+    document.getElementById(id)?.focus({ preventScroll: true })
+  }
 })
 document.addEventListener('submit', async event => {
   const form = event.target
   event.preventDefault()
   const data = new FormData(form)
   if (form.id === 'settings-form') {
-    const courts = Number(data.get('courts'))
-    if (state().courts.some(m => m.slot > courts)) return notify('Finish matches on the courts you want to close first.')
     mutate(club => {
       for (const name of ['format', 'mode', 'scoring']) club.settings[name] = data.get(name)
-      for (const name of ['courts', 'target', 'winBy', 'strength', 'partners', 'opponents', 'rotation']) club.settings[name] = Number(data.get(name))
+      for (const name of ['target', 'winBy', 'strength', 'partners', 'opponents', 'rotation']) club.settings[name] = Number(data.get(name))
       for (const name of ['ranked', 'avoidSitOuts']) club.settings[name] = data.has(name)
       return 'Settings saved.'
     })
@@ -435,9 +575,21 @@ document.addEventListener('submit', async event => {
         }
         return 'Player updated.'
       }
-      club.players.push({ id: crypto.randomUUID(), name, gender: data.get('gender'), status: data.get('status'),
-        rating: Number(data.get('rating')), wins: 0, losses: 0, rankedGames: 0, today: 0, waitSince: Date.now(), sitOuts: 0 })
+      addPlayer(club, name, data.get('gender'), data.get('status'), Number(data.get('rating')))
       return 'Player added.'
+    })
+  }
+  if (form.id === 'import-roster-form') reviewImport(String(data.get('roster')), form)
+  if (form.id === 'review-roster-form') {
+    const rows = importRows.map((row, index) => ({ ...row, gender: data.get('gender-' + index) }))
+    if (rows.some(row => !['M', 'F'].includes(row.gender))) return
+    mutate(club => {
+      const known = new Set(club.players.map(player => rosterKey(player.name)))
+      const additions = rows.filter(row => !known.has(rosterKey(row.name)))
+      additions.forEach(row => addPlayer(club, row.name, row.gender, 'out'))
+      dialog.close()
+      importRows = []
+      return additions.length ? additions.length + (additions.length === 1 ? ' player imported.' : ' players imported.') : 'These players are already on the roster.'
     })
   }
   if (form.id === 'override-form') {

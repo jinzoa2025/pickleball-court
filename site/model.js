@@ -6,7 +6,7 @@ export const defaultSettings = {
   strength: 35, partners: 20, opponents: 10, rotation: 35, avoidSitOuts: true
 }
 export function emptyClub() {
-  return { players: [], courts: [], history: [], audit: [], round: 1, session: Date.now(), lastDraw: null, settings: { ...defaultSettings } }
+  return { players: [], courts: [], paused: [], history: [], audit: [], round: 1, session: Date.now(), lastDraw: null, settings: { ...defaultSettings } }
 }
 export const playerBy = (state, id) => state.players.find(player => player.id === id)
 export const division = rating => [[2000, 'Diamond'], [1800, 'Platinum'], [1600, 'Gold'], [1400, 'Silver'], [1200, 'Bronze'], [0, 'Rookie']].find(([min]) => rating >= min)?.[1] || 'Rookie'
@@ -20,6 +20,39 @@ export function available(state) {
   const playing = new Set(state.courts.flatMap(match => match.teams.flat()))
   return state.players.filter(p => p.status === 'present' && !playing.has(p.id))
     .sort((a, b) => a.waitSince - b.waitSince || a.today - b.today)
+}
+
+export function openSlots(state) {
+  const occupied = new Set(state.courts.map(match => match.slot))
+  return Array.from({ length: state.settings.courts }, (_, n) => n + 1).filter(slot => !occupied.has(slot))
+}
+
+export function setCourtCount(state, count, now = Date.now()) {
+  state.settings.courts = count
+  const closed = state.courts.filter(match => match.slot > count)
+  state.courts = state.courts.filter(match => match.slot <= count)
+  state.paused ||= []
+  for (const match of closed) {
+    match.pausedAt = now
+    state.paused.push(match)
+    match.teams.flat().forEach(id => { playerBy(state, id).waitSince = now })
+  }
+  return closed.length
+}
+
+export function resumeSlot(state, match) {
+  const ready = new Set(available(state).map(player => player.id))
+  if (!match.teams.flat().every(id => ready.has(id))) return undefined
+  const slots = openSlots(state)
+  return slots.includes(match.slot) ? match.slot : slots[0]
+}
+
+export function resumeMatch(state, match, slot, now = Date.now()) {
+  match.slot = slot
+  match.pausedMs = (match.pausedMs || 0) + Math.max(0, now - match.pausedAt)
+  delete match.pausedAt
+  state.paused = state.paused.filter(paused => paused.id !== match.id)
+  state.courts.push(match)
 }
 
 export function validTeams(teams, state, format) {
@@ -46,11 +79,9 @@ function matchSlots(players, format) {
   return Math.floor(players.length / 4)
 }
 
-export function planDraw(state, random = Math.random) {
+export function planDraw(state, random = Math.random, slots = openSlots(state)) {
   const queue = available(state)
   const settings = state.settings
-  const slots = Array.from({ length: settings.courts }, (_, n) => n + 1)
-    .filter(slot => !state.courts.some(match => match.slot === slot))
   const count = Math.min(slots.length, matchSlots(queue, settings.format))
   if (!count) return null
 
