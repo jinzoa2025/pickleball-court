@@ -40,7 +40,7 @@ export function WelcomePage() {
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-2.5 px-5 lg:px-[8vw]">
           <Link to="/" className="flex items-center gap-2.5" aria-label="PickleHub home"><Logo size={34} /><span className="display text-[22px]">PickleHub</span></Link>
           <span className="flex-1" />
-          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink"><Search size={17} aria-hidden /><span className="hidden sm:inline">Find clubs</span></Link>
+          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink" aria-label="Find clubs"><Search size={17} aria-hidden /><span className="hidden sm:inline">Find clubs</span></Link>
           <Link to="/me" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink" aria-label={member ? 'My profile' : 'Player sign in'}><UserRound size={17} aria-hidden /><span className="hidden sm:inline">{member ? 'Me' : 'Sign in'}</span></Link>
         </div>
       </header>
