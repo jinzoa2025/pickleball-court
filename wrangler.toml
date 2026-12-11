@@ -4,11 +4,9 @@ name = "picklehub"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-12-01"
 
-# The D1 database. Create it once with:
-#   npx wrangler d1 create picklehub
-# then paste the database_id it prints below.
+# The D1 database (made Dec 11, 2026, tables from migrations/0001_init.sql already applied).
 [[d1_databases]]
 binding = "DB"
 database_name = "picklehub"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "18e63a91-86c3-4a54-9795-edd1515b3bd5"
 migrations_dir = "migrations"
