@@ -10,6 +10,7 @@
  *   POST /api/me/password { current, next }
  *   GET  /api/photos/:key                                       -> the photo (only people shown the key can load it)
  *   GET  /api/games                                             -> live and upcoming games of clubs in club search
+ *   GET  /api/checkin/:key                                      -> the club whose live game uses this check-in code (short QR link)
  *   GET  /api/clubs?q=                                          -> clubs that turned on club search
  *   GET  /api/clubs/:slug                                       -> club profile and upcoming games
  *   POST /api/clubs/:slug/join     { message }                  -> pending, or approved when the club is open
@@ -21,7 +22,7 @@
 import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
 import { checkIn, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
-import { cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
+import { CHECKIN_KEY, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
 type Out = { data: unknown; status?: number } | Response
@@ -236,6 +237,15 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     } }
   }
 
+  // The QR code holds a short link (/q/<key>); this finds which club it belongs to.
+  const qk = /^\/api\/checkin\/([a-z0-9]{12,32})$/.exec(path)
+  if (GET && qk) {
+    const hit = CHECKIN_KEY.test(qk[1]) ? await row<{ slug: string }>(db,
+      "SELECT c.slug FROM sessions s JOIN clubs c ON c.id = s.club_id WHERE s.state = 'active' AND s.checkin_key = ?", qk[1]) : null
+    if (!hit) throw err('PH_NOT_FOUND', 'This check-in code is not working now. Ask the organizer to show the latest one.')
+    return { data: { slug: hit.slug } }
+  }
+
   if (GET && path === '/api/clubs') {
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 60)
     const like = `%${q.replace(/[\\%_]/g, c => '\\' + c)}%`
@@ -281,7 +291,7 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
   }
 
   if (action === 'checkin') {
-    const key = typeof a.key === 'string' && /^[a-f0-9]{32}$/.test(a.key) ? a.key : ''
+    const key = typeof a.key === 'string' && CHECKIN_KEY.test(a.key) ? a.key : ''
     const s = key ? await row<{ id: string; title: string }>(db, "SELECT id, title FROM sessions WHERE club_id = ? AND state = 'active' AND checkin_key = ?", club.id, key) : null
     if (!s) throw err('PH_FORBIDDEN', 'This check-in code is not working now. Ask the organizer to show the latest one.')
     const j = await joinClub(clubCtx(db, club.id, m), m, { atCourts: true })

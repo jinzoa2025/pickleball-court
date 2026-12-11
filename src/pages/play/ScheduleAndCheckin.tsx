@@ -116,9 +116,10 @@ export function CheckinQrSheet({ s, onClose }: { s: ClubState; onClose: () => vo
   const [key, setKey] = useState<string | null>(live.session.checkin_key ?? null)
   const make = async (renew: boolean) => { const r = await run<{ key: string }>('checkinLink', { session_id: live.session.id, renew }, renew ? { success: 'New code made. The old one no longer works.' } : {}); if (r) setKey(r.key) }
   const asked = useRef(false)
-  useEffect(() => { if (!key && !asked.current) { asked.current = true; void make(false) } })
-  const url = key ? `${location.origin}/c/${s.club.slug}/checkin?k=${key}` : ''
-  const svg = useMemo(() => (url ? renderSVG(url, { border: 2, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#060C09' }) : ''), [url])
+  useEffect(() => { if ((!key || key.length > 12) && !asked.current) { asked.current = true; void make(false) } })
+  // A short, plain https link keeps the code small (fewer, bigger squares), so phone cameras pick it up fast, also from a projector.
+  const url = key ? `${location.origin}/q/${key}` : ''
+  const svg = useMemo(() => (url ? renderSVG(url, { ecc: 'L', boostEcc: true, border: 4, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#000000' }) : ''), [url])
   return (
     <Sheet open onClose={onClose} title="Check-in QR code" wide footer={<Button className="flex-1" onClick={onClose}>Done</Button>}>
       <p className="text-sm text-sub">Players scan this with their phone camera. They sign in once and join the queue for <span className="text-ink">{live.session.title}</span> right away. New players join the club too.</p>

@@ -7,6 +7,12 @@ export function newId(): string {
   const b = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
 }
+/** Check-in code in the QR link: 12 lowercase letters and digits (60 random bits), short so the QR code stays easy to scan. */
+export function newCheckinKey(): string {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789'
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), x => abc[x & 31]).join('')
+}
+export const CHECKIN_KEY = /^(?:[a-z0-9]{12}|[a-f0-9]{32})$/
 const B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 /** Access code like PH-7KQM-2XWP-RT9C-HV4N (80 random bits). */
 export function newAccessCode(): string {

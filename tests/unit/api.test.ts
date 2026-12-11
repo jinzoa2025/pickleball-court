@@ -379,6 +379,10 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     const { owner } = await newClub()
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
     const key = (await op(owner, 'checkinLink', { session_id: sid })).data.key
+    expect(key).toMatch(/^[a-z0-9]{12}$/)
+    // the short QR link finds the club, and a wrong code finds nothing
+    expect((await call('GET', `/api/checkin/${key}`)).data).toEqual({ slug: 'sunset-smash' })
+    expect((await call('GET', `/api/checkin/${'a'.repeat(12)}`)).status).toBe(404)
     const t = await account('qr_player')
     expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: 'f'.repeat(32) }, t)).status).toBe(403)
     const c = await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)
@@ -397,6 +401,7 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     // a renewed code stops the old one
     await op(owner, 'checkinLink', { session_id: sid, renew: true })
     expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)).status).toBe(403)
+    expect((await call('GET', `/api/checkin/${key}`)).status).toBe(404)
   })
 
   it('schedules games with dates, takes RSVPs up to the limit, and starts or cancels them', async () => {
@@ -419,7 +424,7 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await op(owner, 'startScheduled', { session_id: g.data.id })).ok).toBe(true)
     const st2 = await state(owner)
     expect(st2.live.session.id).toBe(g.data.id)
-    expect(st2.live.session.checkin_key).toMatch(/^[a-f0-9]{32}$/)
+    expect(st2.live.session.checkin_key).toMatch(/^[a-z0-9]{12}$/)
     expect(st2.schedule).toHaveLength(0)
     const g2 = await op(owner, 'scheduleSession', { scheduled_at: at + 864e5 })
     expect((await op(owner, 'cancelScheduled', { session_id: g2.data.id })).ok).toBe(true)

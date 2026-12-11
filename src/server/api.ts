@@ -105,7 +105,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       return ok(board)
     }
 
-    if (path.startsWith('/api/me') || path.startsWith('/api/clubs') || path === '/api/games' || path.startsWith('/api/photos/')) {
+    if (path.startsWith('/api/me') || path.startsWith('/api/clubs') || path === '/api/games' || path.startsWith('/api/checkin/') || path.startsWith('/api/photos/')) {
       const out = await handleMember(req, env, path, url, now, (limit?: number) => body(req, limit))
       if (out instanceof Response) return out
       if (out) return ok(out.data, out.status)

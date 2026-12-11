@@ -11,7 +11,7 @@ import { applyPoint, isGameComplete } from '../domain/scoring'
 import { newSeed } from '../domain/rng'
 import type { DB, Stmt } from './db'
 import {
-  FORMATS, GENDERS, MODES, ROLES, bool, cleanName, err, idArg, int, nameKey, newAccessCode, newId, newToken, normalizeCode, oneOf,
+  FORMATS, GENDERS, MODES, ROLES, bool, cleanName, err, idArg, int, nameKey, newAccessCode, newCheckinKey, newId, newToken, normalizeCode, oneOf,
   optStr, parse, requestId, row, rows, sha256, st, str,
 } from './util'
 
@@ -304,7 +304,7 @@ export async function createSession(ctx: Ctx, a: Record<string, unknown>) {
     if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
     const id = newId(), now = ctx.now()
     const stmts: Stmt[] = [st(ctx.db, 'INSERT INTO sessions (id, club_id, title, starts_at, state, competition_mode, default_format, ranked_default, target_points, config, checkin_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, club.id, title, now, 'active', mode, format, ranked ? 1 : 0, target, JSON.stringify(sessionConfig(s)), newId(), now)]
+      id, club.id, title, now, 'active', mode, format, ranked ? 1 : 0, target, JSON.stringify(sessionConfig(s)), newCheckinKey(), now)]
     stmts.push(...await courtStmts(ctx, club, id, courtCount))
     stmts.push(audit(ctx, 'session.create', id, { title, courtCount, mode, format, ranked, target }))
     return { stmts, result: { id } }
@@ -388,7 +388,7 @@ export async function startScheduled(ctx: Ctx, a: Record<string, unknown>) {
     const cfg = parse<Record<string, number>>(s.config, {})
     const courtCount = Math.min(12, Math.max(1, Number(cfg.court_count) || 2))
     return {
-      stmts: [st(ctx.db, "UPDATE sessions SET state = 'active', starts_at = ?, checkin_key = ? WHERE id = ?", now, newId(), id),
+      stmts: [st(ctx.db, "UPDATE sessions SET state = 'active', starts_at = ?, checkin_key = ? WHERE id = ?", now, newCheckinKey(), id),
         ...await courtStmts(ctx, club, id, courtCount), audit(ctx, 'session.start', id, { title: s.title })],
       result: { id },
     }
@@ -401,8 +401,9 @@ export async function checkinLink(ctx: Ctx, a: Record<string, unknown>) {
   const id = idArg(a.session_id, 'Session'), renew = a.renew === true
   return mutate(ctx, 'checkinLink', null, async () => {
     const s = await getSession(ctx, id)
-    if (s.checkin_key && !renew) return { stmts: [], result: { key: s.checkin_key } }
-    const key = newId()
+    // older sessions kept a 32 character code; swap it for a short one so the QR code is less dense
+    if (s.checkin_key && s.checkin_key.length <= 12 && !renew) return { stmts: [], result: { key: s.checkin_key } }
+    const key = newCheckinKey()
     return { stmts: [st(ctx.db, 'UPDATE sessions SET checkin_key = ? WHERE id = ?', key, id), audit(ctx, 'checkin.renew', id, {})], result: { key } }
   })
 }

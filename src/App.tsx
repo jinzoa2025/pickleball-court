@@ -7,6 +7,7 @@ import { PlayPage } from '@/pages/play/PlayPage'
 import { WelcomePage } from '@/pages/WelcomePage'
 import { PublicBoard } from '@/pages/PublicBoard'
 import { CheckinPage } from '@/pages/account/CheckinPage'
+import { ShortCheckin } from '@/pages/account/ShortCheckin'
 
 const PlayersPage = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayersPage })))
 const PlayerProfile = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayerProfile })))
@@ -25,6 +26,7 @@ export function App() {
         <Route path="/c/:slug" element={<ClubPage />} />
         <Route path="/c/:slug/board" element={<PublicBoard />} />
         <Route path="/c/:slug/checkin" element={<CheckinPage />} />
+        <Route path="/q/:key" element={<ShortCheckin />} />
         <Route path="/find" element={<FindClubs />} />
         <Route path="/me" element={<MePage />} />
         {!auth ? (
