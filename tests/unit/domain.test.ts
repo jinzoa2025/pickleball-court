@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest'
+import { eloDelta, divisionOf, expectedScore } from '@/domain/elo'
+import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
+import { bypassedIds, pickQuartet, propose, type HistoryMatch, type MatchConfig, type QueueCandidate } from '@/domain/matchmaking'
+import { mulberry32 } from '@/domain/rng'
+import { csvCell, toCsv } from '@/domain/csv'
+import { DEFAULT_SETTINGS, phErrorFromMessage, type Gender } from '@/domain/types'
+
+const cfg: MatchConfig = { ...DEFAULT_SETTINGS }
+let clock = 1_000_000
+const mk = (id: string, gender: Gender, rating = 1400, extra: Partial<QueueCandidate> = {}): QueueCandidate =>
+  ({ id, name: id, gender, rating, eligible_since: clock++, games_played: 0, queue_order: clock, bypass_count: 0, ...extra })
+
+describe('Elo', () => {
+  it('gives +16 / -16 between equal teams with K=32', () => {
+    expect(eloDelta(1500, 1500, true)).toBe(16)
+    expect(eloDelta(1500, 1500, false)).toBe(-16)
+  })
+  it('gives the underdog +24 when 1500 beats 1700', () => {
+    expect(eloDelta(1500, 1700, true)).toBe(24)
+    expect(eloDelta(1700, 1500, false)).toBe(-24)
+  })
+  it('is zero sum and uses the logistic curve', () => {
+    expect(expectedScore(1500, 1500)).toBeCloseTo(0.5)
+    for (const [a, b] of [[1320, 1610], [1800, 1210], [1400, 1401]]) expect(eloDelta(a, b, true) + eloDelta(b, a, false)).toBe(0)
+  })
+  it('maps ratings to divisions', () => {
+    expect([1199, 1200, 1399, 1400, 1600, 1800, 2000, 2400].map(divisionOf))
+      .toEqual(['Rookie', 'Bronze', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Diamond'])
+  })
+})
+
+describe('Scoring', () => {
+  it('needs the target and a 2 point lead', () => {
+    expect(isGameComplete(11, 9, 11)).toBe(true)
+    expect(isGameComplete(11, 10, 11)).toBe(false)
+    expect(isGameComplete(12, 10, 11)).toBe(true)
+    expect(isGameComplete(15, 13, 15)).toBe(true)
+  })
+  it('never goes negative and stops after the game is won', () => {
+    expect(applyPoint(0, 0, 11, 'A', -1).ok).toBe(false)
+    expect(applyPoint(11, 5, 11, 'B', 1).ok).toBe(false)
+    expect(applyPoint(11, 5, 11, 'A', -1)).toEqual({ ok: true, a: 10, b: 5 })
+    expect(applyPoint(10, 10, 11, 'A', 1)).toEqual({ ok: true, a: 11, b: 10 })
+    expect(scoreStatus(10, 10, 11)).toMatch(/win by 2/i)
+  })
+})
+
+describe('Choosing the four players', () => {
+  it('takes the longest waiting players for open doubles', () => {
+    const ps = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => mk(id, 'male'))
+    const q = pickQuartet(ps, 'open', 1)
+    expect(q.ok && q.ids).toEqual(['a', 'b', 'c', 'd'])
+  })
+  it('puts a bypassed player first once they hit the limit', () => {
+    const ps = ['a', 'b', 'c', 'd', 'e'].map(id => mk(id, 'male'))
+    ps[4].bypass_count = 1
+    const q = pickQuartet(ps, 'open', 1)
+    expect(q.ok && q.ids).toEqual(['e', 'a', 'b', 'c'])
+  })
+  it('builds mixed teams from the earliest 2 men and 2 women', () => {
+    const ps = [mk('m1', 'male'), mk('m2', 'male'), mk('m3', 'male'), mk('w1', 'female'), mk('u1', 'unspecified'), mk('w2', 'female')]
+    const r = propose({ players: ps, format: 'mixed', mode: 'balanced', cfg, history: [], seed: 7 })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(new Set(r.quartet)).toEqual(new Set(['m1', 'm2', 'w1', 'w2']))
+    for (const team of [r.chosen.team_a, r.chosen.team_b]) expect(team.filter(id => id.startsWith('m'))).toHaveLength(1)
+    expect(bypassedIds(ps, r.quartet, 'mixed', 1)).toEqual([])
+  })
+  it('explains why a format cannot run', () => {
+    const r = pickQuartet([mk('m1', 'male'), mk('w1', 'female'), mk('u', 'unspecified'), mk('m2', 'male')], 'mixed', 1)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.reason).toBe('Mixed doubles needs 2 men and 2 women waiting. 2 men and 1 woman waiting. 1 waiting with gender not set can only play open doubles.')
+    expect(pickQuartet([mk('u1', 'unspecified'), mk('u2', 'unspecified'), mk('m', 'male'), mk('w', 'female')], 'mens', 1).ok).toBe(false)
+  })
+})
+
+describe('Team split', () => {
+  const four = () => [mk('a', 'male', 1800), mk('b', 'male', 1200), mk('c', 'male', 1600), mk('d', 'male', 1400)]
+  it('is reproducible for the same seed', () => {
+    const p = four()
+    const x = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed: 42 })
+    const y = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed: 42 })
+    expect(x).toEqual(y)
+  })
+  it('only picks near-best splits in balanced mode', () => {
+    const p = four()
+    for (let seed = 0; seed < 30; seed++) {
+      const r = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed })
+      if (!r.ok) throw new Error(r.reason)
+      expect(r.chosen.cost).toBeLessThanOrEqual(r.best + 20)
+      expect(r.chosen.gap).toBe(0) // 1800+1200 vs 1600+1400 is the only split within 20
+    }
+  })
+  it('can pick any split in pure random mode', () => {
+    const p = four()
+    const seen = new Set<string>()
+    for (let seed = 0; seed < 12; seed++) {
+      const r = propose({ players: p, format: 'open', mode: 'pure_random', cfg, history: [], seed })
+      if (r.ok) seen.add([...r.chosen.team_a].sort().join())
+    }
+    expect(seen.size).toBe(3)
+  })
+  it('penalises repeat partners (35) and opponents (8)', () => {
+    const p = [mk('a', 'male'), mk('b', 'male'), mk('c', 'male'), mk('d', 'male')]
+    const history: HistoryMatch[] = [{ id: 'm1', ended_at: 1, players: [{ player_id: 'a', team: 'A' }, { player_id: 'b', team: 'A' }, { player_id: 'c', team: 'B' }, { player_id: 'd', team: 'B' }] }]
+    const r = propose({ players: p, format: 'open', mode: 'balanced', cfg, history, seed: 0 })
+    if (!r.ok) throw new Error(r.reason)
+    const ab = r.all.find(s => s.team_a.includes('b'))!
+    expect(ab.partner_repeats).toBe(2)
+    expect(ab.opponent_repeats).toBe(4)
+    expect(ab.cost).toBe(2 * 35 + 4 * 8)
+    const ac = r.all.find(s => s.team_a.includes('c'))!
+    expect(ac.opponent_repeats).toBe(2)
+    expect(ac.cost).toBe(16)
+    expect(r.candidates.every(s => !s.team_a.includes('b'))).toBe(true)
+  })
+  it('Shuffle prefers a different near-best pairing', () => {
+    const p = [mk('a', 'male'), mk('b', 'male'), mk('c', 'male'), mk('d', 'male')]
+    const first = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed: 3 })
+    if (!first.ok) throw new Error(first.reason)
+    for (let seed = 0; seed < 10; seed++) {
+      const next = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed, avoid: first.chosen })
+      if (!next.ok) throw new Error(next.reason)
+      expect([...next.chosen.team_a].sort()).not.toEqual([...first.chosen.team_a].sort())
+      expect([...next.chosen.team_a].sort()).not.toEqual([...first.chosen.team_b].sort())
+    }
+  })
+})
+
+/** Run a whole open-play night: 2 courts, each game takes 1 to 3 rounds, finished players rejoin at the back. */
+function simulate(n: number, format: 'open' | 'mixed', women: number, games: number, seed: number, spread = 900) {
+  const rnd = mulberry32(seed)
+  let t = 0
+  const ps: QueueCandidate[] = Array.from({ length: n }, (_, i) =>
+    mk(`p${String(i).padStart(2, '0')}`, i < women ? 'female' : 'male', 1100 + Math.floor(rnd() * spread), { eligible_since: t++, queue_order: i }))
+  const waiting = new Map(ps.map(p => [p.id, p]))
+  const courts: { ids: string[]; until: number }[] = []
+  const history: HistoryMatch[] = []
+  const played = new Map(ps.map(p => [p.id, 0]))
+  let maxBypass = 0, done = 0, now = 100
+  while (done < games) {
+    now += 1
+    for (const c of courts.filter(c => c.until <= now)) {
+      courts.splice(courts.indexOf(c), 1); done++
+      for (const id of c.ids) { const p = ps.find(x => x.id === id)!; p.eligible_since = now * 1000 + done; p.games_played++; played.set(id, p.games_played); waiting.set(id, p) }
+    }
+    while (courts.length < 2) {
+      const r = propose({ players: [...waiting.values()], format, mode: 'balanced', cfg, history, seed: Math.floor(rnd() * 1e9) })
+      if (!r.ok) break
+      for (const id of bypassedIds([...waiting.values()], r.quartet, format, cfg.max_bypasses)) {
+        const p = waiting.get(id)!; p.bypass_count++; maxBypass = Math.max(maxBypass, p.bypass_count)
+      }
+      for (const id of r.quartet) { waiting.get(id)!.bypass_count = 0; waiting.delete(id) }
+      history.push({ id: `g${history.length}`, ended_at: now, players: [...r.chosen.team_a.map(id => ({ player_id: id, team: 'A' as const })), ...r.chosen.team_b.map(id => ({ player_id: id, team: 'B' as const }))] })
+      courts.push({ ids: r.quartet, until: now + 1 + Math.floor(rnd() * 3) })
+    }
+  }
+  return { played: [...played.values()], maxBypass, history }
+}
+
+describe('Fair rotation over a whole night', () => {
+  for (const n of [10, 13, 16, 20]) it(`keeps games within 2 of each other with ${n} players in open play`, () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const { played, maxBypass } = simulate(n, 'open', 0, 60, seed)
+      expect(Math.max(...played) - Math.min(...played)).toBeLessThanOrEqual(2)
+      expect(maxBypass).toBeLessThanOrEqual(1)
+    }
+  })
+  it('rotates partners instead of repeating the same team', () => {
+    // Equal ratings, so only the repeat penalties steer the draw. 60 games is a long night.
+    for (const n of [13, 14, 15, 17, 20]) for (let seed = 1; seed <= 4; seed++) {
+      const { history, played } = simulate(n, 'open', 0, 60, seed, 0)
+      const pairs = new Map<string, number>()
+      for (const m of history) for (const t of ['A', 'B'] as const) {
+        const k = m.players.filter(p => p.team === t).map(p => p.player_id).sort().join('|')
+        pairs.set(k, (pairs.get(k) ?? 0) + 1)
+      }
+      expect(Math.max(...pairs.values())).toBeLessThanOrEqual(4)
+      expect(Math.max(...played) - Math.min(...played)).toBeLessThanOrEqual(2)
+    }
+  })
+  it('stays fair within each gender for mixed doubles', () => {
+    const { played } = simulate(16, 'mixed', 8, 60, 4)
+    const w = played.slice(0, 8), m = played.slice(8)
+    expect(Math.max(...w) - Math.min(...w)).toBeLessThanOrEqual(2)
+    expect(Math.max(...m) - Math.min(...m)).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('CSV export', () => {
+  it('neutralises spreadsheet formulas and quotes', () => {
+    expect(csvCell('=SUM(A1)')).toBe("'=SUM(A1)")
+    expect(csvCell('+1')).toBe("'+1")
+    expect(csvCell('-2')).toBe("'-2")
+    expect(csvCell('@cmd')).toBe("'@cmd")
+    expect(csvCell('a,"b"')).toBe('"a,""b"""')
+    expect(toCsv(['n'], [['x'], [null]])).toBe('n\r\nx\r\n\r\n')
+  })
+})
+
+describe('Errors', () => {
+  it('reads the server error prefix', () => {
+    const e = phErrorFromMessage('PH_STALE: Someone changed this match. Refresh and try again.')
+    expect(e.code).toBe('PH_STALE')
+    expect(e.message).toMatch(/Refresh/)
+    expect(phErrorFromMessage('Failed to fetch').code).toBe('PH_NETWORK')
+  })
+})

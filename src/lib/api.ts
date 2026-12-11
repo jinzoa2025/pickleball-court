@@ -1,0 +1,45 @@
+import { PHError, type Role } from '@/domain/types'
+
+export type Backend = 'cloud' | 'demo'
+export interface Auth {
+  backend: Backend; token: string; role: Role; label: string
+  club: { id: string; name: string; slug: string }; expires_at: number
+}
+const KEY = 'picklehub.auth.v1'
+
+export function loadAuth(): Auth | null {
+  try {
+    const a = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Auth | null
+    if (!a || typeof a.token !== 'string' || a.expires_at < Date.now()) return null
+    return a
+  } catch { return null }
+}
+export function saveAuth(a: Auth | null) {
+  if (a) localStorage.setItem(KEY, JSON.stringify(a)); else localStorage.removeItem(KEY)
+}
+
+async function send(backend: Backend, req: Request): Promise<Response> {
+  if (backend === 'demo') {
+    const { demoBackend } = await import('@/demo/backend')
+    return (await demoBackend()).handle(req)
+  }
+  return fetch(req)
+}
+
+/** One call to the PickleHub API. Errors always come back as PHError with a plain message. */
+export async function api<T>(backend: Backend, method: 'GET' | 'POST', path: string, body?: unknown, token?: string): Promise<T> {
+  const req = new Request(new URL(path, location.origin), {
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  })
+  let res: Response
+  try { res = await send(backend, req) } catch {
+    throw new PHError('PH_NETWORK', navigator.onLine ? 'Could not reach the club server. Try again.' : 'You are offline. Changes need a connection.')
+  }
+  let j: { ok: boolean; data?: T; error?: { code: PHError['code']; message: string } }
+  try { j = await res.json() } catch { throw new PHError('PH_NETWORK', 'The club server sent an unexpected reply.') }
+  if (!j.ok) throw new PHError(j.error?.code ?? 'PH_NETWORK', j.error?.message ?? 'Something went wrong.')
+  return j.data as T
+}
+
+export const requestId = () => crypto.randomUUID().replace(/-/g, '')

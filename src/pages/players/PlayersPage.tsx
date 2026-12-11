@@ -1,0 +1,231 @@
+import { useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Archive, ArrowLeft, Pencil, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { divisionOf } from '@/domain/elo'
+import { playerStats, ratingSeries } from '@/domain/stats'
+import { FORMAT_LABEL } from '@/domain/types'
+import { can, useAuth, useClub, useOp, useResults } from '@/lib/session'
+import { toHistory, toResults, type PlayerRow } from '@/lib/model'
+import { genderLabel, pct, shortName, signed, when } from '@/lib/format'
+import { Avatar, Button, DivisionBadge, Empty, Field, Input, Segmented, Sheet, Spinner, Stat } from '@/components/ui'
+import { AddPlayerSheet } from './AddPlayerSheet'
+import { asset } from '@/lib/format'
+
+export function PlayersPage() {
+  const { auth } = useAuth()
+  const club = useClub()
+  const [q, setQ] = useState('')
+  const [show, setShow] = useState<'active' | 'archived'>('active')
+  const [add, setAdd] = useState(false)
+  if (club.isLoading) return <Spinner />
+  const s = club.data
+  if (!s) return null
+  const minGames = s.settings.min_rank_games
+  const list = s.players.filter(p => (show === 'active' ? !p.archived_at : !!p.archived_at) && p.display_name.toLowerCase().includes(q.trim().toLowerCase()))
+  const scorer = can(auth?.role, 'scorer')
+  return (
+    <div>
+      <div className="flex items-end justify-between gap-3">
+        <div><div className="eyebrow">Roster</div><h1 className="display text-[38px]">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
+        {scorer && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add</Button>}
+      </div>
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" aria-hidden />
+          <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search players" aria-label="Search players" className="pl-9" />
+        </div>
+        <div className="sm:w-64"><Segmented label="Show" value={show} onChange={setShow} options={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} /></div>
+      </div>
+      {list.length === 0 ? (
+        <div className="mt-5"><Empty title={q ? 'No match' : show === 'archived' ? 'Nobody archived' : 'No players yet'} body={q ? `Nobody named “${q}”.` : 'Add players once. They keep their rating and history from night to night.'}>
+          {scorer && !q && show === 'active' && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add a player</Button>}
+        </Empty></div>
+      ) : (
+        <ul className="card mt-4 divide-y divide-line">
+          {list.map(p => (
+            <li key={p.id}>
+              <Link to={`/players/${p.id}`} className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-white/[.03]">
+                <Avatar name={p.display_name} size={38} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[15px] font-medium">{p.display_name}</div>
+                  <div className="tnum text-xs text-sub">{p.ranked_wins}–{p.ranked_games - p.ranked_wins} ranked · {p.ranked_games < minGames ? `${minGames - p.ranked_games} to ranking` : `${pct(p.ranked_games ? (p.ranked_wins / p.ranked_games) * 100 : null)} wins`}</div>
+                </div>
+                <div className="text-right">
+                  <div className="display tnum text-[22px]">{p.current_rating}</div>
+                  <DivisionBadge rating={p.current_rating} size="sm" />
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <AddPlayerSheet open={add} onClose={() => setAdd(false)} onAdded={() => setAdd(false)} />
+    </div>
+  )
+}
+
+export function PlayerProfile() {
+  const { id = '' } = useParams()
+  const nav = useNavigate()
+  const { auth } = useAuth()
+  const club = useClub()
+  const res = useResults()
+  const [edit, setEdit] = useState(false)
+  const [adjust, setAdjust] = useState(false)
+  const s = club.data
+  const p = s?.players.find(x => x.id === id)
+  const results = useMemo(() => (res.data ? toResults(res.data) : []), [res.data])
+  const stats = useMemo(() => playerStats(id, results), [id, results])
+  const series = useMemo(() => (res.data ? ratingSeries(toHistory(res.data), id) : []), [res.data, id])
+  if (club.isLoading) return <Spinner />
+  if (!s || !p) return <Empty title="Player not found"><Button onClick={() => nav('/players')}>Back to players</Button></Empty>
+  const byId = new Map(s.players.map(x => [x.id, x]))
+  const name = (pid: string) => byId.get(pid)?.display_name ?? 'Former player'
+  const provisional = p.ranked_games < s.settings.min_rank_games
+  const admin = can(auth?.role, 'admin')
+  const chart = series.map((x, i) => ({ i, rating: x.rating, at: Date.parse(x.at) }))
+
+  return (
+    <div>
+      <Link to="/players" className="-ml-1 inline-flex min-h-11 items-center gap-1 text-sm text-sub hover:text-ink"><ArrowLeft size={17} />Players</Link>
+      <section className="card relative mt-1 overflow-hidden p-4 lg:p-6">
+        <img src={asset('images/paddle.webp')} alt="" className="pointer-events-none absolute -right-16 -top-10 h-56 w-56 rotate-12 opacity-20" />
+        <div className="relative flex items-center gap-4">
+          <Avatar name={p.display_name} size={64} />
+          <div className="min-w-0 flex-1">
+            <h1 className="display truncate text-[32px]">{p.display_name}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-sub">
+              <DivisionBadge rating={p.current_rating} provisional={provisional} />
+              <span>{genderLabel[p.gender]}</span>
+              {p.archived_at && <span className="text-warn">Archived</span>}
+            </div>
+          </div>
+          <div className="text-right"><div className="display tnum text-[46px] text-lime">{p.current_rating}</div><div className="text-[11px] uppercase tracking-wider text-sub">Rating</div></div>
+        </div>
+        {provisional && <p className="relative mt-3 text-xs text-mute">Provisional. Ranked after {s.settings.min_rank_games} ranked games ({p.ranked_games} so far).</p>}
+        {admin && (
+          <div className="relative mt-4 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEdit(true)}><Pencil size={15} />Edit</Button>
+            <Button size="sm" variant="secondary" onClick={() => setAdjust(true)}><SlidersHorizontal size={15} />Adjust rating</Button>
+            <ArchiveButton player={p} />
+          </div>
+        )}
+      </section>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Wins–losses" value={`${stats.wins}–${stats.losses}`} />
+        <Stat label="Ranked win rate" value={pct(stats.ranked_win_rate)} accent />
+        <Stat label="Point diff" value={signed(stats.point_diff)} />
+        <Stat label="Streak" value={stats.current_streak ? `${stats.current_streak.kind}${stats.current_streak.n}` : '—'} />
+      </div>
+
+      {res.isLoading ? <Spinner /> : (
+        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <section className="card p-3" aria-label="Rating over time">
+            <h2 className="display mb-2 px-1 text-[18px]">Rating</h2>
+            {chart.length > 1 ? (
+              <div className="h-56">
+                <ResponsiveContainer>
+                  <LineChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+                    <CartesianGrid stroke="#22392C" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="at" type="number" domain={['dataMin', 'dataMax']} tickFormatter={v => new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} stroke="#6F8577" fontSize={11} tickLine={false} />
+                    <YAxis domain={['dataMin - 20', 'dataMax + 20']} stroke="#6F8577" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
+                    <Tooltip contentStyle={{ background: '#14241C', border: '1px solid #22392C', borderRadius: 6, color: '#EDF5EF' }} labelFormatter={v => when(Number(v), s.club.timezone)} formatter={v => [v, 'Rating']} />
+                    <Line type="monotone" dataKey="rating" stroke="#D2F875" strokeWidth={2.4} dot={false} activeDot={{ r: 4 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            ) : <p className="px-1 py-10 text-center text-sm text-sub">The line starts after the first ranked game.</p>}
+          </section>
+          <section aria-label="Partners and opponents" className="space-y-3">
+            <MiniTable title="Best partners" rows={stats.partners.slice(0, 5).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
+            <MiniTable title="Toughest opponents" rows={[...stats.opponents].sort((a, b) => b.wins - b.losses - (a.wins - a.losses)).slice(0, 5).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
+          </section>
+        </div>
+      )}
+
+      <h2 className="display mb-2.5 mt-6 text-[20px]">Recent games</h2>
+      {stats.recent.length ? (
+        <ul className="card divide-y divide-line">
+          {stats.recent.map(r => {
+            const mine = r.team === 'A' ? r.match.score_a : r.match.score_b, theirs = r.team === 'A' ? r.match.score_b : r.match.score_a
+            return (
+              <li key={r.match.id} className="flex items-center gap-3 px-3 py-2.5">
+                <span className={`display w-7 text-center text-[20px] ${r.won ? 'text-lime' : 'text-err'}`}>{r.won ? 'W' : 'L'}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm">with {r.partner.map(x => shortName(name(x))).join(', ')} <span className="text-sub">vs {r.opp.map(x => shortName(name(x))).join(' & ')}</span></div>
+                  <div className="text-xs text-mute">{when(Date.parse(r.match.ended_at!), s.club.timezone)} · {FORMAT_LABEL[r.match.format]}{r.match.ranked ? '' : ' · casual'}</div>
+                </div>
+                <span className="display tnum text-[20px]">{mine}–{theirs}</span>
+                {r.delta != null && r.match.ranked && <span className={`tnum w-10 text-right text-sm font-semibold ${r.delta >= 0 ? 'text-lime' : 'text-err'}`}>{signed(r.delta)}</span>}
+              </li>
+            )
+          })}
+        </ul>
+      ) : <Empty title="No games yet" body="Games show up here once they are saved." />}
+
+      {edit && <EditPlayer player={p} onClose={() => setEdit(false)} />}
+      {adjust && <AdjustRating player={p} onClose={() => setAdjust(false)} />}
+    </div>
+  )
+}
+
+function MiniTable({ title, rows }: { title: string; rows: { name: string; rec: string }[] }) {
+  return (
+    <div className="card p-3">
+      <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wider text-sub">{title}</h3>
+      {rows.length ? rows.map(r => (
+        <div key={r.name} className="flex items-center justify-between py-1.5 text-sm"><span className="truncate">{r.name}</span><span className="tnum text-sub">{r.rec}</span></div>
+      )) : <p className="py-2 text-sm text-mute">Nothing yet.</p>}
+    </div>
+  )
+}
+
+function ArchiveButton({ player }: { player: PlayerRow }) {
+  const { run, pending } = useOp()
+  const archived = !!player.archived_at
+  return (
+    <Button size="sm" variant="ghost" busy={pending} onClick={() => run('archivePlayer', { id: player.id, archived: !archived }, { success: archived ? 'Player restored.' : 'Player archived. Their games stay in history.' })}>
+      <Archive size={15} />{archived ? 'Restore' : 'Archive'}
+    </Button>
+  )
+}
+
+function EditPlayer({ player, onClose }: { player: PlayerRow; onClose: () => void }) {
+  const { run, pending } = useOp()
+  const [name, setName] = useState(player.display_name)
+  const [gender, setGender] = useState(player.gender)
+  const [email, setEmail] = useState(player.email ?? '')
+  const [phone, setPhone] = useState(player.phone ?? '')
+  return (
+    <Sheet open onClose={onClose} title="Edit player" footer={<Button className="flex-1" busy={pending} disabled={!name.trim()} onClick={async () => {
+      if (await run('updatePlayer', { id: player.id, display_name: name.trim(), gender, email: email || null, phone: phone || null }, { success: 'Saved.' })) onClose()
+    }}>Save</Button>}>
+      <div className="space-y-4">
+        <Field label="Name"><Input value={name} onChange={e => setName(e.target.value)} maxLength={40} /></Field>
+        <Field label="Gender"><Segmented label="Gender" value={gender} onChange={setGender} options={[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'unspecified', label: 'Not set' }]} /></Field>
+        <Field label="Email"><Input type="email" value={email} onChange={e => setEmail(e.target.value)} /></Field>
+        <Field label="Phone"><Input type="tel" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
+      </div>
+    </Sheet>
+  )
+}
+
+function AdjustRating({ player, onClose }: { player: PlayerRow; onClose: () => void }) {
+  const { run, pending } = useOp()
+  const [rating, setRating] = useState(String(player.current_rating))
+  const [reason, setReason] = useState('')
+  const r = Number(rating)
+  return (
+    <Sheet open onClose={onClose} title="Adjust rating" footer={<Button className="flex-1" busy={pending} disabled={!Number.isInteger(r) || r < 100 || r > 3500 || reason.trim().length < 3} onClick={async () => {
+      if (await run('adjustRating', { player_id: player.id, rating: r, reason: reason.trim() }, { success: 'Rating changed and logged.' })) onClose()
+    }}>Save rating</Button>}>
+      <div className="space-y-4">
+        <p className="text-sm text-sub">Use this to fix a wrong starting level. The change and your reason go in the club log and the player’s history.</p>
+        <Field label="New rating" hint={`Now ${player.current_rating} (${divisionOf(player.current_rating)}). Allowed 100 to 3500.`}><Input inputMode="numeric" value={rating} onChange={e => setRating(e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field label="Reason"><Input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} placeholder="For example: started at the wrong level" /></Field>
+      </div>
+    </Sheet>
+  )
+}

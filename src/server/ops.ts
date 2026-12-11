@@ -1,0 +1,677 @@
+/**
+ * Every change to a club. Each operation reads what it needs, decides in TypeScript (the same domain code the app shows),
+ * then writes everything in one D1 batch. The batch starts with a guard on the club's write counter, so if anything else
+ * changed the club in between, the whole batch rolls back and the operation runs again on fresh data. That makes club
+ * changes one-at-a-time without row locks. A request_id makes retries safe: the first result is stored and replayed.
+ */
+import { DEFAULT_SETTINGS, FORMAT_LABEL, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
+import { bypassedIds, formatFits, priorityOrder, propose, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
+import { clampRating, eloDelta } from '../domain/elo'
+import { applyPoint, isGameComplete } from '../domain/scoring'
+import { newSeed } from '../domain/rng'
+import type { DB, Stmt } from './db'
+import {
+  FORMATS, GENDERS, MODES, ROLES, bool, cleanName, err, idArg, int, nameKey, newAccessCode, newId, normalizeCode, oneOf,
+  optStr, parse, requestId, row, rows, sha256, st, str,
+} from './util'
+
+export const ALGORITHM_VERSION = 'mm-2'
+export interface Ctx { db: DB; clubId: string; role: Role; actor: string; actorLabel: string; now: () => number }
+interface ClubRow { id: string; name: string; slug: string; timezone: string; public_visibility: number; settings: string; write_seq: number; created_at: number }
+interface SessionRow {
+  id: string; club_id: string; title: string; state: string; competition_mode: CompetitionMode; default_format: MatchFormat
+  ranked_default: number; target_points: number; config: string; queue_revision: number; queue_seq: number; starts_at: number
+}
+interface QueueRow {
+  id: string; player_id: string; state: string; eligible_since: number; queue_order: number; games_played: number; bypass_count: number
+  total_wait_seconds: number; reserved_match_id: string | null; display_name: string; gender: Gender; current_rating: number
+}
+interface MatchRow {
+  id: string; session_id: string; session_court_id: string; format: MatchFormat; mode: CompetitionMode; ranked: number; target_points: number
+  status: string; score_a: number; score_b: number; version: number; started_at: number | null; proposal_id: string | null
+}
+type Plan<R> = { stmts: Stmt[]; result: R }
+
+const RANK: Record<Role, number> = { player: 0, scorer: 1, admin: 2, owner: 3 }
+export function requireRole(ctx: Ctx, min: Role) {
+  if (RANK[ctx.role] < RANK[min]) throw err('PH_FORBIDDEN', `This needs ${min === 'scorer' ? 'a scorer' : min === 'admin' ? 'an admin' : 'the owner'} access code.`)
+}
+
+export function clubSettings(club: { settings: string }): Omit<Settings, 'club_id'> {
+  return { ...DEFAULT_SETTINGS, ...parse<Partial<Settings>>(club.settings, {}) }
+}
+export function sessionCfg(club: { settings: string }, s: { config: string }): MatchConfig & { k_factor: number; min_rank_games: number } {
+  return { ...clubSettings(club), ...parse<Partial<MatchConfig>>(s.config, {}) }
+}
+
+// ---- the write loop ---------------------------------------------------------
+async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: (club: ClubRow) => Promise<Plan<R>>): Promise<R> {
+  const db = ctx.db
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const club = await row<ClubRow>(db, 'SELECT * FROM clubs WHERE id = ?', ctx.clubId)
+    if (!club) throw err('PH_NOT_FOUND', 'Club not found.')
+    if (reqId) {
+      const r = await row<{ operation: string; result: string }>(db, 'SELECT operation, result FROM operation_receipts WHERE club_id = ? AND request_id = ?', club.id, reqId)
+      if (r) {
+        if (r.operation !== op) throw err('PH_REQUEST_REUSED', 'This request id was already used for a different action.')
+        return JSON.parse(r.result) as R
+      }
+    }
+    const plan = await fn(club)
+    const stmts: Stmt[] = [
+      st(db, 'INSERT INTO write_guard (ok) SELECT count(*) FROM clubs WHERE id = ? AND write_seq = ?', club.id, club.write_seq),
+      st(db, 'UPDATE clubs SET write_seq = write_seq + 1 WHERE id = ?', club.id),
+      ...plan.stmts,
+    ]
+    if (reqId) stmts.push(st(db, 'INSERT INTO operation_receipts (club_id, request_id, operation, result, created_at) VALUES (?, ?, ?, ?, ?)', club.id, reqId, op, JSON.stringify(plan.result ?? null), ctx.now()))
+    stmts.push(st(db, 'DELETE FROM write_guard'))
+    try {
+      await db.batch(stmts)
+      return plan.result
+    } catch (e) {
+      const m = String((e as Error)?.message ?? e)
+      if (/ok = 1|write_guard/.test(m) || /operation_receipts/.test(m)) {
+        await new Promise(r => setTimeout(r, 5 + Math.random() * 20 * (attempt + 1)))
+        continue
+      }
+      if (/matches\.session_court_id/.test(m)) throw err('PH_CONFLICT', 'That court already has a match.')
+      if (/match_players\.player_id/.test(m)) throw err('PH_CONFLICT', 'One of these players is already in a match.')
+      if (/clubs\.slug/.test(m)) throw err('PH_CONFLICT', 'That club link is taken. Pick another.')
+      if (/CHECK constraint/.test(m)) throw err('PH_INVALID', 'Some details are not valid.')
+      throw e
+    }
+  }
+  throw err('PH_CONFLICT', 'The club is busy right now. Try again.')
+}
+
+const audit = (ctx: Ctx, action: string, target: string | null, details: unknown) =>
+  st(ctx.db, 'INSERT INTO audit_log (club_id, actor, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?)', ctx.clubId, ctx.actorLabel, action, target, JSON.stringify(details ?? {}), ctx.now())
+
+async function getSession(ctx: Ctx, id: string, mustBeActive = true): Promise<SessionRow> {
+  const s = await row<SessionRow>(ctx.db, 'SELECT * FROM sessions WHERE id = ? AND club_id = ?', id, ctx.clubId)
+  if (!s) throw err('PH_NOT_FOUND', 'Session not found.')
+  if (mustBeActive && s.state !== 'active') throw err('PH_CONFLICT', 'This session is closed.')
+  return s
+}
+const queueRows = (ctx: Ctx, sessionId: string) => rows<QueueRow>(ctx.db,
+  `SELECT q.id, q.player_id, q.state, q.eligible_since, q.queue_order, q.games_played, q.bypass_count, q.total_wait_seconds, q.reserved_match_id,
+          p.display_name, p.gender, p.current_rating
+     FROM queue_entries q JOIN players p ON p.id = q.player_id WHERE q.session_id = ? AND q.club_id = ?`, sessionId, ctx.clubId)
+const toCand = (q: QueueRow): QueueCandidate => ({ id: q.player_id, name: q.display_name, gender: q.gender, rating: q.current_rating,
+  eligible_since: q.eligible_since, games_played: q.games_played, queue_order: q.queue_order, bypass_count: q.bypass_count })
+
+async function recentHistory(ctx: Ctx, limit = 400): Promise<HistoryMatch[]> {
+  const ms = await rows<{ id: string; ended_at: number }>(ctx.db,
+    `SELECT id, ended_at FROM matches WHERE club_id = ? AND status = 'completed' ORDER BY ended_at DESC LIMIT ?`, ctx.clubId, limit)
+  if (!ms.length) return []
+  const mp = await rows<{ match_id: string; player_id: string; team: Team }>(ctx.db,
+    `SELECT match_id, player_id, team FROM match_players WHERE match_id IN (SELECT id FROM matches WHERE club_id = ? AND status = 'completed' ORDER BY ended_at DESC LIMIT ?)`, ctx.clubId, limit)
+  const by = new Map<string, HistoryMatch>(ms.map(m => [m.id, { id: m.id, ended_at: m.ended_at, players: [] }]))
+  for (const p of mp) by.get(p.match_id)?.players.push({ player_id: p.player_id, team: p.team })
+  return [...by.values()]
+}
+const bumpQueue = (ctx: Ctx, sessionId: string) => [
+  st(ctx.db, 'UPDATE sessions SET queue_revision = queue_revision + 1 WHERE id = ?', sessionId),
+]
+
+// ---- club, codes, settings --------------------------------------------------
+export async function createClub(db: DB, now: number, a: { name: unknown; slug: unknown; timezone?: unknown; owner_label?: unknown }) {
+  const name = str(a.name, 'Club name', 2, 80)
+  const slug = typeof a.slug === 'string' ? a.slug.trim().toLowerCase() : ''
+  if (!/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(slug)) throw err('PH_INVALID', 'Club link must be 3 to 48 lowercase letters, digits or dashes.')
+  const tz = typeof a.timezone === 'string' && a.timezone ? a.timezone : 'Asia/Manila'
+  try { new Intl.DateTimeFormat('en', { timeZone: tz }) } catch { throw err('PH_INVALID', 'Unknown time zone.') }
+  const label = optStr(a.owner_label, 'Owner name', 60) ?? 'Owner'
+  const clubId = newId(), codeId = newId(), code = newAccessCode()
+  const stmts = [
+    st(db, 'INSERT INTO clubs (id, name, slug, timezone, settings, created_at) VALUES (?, ?, ?, ?, ?, ?)', clubId, name, slug, tz, '{}', now),
+    st(db, 'INSERT INTO access_codes (id, club_id, label, role, code_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', codeId, clubId, label, 'owner', await sha256(normalizeCode(code)), now),
+    ...[1, 2].map(i => st(db, 'INSERT INTO courts (id, club_id, name, display_order) VALUES (?, ?, ?, ?)', newId(), clubId, `Court ${i}`, i)),
+    st(db, 'INSERT INTO audit_log (club_id, actor, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?)', clubId, label, 'club.create', clubId, JSON.stringify({ name, slug }), now),
+  ]
+  try { await db.batch(stmts) } catch (e) {
+    if (/clubs\.slug/.test(String((e as Error).message))) throw err('PH_CONFLICT', 'That club link is taken. Pick another.')
+    throw e
+  }
+  return { club_id: clubId, slug, owner_code: code }
+}
+
+export async function updateClub(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  return mutate(ctx, 'updateClub', null, async club => {
+    const name = a.name === undefined ? club.name : str(a.name, 'Club name', 2, 80)
+    let tz = club.timezone
+    if (a.timezone !== undefined) { tz = String(a.timezone); try { new Intl.DateTimeFormat('en', { timeZone: tz }) } catch { throw err('PH_INVALID', 'Unknown time zone.') } }
+    const pub = a.public_visibility === undefined ? club.public_visibility : bool(a.public_visibility, 'Public board') ? 1 : 0
+    return { stmts: [st(ctx.db, 'UPDATE clubs SET name = ?, timezone = ?, public_visibility = ? WHERE id = ?', name, tz, pub, club.id),
+      audit(ctx, 'club.update', club.id, { name, timezone: tz, public_visibility: !!pub })], result: { name, timezone: tz, public_visibility: !!pub } }
+  })
+}
+
+const SETTING_LIMITS: Record<string, [number, number, boolean]> = {
+  skill_weight: [0, 10, false], partner_weight: [0, 500, false], opponent_weight: [0, 500, false], competitive_skill_weight: [0, 10, false],
+  repeat_window: [0, 100, true], near_best_tolerance: [0, 500, false], competitive_tolerance: [0, 500, false], max_bypasses: [0, 10, true],
+  lookahead: [0, 6, true], skip_weight: [0, 500, false], min_rank_games: [0, 100, true], k_factor: [1, 100, true], default_target: [11, 21, true],
+  rating_beginner: [100, 3500, true], rating_intermediate: [100, 3500, true], rating_advanced: [100, 3500, true],
+}
+export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
+  requireRole(ctx, 'admin')
+  if (!a.settings || typeof a.settings !== 'object') throw err('PH_INVALID', 'Send the settings to change.')
+  return mutate(ctx, 'updateSettings', null, async club => {
+    const cur = clubSettings(club) as unknown as Record<string, number>
+    const next: Record<string, number> = { ...cur }
+    for (const [k, v] of Object.entries(a.settings as Record<string, unknown>)) {
+      const lim = SETTING_LIMITS[k]
+      if (!lim) throw err('PH_INVALID', `Unknown setting ${k}.`)
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < lim[0] || v > lim[1] || (lim[2] && !Number.isInteger(v))) throw err('PH_INVALID', `${k} must be ${lim[2] ? 'a whole number ' : ''}from ${lim[0]} to ${lim[1]}.`)
+      if (k === 'default_target' && ![11, 15, 21].includes(v)) throw err('PH_INVALID', 'Default target must be 11, 15 or 21.')
+      next[k] = v
+    }
+    const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => cur[k] !== v))
+    return { stmts: [st(ctx.db, 'UPDATE clubs SET settings = ? WHERE id = ?', JSON.stringify(next), club.id), audit(ctx, 'settings.update', club.id, changed)], result: next }
+  })
+}
+
+export async function createAccessCode(ctx: Ctx, a: { label?: unknown; role?: unknown }) {
+  requireRole(ctx, 'admin')
+  const label = str(a.label, 'Name', 1, 60)
+  const role = oneOf(a.role, 'Role', ROLES)
+  if (RANK[role] >= RANK.admin && ctx.role !== 'owner') throw err('PH_FORBIDDEN', 'Only the owner can create admin or owner codes.')
+  const code = newAccessCode(), hash = await sha256(normalizeCode(code)), id = newId()
+  return mutate(ctx, 'createAccessCode', null, async () => ({
+    stmts: [st(ctx.db, 'INSERT INTO access_codes (id, club_id, label, role, code_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, ctx.clubId, label, role, hash, ctx.actor, ctx.now()),
+      audit(ctx, 'code.create', id, { label, role })],
+    result: { id, label, role, code },
+  }))
+}
+export async function revokeAccessCode(ctx: Ctx, a: { id?: unknown }) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.id, 'Code')
+  return mutate(ctx, 'revokeAccessCode', null, async () => {
+    const c = await row<{ role: Role; label: string; revoked_at: number | null }>(ctx.db, 'SELECT role, label, revoked_at FROM access_codes WHERE id = ? AND club_id = ?', id, ctx.clubId)
+    if (!c) throw err('PH_NOT_FOUND', 'Access code not found.')
+    if (RANK[c.role] >= RANK.admin && ctx.role !== 'owner') throw err('PH_FORBIDDEN', 'Only the owner can turn off admin or owner codes.')
+    if (id === ctx.actor) throw err('PH_CONFLICT', 'You cannot turn off the code you are signed in with.')
+    if (c.role === 'owner') {
+      const n = await row<{ n: number }>(ctx.db, "SELECT count(*) n FROM access_codes WHERE club_id = ? AND role = 'owner' AND revoked_at IS NULL", ctx.clubId)
+      if ((n?.n ?? 0) <= 1) throw err('PH_CONFLICT', 'The club needs at least one owner code.')
+    }
+    return { stmts: [st(ctx.db, 'UPDATE access_codes SET revoked_at = ? WHERE id = ?', ctx.now(), id),
+      st(ctx.db, 'DELETE FROM auth_sessions WHERE code_id = ?', id), audit(ctx, 'code.revoke', id, { label: c.label, role: c.role })], result: { id } }
+  })
+}
+
+// ---- players ----------------------------------------------------------------
+export async function registerPlayer(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const display_name = str(a.display_name, 'Name', 1, 40)
+  const gender = oneOf(a.gender ?? 'unspecified', 'Gender', GENDERS)
+  const email = RANK[ctx.role] >= RANK.admin ? optStr(a.email, 'Email', 120) : null
+  const phone = RANK[ctx.role] >= RANK.admin ? optStr(a.phone, 'Phone', 40) : null
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw err('PH_INVALID', 'Email looks wrong.')
+  return mutate(ctx, 'registerPlayer', requestId(a.request_id), async club => {
+    const s = clubSettings(club)
+    const rating = a.rating != null ? int(a.rating, 'Starting rating', 100, 3500)
+      : a.level === 'beginner' ? s.rating_beginner : a.level === 'advanced' ? s.rating_advanced : s.rating_intermediate
+    const dup = await row(ctx.db, 'SELECT id FROM players WHERE club_id = ? AND name_key = ? AND archived_at IS NULL', club.id, nameKey(display_name))
+    if (dup && a.confirm_duplicate !== true) throw err('PH_DUPLICATE_NAME', `A player named ${display_name} already exists. Add anyway?`)
+    const id = newId(), now = ctx.now()
+    return {
+      stmts: [
+        st(ctx.db, 'INSERT INTO players (id, club_id, display_name, name_key, gender, initial_rating, current_rating, email, phone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          id, club.id, display_name, nameKey(display_name), gender, rating, rating, email, phone, now, now),
+        st(ctx.db, "INSERT INTO rating_history (club_id, player_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, 0, ?, 'initial', ?)", club.id, id, rating, rating, now),
+        audit(ctx, 'player.create', id, { display_name, gender, rating }),
+      ],
+      result: { id, display_name, gender, current_rating: rating },
+    }
+  })
+}
+
+export async function updatePlayer(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.id, 'Player')
+  return mutate(ctx, 'updatePlayer', null, async club => {
+    const p = await row<{ display_name: string; gender: Gender; email: string | null; phone: string | null }>(ctx.db, 'SELECT * FROM players WHERE id = ? AND club_id = ?', id, club.id)
+    if (!p) throw err('PH_NOT_FOUND', 'Player not found.')
+    const display_name = a.display_name === undefined ? p.display_name : str(a.display_name, 'Name', 1, 40)
+    const gender = a.gender === undefined ? p.gender : oneOf(a.gender, 'Gender', GENDERS)
+    if (gender !== p.gender) {
+      const live = await row(ctx.db, 'SELECT 1 FROM match_players WHERE player_id = ? AND active = 1', id)
+      if (live) throw err('PH_CONFLICT', 'Change gender after this player’s current match.')
+    }
+    const email = a.email === undefined ? p.email : optStr(a.email, 'Email', 120)
+    const phone = a.phone === undefined ? p.phone : optStr(a.phone, 'Phone', 40)
+    if (nameKey(display_name) !== nameKey(p.display_name) && a.confirm_duplicate !== true) {
+      const dup = await row(ctx.db, 'SELECT id FROM players WHERE club_id = ? AND name_key = ? AND archived_at IS NULL AND id <> ?', club.id, nameKey(display_name), id)
+      if (dup) throw err('PH_DUPLICATE_NAME', `A player named ${display_name} already exists. Save anyway?`)
+    }
+    return {
+      stmts: [st(ctx.db, 'UPDATE players SET display_name = ?, name_key = ?, gender = ?, email = ?, phone = ?, updated_at = ? WHERE id = ?', display_name, nameKey(display_name), gender, email, phone, ctx.now(), id),
+        // a gender change can make an open proposal break its format, so open proposals go stale
+        st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE club_id = ? AND status = 'open'", club.id),
+        audit(ctx, 'player.update', id, { display_name, gender })],
+      result: { id, display_name, gender },
+    }
+  })
+}
+
+export async function adjustRating(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.player_id, 'Player'), rating = int(a.rating, 'Rating', 100, 3500), reason = str(a.reason, 'Reason', 3, 200)
+  return mutate(ctx, 'adjustRating', null, async club => {
+    const p = await row<{ current_rating: number; display_name: string }>(ctx.db, 'SELECT current_rating, display_name FROM players WHERE id = ? AND club_id = ?', id, club.id)
+    if (!p) throw err('PH_NOT_FOUND', 'Player not found.')
+    if (await row(ctx.db, 'SELECT 1 FROM match_players WHERE player_id = ? AND active = 1', id)) throw err('PH_CONFLICT', 'Adjust the rating after this player’s current match.')
+    const now = ctx.now()
+    return {
+      stmts: [st(ctx.db, 'UPDATE players SET current_rating = ?, updated_at = ? WHERE id = ?', rating, now, id),
+        st(ctx.db, "INSERT INTO rating_history (club_id, player_id, rating_before, delta, rating_after, reason, note, created_at) VALUES (?, ?, ?, ?, ?, 'admin_adjustment', ?, ?)", club.id, id, p.current_rating, rating - p.current_rating, rating, reason, now),
+        audit(ctx, 'rating.adjust', id, { from: p.current_rating, to: rating, reason })],
+      result: { id, rating },
+    }
+  })
+}
+
+export async function archivePlayer(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.id, 'Player'), archived = bool(a.archived, 'Archived')
+  return mutate(ctx, 'archivePlayer', null, async club => {
+    const q = await row(ctx.db, "SELECT 1 FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE q.player_id = ? AND s.state = 'active' AND q.state <> 'left'", id)
+    if (archived && q) throw err('PH_CONFLICT', 'Check this player out of the session first.')
+    return { stmts: [st(ctx.db, 'UPDATE players SET archived_at = ?, updated_at = ? WHERE id = ? AND club_id = ?', archived ? ctx.now() : null, ctx.now(), id, club.id),
+      audit(ctx, archived ? 'player.archive' : 'player.restore', id, {})], result: { id, archived } }
+  })
+}
+
+// ---- sessions and courts ----------------------------------------------------
+export async function createSession(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const title = str(a.title ?? 'Open play', 'Title', 1, 80), courtCount = int(a.court_count ?? 2, 'Courts', 1, 12)
+  const mode = oneOf(a.mode ?? 'balanced', 'Mode', MODES), format = oneOf(a.format ?? 'open', 'Format', FORMATS)
+  const ranked = a.ranked === undefined ? true : bool(a.ranked, 'Ranked')
+  return mutate(ctx, 'createSession', requestId(a.request_id), async club => {
+    if (await row(ctx.db, "SELECT 1 FROM sessions WHERE club_id = ? AND state = 'active'", club.id)) throw err('PH_CONFLICT', 'Close the current session before starting a new one.')
+    const s = clubSettings(club)
+    const target = a.target === undefined ? s.default_target : int(a.target, 'Target', 11, 21)
+    if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
+    const courts = await rows<{ id: string }>(ctx.db, 'SELECT id FROM courts WHERE club_id = ? AND active = 1 ORDER BY display_order, name', club.id)
+    const stmts: Stmt[] = []
+    for (let i = courts.length; i < courtCount; i++) {
+      const cid = newId(); courts.push({ id: cid })
+      stmts.push(st(ctx.db, 'INSERT INTO courts (id, club_id, name, display_order) VALUES (?, ?, ?, ?)', cid, club.id, `Court ${i + 1}`, i + 1))
+    }
+    const id = newId(), now = ctx.now()
+    const config = { skill_weight: s.skill_weight, partner_weight: s.partner_weight, opponent_weight: s.opponent_weight, competitive_skill_weight: s.competitive_skill_weight,
+      repeat_window: s.repeat_window, near_best_tolerance: s.near_best_tolerance, competitive_tolerance: s.competitive_tolerance, max_bypasses: s.max_bypasses,
+      lookahead: s.lookahead, skip_weight: s.skip_weight, k_factor: s.k_factor, min_rank_games: s.min_rank_games }
+    stmts.push(st(ctx.db, 'INSERT INTO sessions (id, club_id, title, starts_at, state, competition_mode, default_format, ranked_default, target_points, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, club.id, title, now, 'active', mode, format, ranked ? 1 : 0, target, JSON.stringify(config), now))
+    courts.slice(0, courtCount).forEach((c, i) => stmts.push(st(ctx.db, 'INSERT INTO session_courts (id, club_id, session_id, court_id, display_order) VALUES (?, ?, ?, ?, ?)', newId(), club.id, id, c.id, i + 1)))
+    stmts.push(audit(ctx, 'session.create', id, { title, courtCount, mode, format, ranked, target }))
+    return { stmts, result: { id } }
+  })
+}
+
+export async function updateSession(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.session_id, 'Session')
+  return mutate(ctx, 'updateSession', null, async () => {
+    const s = await getSession(ctx, id)
+    const mode = a.mode === undefined ? s.competition_mode : oneOf(a.mode, 'Mode', MODES)
+    const format = a.format === undefined ? s.default_format : oneOf(a.format, 'Format', FORMATS)
+    const ranked = a.ranked === undefined ? s.ranked_default : bool(a.ranked, 'Ranked') ? 1 : 0
+    const target = a.target === undefined ? s.target_points : int(a.target, 'Target', 11, 21)
+    if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
+    const title = a.title === undefined ? s.title : str(a.title, 'Title', 1, 80)
+    return {
+      stmts: [st(ctx.db, 'UPDATE sessions SET title = ?, competition_mode = ?, default_format = ?, ranked_default = ?, target_points = ? WHERE id = ?', title, mode, format, ranked, target, id),
+        st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", id), ...bumpQueue(ctx, id),
+        audit(ctx, 'session.update', id, { mode, format, ranked: !!ranked, target })],
+      result: { id, mode, format, ranked: !!ranked, target },
+    }
+  })
+}
+
+export async function addCourt(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session')
+  return mutate(ctx, 'addCourt', null, async club => {
+    await getSession(ctx, sid)
+    const used = await rows<{ court_id: string; display_order: number }>(ctx.db, 'SELECT court_id, display_order FROM session_courts WHERE session_id = ?', sid)
+    if (used.length >= 12) throw err('PH_INVALID', 'A session can have up to 12 courts.')
+    const free = await row<{ id: string }>(ctx.db, `SELECT id FROM courts WHERE club_id = ? AND active = 1 AND id NOT IN (SELECT court_id FROM session_courts WHERE session_id = ?) ORDER BY display_order LIMIT 1`, club.id, sid)
+    const stmts: Stmt[] = []
+    let courtId = free?.id
+    if (!courtId) {
+      courtId = newId()
+      const n = await row<{ n: number }>(ctx.db, 'SELECT count(*) n FROM courts WHERE club_id = ?', club.id)
+      stmts.push(st(ctx.db, 'INSERT INTO courts (id, club_id, name, display_order) VALUES (?, ?, ?, ?)', courtId, club.id, a.name ? str(a.name, 'Court name', 1, 30) : `Court ${(n?.n ?? 0) + 1}`, (n?.n ?? 0) + 1))
+    }
+    const scId = newId()
+    stmts.push(st(ctx.db, 'INSERT INTO session_courts (id, club_id, session_id, court_id, display_order) VALUES (?, ?, ?, ?, ?)', scId, club.id, sid, courtId, Math.max(0, ...used.map(u => u.display_order)) + 1))
+    return { stmts, result: { session_court_id: scId } }
+  })
+}
+
+export async function setCourtAvailable(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.session_court_id, 'Court'), available = bool(a.available, 'Available')
+  return mutate(ctx, 'setCourtAvailable', null, async club => {
+    const sc = await row<{ session_id: string }>(ctx.db, 'SELECT session_id FROM session_courts WHERE id = ? AND club_id = ?', id, club.id)
+    if (!sc) throw err('PH_NOT_FOUND', 'Court not found.')
+    await getSession(ctx, sc.session_id)
+    if (!available && await row(ctx.db, "SELECT 1 FROM matches WHERE session_court_id = ? AND status IN ('assigned', 'in_progress')", id))
+      throw err('PH_CONFLICT', 'Finish or cancel the match on this court first.')
+    return { stmts: [st(ctx.db, 'UPDATE session_courts SET available = ? WHERE id = ?', available ? 1 : 0, id)], result: { id, available } }
+  })
+}
+
+export async function renameCourt(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.court_id, 'Court'), name = str(a.name, 'Court name', 1, 30)
+  return mutate(ctx, 'renameCourt', null, async club => {
+    if (!await row(ctx.db, 'SELECT 1 FROM courts WHERE id = ? AND club_id = ?', id, club.id)) throw err('PH_NOT_FOUND', 'Court not found.')
+    return { stmts: [st(ctx.db, 'UPDATE courts SET name = ? WHERE id = ?', name, id)], result: { id, name } }
+  })
+}
+
+export async function closeSession(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.session_id, 'Session')
+  return mutate(ctx, 'closeSession', null, async () => {
+    await getSession(ctx, id)
+    const now = ctx.now()
+    return {
+      stmts: [
+        st(ctx.db, "UPDATE matches SET status = 'cancelled', cancel_reason = 'Session closed', ended_at = ? WHERE session_id = ? AND status IN ('assigned', 'in_progress')", now, id),
+        st(ctx.db, 'UPDATE match_players SET active = 0 WHERE session_id = ? AND active = 1', id),
+        st(ctx.db, "UPDATE queue_entries SET state = 'left', reserved_match_id = NULL WHERE session_id = ?", id),
+        st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", id),
+        st(ctx.db, "UPDATE sessions SET state = 'closed', ends_at = ?, queue_revision = queue_revision + 1 WHERE id = ?", now, id),
+        audit(ctx, 'session.close', id, {}),
+      ],
+      result: { id },
+    }
+  })
+}
+
+// ---- attendance and queue ---------------------------------------------------
+export async function checkIn(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), pid = idArg(a.player_id, 'Player')
+  return mutate(ctx, 'checkIn', requestId(a.request_id), async club => {
+    const s = await getSession(ctx, sid)
+    const p = await row<{ archived_at: number | null }>(ctx.db, 'SELECT archived_at FROM players WHERE id = ? AND club_id = ?', pid, club.id)
+    if (!p) throw err('PH_NOT_FOUND', 'Player not found.')
+    if (p.archived_at) throw err('PH_CONFLICT', 'This player is archived. Restore them first.')
+    const q = await row<{ id: string; state: string }>(ctx.db, 'SELECT id, state FROM queue_entries WHERE session_id = ? AND player_id = ?', sid, pid)
+    const now = ctx.now(), order = s.queue_seq + 1
+    if (q && q.state !== 'left') return { stmts: [], result: { player_id: pid, state: q.state } }
+    const stmts = [
+      q ? st(ctx.db, "UPDATE queue_entries SET state = 'waiting', eligible_since = ?, queue_order = ?, bypass_count = 0, reserved_match_id = NULL WHERE id = ?", now, order, q.id)
+        : st(ctx.db, "INSERT INTO queue_entries (id, club_id, session_id, player_id, state, checked_in_at, eligible_since, queue_order) VALUES (?, ?, ?, ?, 'waiting', ?, ?, ?)", newId(), club.id, sid, pid, now, now, order),
+      st(ctx.db, 'UPDATE sessions SET queue_seq = queue_seq + 1, queue_revision = queue_revision + 1 WHERE id = ?', sid),
+      st(ctx.db, "INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, 'check_in', ?, ?)", club.id, sid, pid, ctx.actorLabel, now),
+    ]
+    return { stmts, result: { player_id: pid, state: 'waiting' } }
+  })
+}
+
+export async function checkOut(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), pid = idArg(a.player_id, 'Player')
+  return mutate(ctx, 'checkOut', requestId(a.request_id), async club => {
+    await getSession(ctx, sid)
+    const q = await row<{ id: string; state: string }>(ctx.db, 'SELECT id, state FROM queue_entries WHERE session_id = ? AND player_id = ?', sid, pid)
+    if (!q || q.state === 'left') return { stmts: [], result: { player_id: pid, state: 'left' } }
+    if (q.state === 'reserved' || q.state === 'playing') throw err('PH_CONFLICT', 'This player is on court. Finish or cancel the match first.')
+    return {
+      stmts: [st(ctx.db, "UPDATE queue_entries SET state = 'left' WHERE id = ?", q.id), ...bumpQueue(ctx, sid),
+        st(ctx.db, "INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, 'check_out', ?, ?)", club.id, sid, pid, ctx.actorLabel, ctx.now())],
+      result: { player_id: pid, state: 'left' },
+    }
+  })
+}
+
+export async function setResting(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), pid = idArg(a.player_id, 'Player'), resting = bool(a.resting, 'Resting')
+  return mutate(ctx, 'setResting', requestId(a.request_id), async club => {
+    const s = await getSession(ctx, sid)
+    const q = await row<{ id: string; state: string }>(ctx.db, 'SELECT id, state FROM queue_entries WHERE session_id = ? AND player_id = ?', sid, pid)
+    if (!q || q.state === 'left') throw err('PH_CONFLICT', 'Check this player in first.')
+    if (q.state === 'reserved' || q.state === 'playing') throw err('PH_CONFLICT', 'This player is on court right now.')
+    if ((q.state === 'resting') === resting) return { stmts: [], result: { player_id: pid, state: q.state } }
+    const now = ctx.now()
+    const stmts = resting
+      ? [st(ctx.db, "UPDATE queue_entries SET state = 'resting' WHERE id = ?", q.id), ...bumpQueue(ctx, sid)]
+      // coming back from a rest joins the back of the queue
+      : [st(ctx.db, "UPDATE queue_entries SET state = 'waiting', eligible_since = ?, queue_order = ?, bypass_count = 0 WHERE id = ?", now, s.queue_seq + 1, q.id),
+        st(ctx.db, 'UPDATE sessions SET queue_seq = queue_seq + 1, queue_revision = queue_revision + 1 WHERE id = ?', sid)]
+    stmts.push(st(ctx.db, 'INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)', club.id, sid, pid, resting ? 'rest' : 'resume', ctx.actorLabel, now))
+    return { stmts, result: { player_id: pid, state: resting ? 'resting' : 'waiting' } }
+  })
+}
+
+// ---- matchmaking ------------------------------------------------------------
+function buildExplanation(res: Extract<ReturnType<typeof propose>, { ok: true }>, cands: QueueCandidate[], mode: CompetitionMode, format: MatchFormat, seed: number, cfg: MatchConfig, bypassed: string[], now: number) {
+  const by = new Map(cands.map(c => [c.id, c]))
+  return {
+    algorithm: ALGORITHM_VERSION, mode, format, seed, rule: res.rule, candidates: res.candidates.length, best_cost: res.best, tolerance: res.tolerance,
+    weights: { skill: mode === 'competitive' ? cfg.competitive_skill_weight : mode === 'balanced' ? cfg.skill_weight : 0, partner: cfg.partner_weight, opponent: cfg.opponent_weight, window: cfg.repeat_window },
+    chosen: res.chosen, all: res.all, skipped: res.skipped, bypassed,
+    players: res.quartet.map(id => { const c = by.get(id)!; return { id, name: c.name, rating: c.rating, gender: c.gender, games_played: c.games_played,
+      bypass_count: c.bypass_count, mandatory: c.bypass_count >= cfg.max_bypasses, waited_seconds: Math.max(0, Math.round((now - c.eligible_since) / 1000)) } }),
+  }
+}
+
+export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session')
+  const reshuffle = a.reshuffle === true
+  return mutate(ctx, 'generateProposal', requestId(a.request_id), async club => {
+    const s = await getSession(ctx, sid)
+    const cfg = sessionCfg(club, s)
+    const format = a.format == null ? s.default_format : oneOf(a.format, 'Format', FORMATS)
+    const seed = a.seed == null ? newSeed() : int(a.seed, 'Seed', 0, 2 ** 31 - 1)
+    const q = await queueRows(ctx, sid)
+    const cands = q.filter(x => x.state === 'waiting').map(toCand)
+    let avoid: { team_a: string[]; team_b: string[] } | null = null
+    if (reshuffle) {
+      const last = await row<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') ORDER BY created_at DESC, rowid DESC LIMIT 1", sid)
+      if (last) avoid = { team_a: JSON.parse(last.team_a), team_b: JSON.parse(last.team_b) }
+    }
+    const res = propose({ players: cands, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid })
+    if (!res.ok) throw err('PH_UNAVAILABLE', res.reason)
+    const now = ctx.now()
+    const bypassed = bypassedIds(cands, res.quartet, format, cfg.max_bypasses)
+    const explanation = buildExplanation(res, cands, s.competition_mode, format, seed, cfg, bypassed, now)
+    const id = newId()
+    const proposal = { id, session_id: sid, format, mode: s.competition_mode, team_a: res.chosen.team_a, team_b: res.chosen.team_b, seed, explanation,
+      algorithm_version: ALGORITHM_VERSION, eligibility_revision: s.queue_revision, override_reason: null, status: 'open', created_at: now, expires_at: now + 15 * 60_000 }
+    return {
+      stmts: [
+        st(ctx.db, "UPDATE match_proposals SET status = 'superseded' WHERE session_id = ? AND status = 'open'", sid),
+        st(ctx.db, 'INSERT INTO match_proposals (id, club_id, session_id, format, mode, team_a, team_b, seed, explanation, algorithm_version, eligibility_revision, status, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          id, club.id, sid, format, s.competition_mode, JSON.stringify(res.chosen.team_a), JSON.stringify(res.chosen.team_b), seed, JSON.stringify(explanation), ALGORITHM_VERSION, s.queue_revision, 'open', ctx.actorLabel, now, now + 15 * 60_000),
+      ],
+      result: proposal,
+    }
+  })
+}
+
+/** Organizer picks the teams by hand. Needs a reason, which is kept in the audit log and on the match. */
+export async function manualProposal(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), reason = str(a.reason, 'Reason', 3, 200)
+  const ta = Array.isArray(a.team_a) ? a.team_a.map(x => idArg(x, 'Player')) : [], tb = Array.isArray(a.team_b) ? a.team_b.map(x => idArg(x, 'Player')) : []
+  if (ta.length !== 2 || tb.length !== 2 || new Set([...ta, ...tb]).size !== 4) throw err('PH_INVALID', 'Pick 4 different players, 2 on each team.')
+  return mutate(ctx, 'manualProposal', requestId(a.request_id), async club => {
+    const s = await getSession(ctx, sid)
+    const cfg = sessionCfg(club, s)
+    const format = a.format == null ? s.default_format : oneOf(a.format, 'Format', FORMATS)
+    const q = await queueRows(ctx, sid)
+    const by = new Map(q.map(x => [x.player_id, x]))
+    for (const id of [...ta, ...tb]) if (by.get(id)?.state !== 'waiting') throw err('PH_INVALID', `${by.get(id)?.display_name ?? 'A player'} is not waiting in the queue.`)
+    if (!formatFits(format, ta.map(i => by.get(i)!.gender), tb.map(i => by.get(i)!.gender))) throw err('PH_INVALID', `These teams don't fit ${FORMAT_LABEL[format]}.`)
+    const cands = q.filter(x => x.state === 'waiting').map(toCand)
+    const now = ctx.now(), id = newId()
+    const bypassed = bypassedIds(cands, [...ta, ...tb], format, cfg.max_bypasses)
+    const r = (ids: string[]) => ids.map(i => by.get(i)!.current_rating)
+    const avgA = (r(ta)[0] + r(ta)[1]) / 2, avgB = (r(tb)[0] + r(tb)[1]) / 2
+    const explanation = { algorithm: 'manual', mode: s.competition_mode, format, seed: 0, rule: 'picked by hand', reason, bypassed,
+      chosen: { team_a: ta, team_b: tb, avg_a: avgA, avg_b: avgB, gap: Math.abs(avgA - avgB) },
+      players: [...ta, ...tb].map(i => { const c = by.get(i)!; return { id: i, name: c.display_name, rating: c.current_rating, gender: c.gender, games_played: c.games_played, bypass_count: c.bypass_count, mandatory: false, waited_seconds: Math.round((now - c.eligible_since) / 1000) } }) }
+    return {
+      stmts: [
+        st(ctx.db, "UPDATE match_proposals SET status = 'superseded' WHERE session_id = ? AND status = 'open'", sid),
+        st(ctx.db, 'INSERT INTO match_proposals (id, club_id, session_id, format, mode, team_a, team_b, seed, explanation, algorithm_version, eligibility_revision, override_reason, status, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)',
+          id, club.id, sid, format, s.competition_mode, JSON.stringify(ta), JSON.stringify(tb), JSON.stringify(explanation), 'manual', s.queue_revision, reason, 'open', ctx.actorLabel, now, now + 15 * 60_000),
+        audit(ctx, 'proposal.manual', id, { team_a: ta, team_b: tb, reason, bypassed }),
+      ],
+      result: { id, team_a: ta, team_b: tb, explanation },
+    }
+  })
+}
+
+export async function assignMatch(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const pid = idArg(a.proposal_id, 'Proposal'), scId = idArg(a.session_court_id, 'Court')
+  return mutate(ctx, 'assignMatch', requestId(a.request_id), async club => {
+    const p = await row<{ session_id: string; format: MatchFormat; mode: CompetitionMode; team_a: string; team_b: string; status: string; expires_at: number; explanation: string; override_reason: string | null }>(
+      ctx.db, 'SELECT * FROM match_proposals WHERE id = ? AND club_id = ?', pid, club.id)
+    if (!p) throw err('PH_NOT_FOUND', 'Those teams were not found.')
+    const now = ctx.now()
+    if (p.status !== 'open' || p.expires_at < now) throw err('PH_STALE', 'These teams are out of date. Draw again.')
+    const s = await getSession(ctx, p.session_id)
+    const cfg = sessionCfg(club, s)
+    const sc = await row<{ available: number }>(ctx.db, 'SELECT available FROM session_courts WHERE id = ? AND session_id = ?', scId, s.id)
+    if (!sc) throw err('PH_NOT_FOUND', 'Court not found in this session.')
+    if (!sc.available) throw err('PH_CONFLICT', 'That court is closed.')
+    if (await row(ctx.db, "SELECT 1 FROM matches WHERE session_court_id = ? AND status IN ('assigned', 'in_progress')", scId)) throw err('PH_CONFLICT', 'That court already has a match.')
+    const ta: string[] = JSON.parse(p.team_a), tb: string[] = JSON.parse(p.team_b), ids = [...ta, ...tb]
+    const q = await queueRows(ctx, s.id)
+    const by = new Map(q.map(x => [x.player_id, x]))
+    if (ids.some(i => by.get(i)?.state !== 'waiting')) throw err('PH_STALE', 'Someone in these teams is no longer waiting. Draw again.')
+    if (!formatFits(p.format, ta.map(i => by.get(i)!.gender), tb.map(i => by.get(i)!.gender))) throw err('PH_STALE', 'A player’s details changed. Draw again.')
+    // Still fair? Only players who were already passed over when the teams were drawn may be passed over now.
+    const cands = q.filter(x => x.state === 'waiting').map(toCand)
+    const nowBypassed = bypassedIds(cands, ids, p.format, cfg.max_bypasses)
+    const allowed = new Set<string>(parse<{ bypassed?: string[] }>(p.explanation, {}).bypassed ?? [])
+    if (nowBypassed.some(i => !allowed.has(i))) throw err('PH_STALE', 'Someone with a longer wait is back in the queue. Draw again.')
+    const ranked = a.ranked === undefined ? !!s.ranked_default : bool(a.ranked, 'Ranked')
+    const mid = newId()
+    const stmts: Stmt[] = [
+      st(ctx.db, 'INSERT INTO matches (id, club_id, session_id, session_court_id, proposal_id, format, mode, ranked, target_points, status, assigned_at, override_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        mid, club.id, s.id, scId, pid, p.format, p.mode, ranked ? 1 : 0, s.target_points, 'assigned', now, p.override_reason),
+    ]
+    for (const i of ids) {
+      const e = by.get(i)!
+      stmts.push(st(ctx.db, 'INSERT INTO match_players (id, club_id, match_id, session_id, player_id, team, rating_before, wait_seconds, prior_eligible_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        newId(), club.id, mid, s.id, i, ta.includes(i) ? 'A' : 'B', e.current_rating, Math.max(0, Math.round((now - e.eligible_since) / 1000)), e.eligible_since))
+      stmts.push(st(ctx.db, "UPDATE queue_entries SET state = 'reserved', reserved_match_id = ?, bypass_count = 0 WHERE id = ?", mid, e.id))
+    }
+    for (const i of nowBypassed) stmts.push(st(ctx.db, 'UPDATE queue_entries SET bypass_count = bypass_count + 1 WHERE id = ?', by.get(i)!.id))
+    stmts.push(st(ctx.db, "UPDATE match_proposals SET status = 'assigned' WHERE id = ?", pid), ...bumpQueue(ctx, s.id))
+    if (p.override_reason) stmts.push(audit(ctx, 'match.assign_manual', mid, { reason: p.override_reason }))
+    return { stmts, result: { id: mid, session_court_id: scId, team_a: ta, team_b: tb, ranked, version: 0, score_a: 0, score_b: 0, status: 'assigned', target_points: s.target_points } }
+  })
+}
+
+async function liveMatch(ctx: Ctx, id: string) {
+  const m = await row<MatchRow>(ctx.db, 'SELECT * FROM matches WHERE id = ? AND club_id = ?', id, ctx.clubId)
+  if (!m) throw err('PH_NOT_FOUND', 'Match not found.')
+  if (m.status !== 'assigned' && m.status !== 'in_progress') throw err('PH_CONFLICT', 'This match is already finished.')
+  return m
+}
+
+export async function recordScore(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.match_id, 'Match'), team = oneOf(a.team, 'Team', ['A', 'B'] as const)
+  const delta = a.delta === -1 ? -1 : a.delta === 1 ? 1 : (() => { throw err('PH_INVALID', 'Delta must be 1 or -1.') })()
+  const expected = int(a.expected_version, 'Version', 0, 1e9)
+  return mutate(ctx, 'recordScore', requestId(a.request_id), async club => {
+    const m = await liveMatch(ctx, id)
+    if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. It has been refreshed.')
+    const r = applyPoint(m.score_a, m.score_b, m.target_points, team, delta)
+    if (!r.ok) throw err('PH_CONFLICT', r.reason)
+    const now = ctx.now(), v = m.version + 1
+    return {
+      stmts: [
+        st(ctx.db, "UPDATE matches SET score_a = ?, score_b = ?, version = ?, status = 'in_progress', started_at = coalesce(started_at, ?) WHERE id = ?", r.a, r.b, v, now, id),
+        st(ctx.db, "UPDATE queue_entries SET state = 'playing' WHERE reserved_match_id = ? AND state = 'reserved'", id),
+        st(ctx.db, 'INSERT INTO score_events (club_id, match_id, team, delta, score_a, score_b, version, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', club.id, id, team, delta, r.a, r.b, v, ctx.actorLabel, now),
+      ],
+      result: { id, score_a: r.a, score_b: r.b, version: v, status: 'in_progress' },
+    }
+  })
+}
+
+export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.match_id, 'Match'), expected = int(a.expected_version, 'Version', 0, 1e9)
+  return mutate(ctx, 'finalizeMatch', requestId(a.request_id), async club => {
+    const m = await liveMatch(ctx, id)
+    if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. Check it and save again.')
+    if (!isGameComplete(m.score_a, m.score_b, m.target_points)) throw err('PH_INVALID', `The game isn't finished. Play to ${m.target_points} and win by 2.`)
+    const s = await getSession(ctx, m.session_id)
+    const cfg = sessionCfg(club, s)
+    const winner: Team = m.score_a > m.score_b ? 'A' : 'B'
+    const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; wait_seconds: number }>(ctx.db, 'SELECT id, player_id, team, rating_before, wait_seconds FROM match_players WHERE match_id = ? AND active = 1', id)
+    const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
+    const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / 2
+    const dA = m.ranked ? eloDelta(avg('A'), avg('B'), winner === 'A', cfg.k_factor) : 0
+    const now = ctx.now()
+    const stmts: Stmt[] = [st(ctx.db, "UPDATE matches SET status = 'completed', winning_team = ?, ended_at = ?, version = version + 1 WHERE id = ?", winner, now, id)]
+    const changes: { player_id: string; before: number; delta: number; after: number }[] = []
+    // finished players rejoin the back of the queue: winners first, then the other team
+    const order = [...mps].sort((x, y) => Number(y.team === winner) - Number(x.team === winner) || (x.player_id < y.player_id ? -1 : 1))
+    order.forEach((x, i) => {
+      const before = cur.get(x.player_id) ?? x.rating_before
+      const d = m.ranked ? (x.team === 'A' ? dA : -dA) : 0
+      const after = clampRating(before + d)
+      changes.push({ player_id: x.player_id, before, delta: after - before, after })
+      stmts.push(st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, active = 0 WHERE id = ?', after, after - before, x.id))
+      if (m.ranked) {
+        stmts.push(st(ctx.db, 'UPDATE players SET current_rating = ?, updated_at = ? WHERE id = ?', after, now, x.player_id))
+        stmts.push(st(ctx.db, "INSERT INTO rating_history (club_id, player_id, match_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, 'match', ?)", club.id, x.player_id, id, before, after - before, after, now))
+      }
+      stmts.push(st(ctx.db, "UPDATE queue_entries SET state = CASE WHEN state = 'left' THEN 'left' ELSE 'waiting' END, eligible_since = ?, queue_order = ?, games_played = games_played + 1, total_wait_seconds = total_wait_seconds + ?, reserved_match_id = NULL WHERE session_id = ? AND player_id = ?",
+        now, s.queue_seq + 1 + i, x.wait_seconds, s.id, x.player_id))
+    })
+    stmts.push(st(ctx.db, 'UPDATE sessions SET queue_seq = queue_seq + ?, queue_revision = queue_revision + 1 WHERE id = ?', order.length, s.id))
+    return { stmts, result: { id, winning_team: winner, score_a: m.score_a, score_b: m.score_b, ranked: !!m.ranked, changes } }
+  })
+}
+
+export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.match_id, 'Match'), reason = str(a.reason, 'Reason', 3, 200)
+  return mutate(ctx, 'cancelMatch', requestId(a.request_id), async () => {
+    const m = await liveMatch(ctx, id)
+    const now = ctx.now()
+    return {
+      stmts: [
+        st(ctx.db, "UPDATE matches SET status = 'cancelled', cancel_reason = ?, ended_at = ?, version = version + 1 WHERE id = ?", reason, now, id),
+        // players go back to their place in the queue, not the back
+        st(ctx.db, "UPDATE queue_entries SET state = 'waiting', reserved_match_id = NULL, eligible_since = (SELECT prior_eligible_since FROM match_players mp WHERE mp.match_id = ? AND mp.player_id = queue_entries.player_id) WHERE reserved_match_id = ?", id, id),
+        st(ctx.db, 'UPDATE match_players SET active = 0 WHERE match_id = ?', id),
+        ...bumpQueue(ctx, m.session_id),
+        audit(ctx, 'match.cancel', id, { reason, score_a: m.score_a, score_b: m.score_b }),
+      ],
+      result: { id, status: 'cancelled' },
+    }
+  })
+}
+
+export const OPS = {
+  updateClub, updateSettings, createAccessCode, revokeAccessCode,
+  registerPlayer, updatePlayer, adjustRating, archivePlayer,
+  createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
+  checkIn, checkOut, setResting,
+  generateProposal, manualProposal, assignMatch, recordScore, finalizeMatch, cancelMatch,
+} satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
+export type OpName = keyof typeof OPS
+
+export { priorityOrder, cleanName }

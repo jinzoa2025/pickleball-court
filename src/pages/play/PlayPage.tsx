@@ -1,0 +1,118 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Play as PlayIcon, Square } from 'lucide-react'
+import { FORMAT_LABEL, MODE_LABEL } from '@/domain/types'
+import type { PlayerRow } from '@/lib/model'
+import { can, useAuth, useClub, useOp } from '@/lib/session'
+import { Button, Empty, Sheet, Spinner, Stat } from '@/components/ui'
+import { CourtCard } from './CourtCard'
+import { NextUp } from './NextUp'
+import { QueuePanel } from './QueuePanel'
+import { ManualTeamsSheet, StartSessionSheet } from './Sheets'
+import { asset } from '@/lib/format'
+
+function useNow(ms = 15_000) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t) }, [ms])
+  return now
+}
+
+export function PlayPage() {
+  const { auth } = useAuth()
+  const club = useClub()
+  const { run, pendingName } = useOp()
+  const now = useNow()
+  const [start, setStart] = useState(false)
+  const [manual, setManual] = useState(false)
+  const [close, setClose] = useState(false)
+  const s = club.data
+  const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
+  if (club.isLoading) return <Spinner />
+  if (!s) return <Empty title="Could not load the club" body={club.error instanceof Error ? club.error.message : undefined}><Button onClick={() => club.refetch()}>Try again</Button></Empty>
+
+  const scorer = can(auth?.role, 'scorer'), admin = can(auth?.role, 'admin')
+  const live = s.live
+
+  if (!live) {
+    return (
+      <div className="space-y-5">
+        <Hero eyebrow="No session running" title="Game on." sub={admin ? 'Start tonight’s session, then check players in as they arrive.' : 'An organizer starts the session when play begins.'} />
+        <Empty title="Courts are quiet" body="When a session starts you’ll see live courts, the queue and fair teams here." image={asset('images/paddle.webp')}>
+          {admin && <Button size="lg" onClick={() => setStart(true)}><PlayIcon size={18} />Start a session</Button>}
+        </Empty>
+        {admin && start && <StartSessionSheet open onClose={() => setStart(false)} state={s} />}
+      </div>
+    )
+  }
+
+  const session = live.session
+  const liveMatches = live.matches.filter(m => m.status === 'assigned' || m.status === 'in_progress')
+  const doneHere = live.matches.filter(m => m.status === 'completed').length
+  const present = live.queue.filter(q => q.state !== 'left').length
+  const waiting = live.queue.filter(q => q.state === 'waiting').length
+  const openCourts = live.courts.filter(c => c.available)
+  const freeCourts = openCourts.filter(c => !liveMatches.some(m => m.session_court_id === c.id))
+  const teamsOf = (mid: string) => {
+    const mps = live.match_players.filter(x => x.match_id === mid)
+    const pick = (t: 'A' | 'B') => mps.filter(x => x.team === t).map(x => byId.get(x.player_id)).filter(Boolean) as PlayerRow[]
+    return { A: pick('A'), B: pick('B') }
+  }
+
+  return (
+    <div>
+      <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
+        sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
+        action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
+
+      <div className="mt-3 grid grid-cols-4 gap-2">
+        <Stat label="Present" value={present} />
+        <Stat label="Courts" value={`${liveMatches.length}/${openCourts.length}`} />
+        <Stat label="Waiting" value={waiting} accent />
+        <Stat label="Games" value={doneHere} />
+      </div>
+
+      <div className="mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
+        <div className="space-y-5">
+          <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
+            defaultFormat={session.default_format} canScore={scorer} onManual={() => setManual(true)} />
+          <section aria-label="Courts">
+            <h2 className="display mb-2.5 text-[20px]">Courts</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {live.courts.map(c => {
+                const m = liveMatches.find(x => x.session_court_id === c.id) ?? null
+                return <CourtCard key={c.id} court={c} match={m} teams={m ? teamsOf(m.id) : { A: [], B: [] }} canScore={scorer} now={now}
+                  placing={pendingName === 'assignMatch'}
+                  onPlaceHere={scorer && live.proposal ? () => run('assignMatch', { proposal_id: live.proposal!.id, session_court_id: c.id }, { success: 'Match is on court.' }) : undefined} />
+              })}
+            </div>
+            {scorer && <Button variant="ghost" size="sm" className="mt-2" onClick={() => run('addCourt', { session_id: session.id }, { success: 'Court added.' })}>+ Add a court</Button>}
+          </section>
+        </div>
+        <div className="mt-6 lg:mt-0">
+          <QueuePanel sessionId={session.id} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={now} />
+        </div>
+      </div>
+
+      {manual && <ManualTeamsSheet open onClose={() => setManual(false)} sessionId={session.id} queue={live.queue} byId={byId} format={session.default_format} />}
+      <Sheet open={close} onClose={() => setClose(false)} title="End session"
+        footer={<><Button variant="ghost" className="flex-1" onClick={() => setClose(false)}>Keep going</Button>
+          <Button variant="danger" className="flex-1" busy={pendingName === 'closeSession'} onClick={async () => { if (await run('closeSession', { session_id: session.id }, { success: 'Session ended. Results are saved.' })) setClose(false) }}>End session</Button></>}>
+        <p className="text-sm text-sub">{liveMatches.length ? `${liveMatches.length} match${liveMatches.length > 1 ? 'es are' : ' is'} still on court. Unfinished matches are cancelled and never count. ` : ''}Finished games and ratings stay saved.</p>
+      </Sheet>
+    </div>
+  )
+}
+
+export function Hero({ eyebrow, title, sub, action }: { eyebrow: string; title: string; sub?: string; action?: React.ReactNode }) {
+  return (
+    <section className="relative h-[132px] overflow-hidden rounded-[8px] border border-line lg:h-[168px]">
+      <img src={asset('images/court-hero.webp')} alt="" className="absolute inset-0 h-full w-full object-cover object-right" />
+      <div className="hero-shade absolute inset-0" />
+      <div className="relative flex h-full flex-col justify-end p-4 lg:p-6">
+        <div className="flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="eyebrow">{eyebrow}</span></div>
+        <h1 className="display mt-1 line-clamp-2 text-[34px] lg:text-[46px]">{title}</h1>
+        {sub && <p className="mt-1 text-[13px] text-sub">{sub}</p>}
+      </div>
+      {action && <div className="absolute right-2 top-2">{action}</div>}
+    </section>
+  )
+}

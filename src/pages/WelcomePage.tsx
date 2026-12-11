@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowRight, Copy, FlaskConical, Plus } from 'lucide-react'
+import { api } from '@/lib/api'
+import { useAuth } from '@/lib/session'
+import { Button, Field, Input, Logo, Sheet } from '@/components/ui'
+import { InstallHelp } from '@/components/Install'
+import { useToast } from '@/components/Toast'
+import { asset } from '@/lib/format'
+
+export function WelcomePage() {
+  const { signIn } = useAuth()
+  const nav = useNavigate()
+  const toast = useToast()
+  const [code, setCode] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState<'code' | 'demo' | null>(null)
+  const [setup, setSetup] = useState(false)
+
+  const go = async (e?: React.FormEvent) => {
+    e?.preventDefault(); setErr(null); setBusy('code')
+    try { await signIn('cloud', code); nav('/play') } catch (x) { setErr(x instanceof Error ? x.message : 'Could not sign in.') } finally { setBusy(null) }
+  }
+  const demo = async () => {
+    setBusy('demo')
+    try {
+      const { startDemo } = await import('@/demo/backend')
+      await signIn('demo', await startDemo()); nav('/play')
+    } catch (x) { toast.show(x instanceof Error ? x.message : 'The demo could not start on this device.', 'error') } finally { setBusy(null) }
+  }
+
+  return (
+    <div className="relative min-h-dvh overflow-hidden">
+      <img src={asset('images/court-hero.webp')} alt="" className="absolute inset-x-0 top-0 h-[46dvh] w-full object-cover object-[70%_center] lg:h-full lg:w-[62%] lg:left-auto lg:right-0" />
+      <div className="absolute inset-x-0 top-0 h-[46dvh] bg-gradient-to-b from-bg/30 via-bg/40 to-bg lg:h-full lg:bg-gradient-to-r lg:from-bg lg:via-bg/85 lg:to-bg/10" />
+      <main className="safe-t relative mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 lg:ml-[8vw] lg:max-w-[440px] lg:justify-center">
+        <div className="flex items-center gap-2.5 pt-5"><Logo size={36} /><span className="display text-[24px]">PickleHub</span></div>
+        <div className="mt-[22dvh] lg:mt-10">
+          <div className="flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="eyebrow">Ranked arena · Live</span></div>
+          <h1 className="display mt-2 text-[64px] lg:text-[84px]">Game on.</h1>
+          <p className="mt-1 text-[17px] text-sub">Every point counts. Fair queues, live scores and rankings for your club.</p>
+        </div>
+
+        <form onSubmit={go} className="card mt-7 space-y-3 p-4">
+          <Field label="Club access code" error={err ?? undefined}>
+            <Input value={code} onChange={e => { setCode(e.target.value.toUpperCase()); setErr(null) }} placeholder="PH-XXXX-XXXX-XXXX-XXXX" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="tnum tracking-wider" />
+          </Field>
+          <Button type="submit" size="lg" className="w-full" busy={busy === 'code'} disabled={code.replace(/[^A-Z0-9]/gi, '').length < 12}>Enter club<ArrowRight size={18} /></Button>
+        </form>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Button variant="secondary" busy={busy === 'demo'} onClick={demo}><FlaskConical size={17} />Try the demo</Button>
+          <Button variant="secondary" onClick={() => setSetup(true)}><Plus size={17} />New club</Button>
+        </div>
+        <p className="mt-2 text-center text-xs text-mute">The demo runs only on this device with sample players.</p>
+        <div className="mt-8"><InstallHelp /></div>
+      </main>
+      <SetupSheet open={setup} onClose={() => setSetup(false)} onSignedIn={() => nav('/play')} />
+    </div>
+  )
+}
+
+function SetupSheet({ open, onClose, onSignedIn }: { open: boolean; onClose: () => void; onSignedIn: () => void }) {
+  const { signIn } = useAuth()
+  const toast = useToast()
+  const [key, setKey] = useState('')
+  const [name, setName] = useState('')
+  const [slug, setSlug] = useState('')
+  const [owner, setOwner] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [made, setMade] = useState<string | null>(null)
+  const slugOf = (v: string) => v.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+
+  const create = async () => {
+    setBusy(true); setErr(null)
+    try {
+      const r = await api<{ owner_code: string }>('cloud', 'POST', '/api/setup', { setup_key: key, name: name.trim(), slug, owner_label: owner.trim() || 'Owner', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+      setMade(r.owner_code)
+    } catch (x) { setErr(x instanceof Error ? x.message : 'Could not create the club.') } finally { setBusy(false) }
+  }
+  if (made) return (
+    <Sheet open={open} onClose={onClose} title="Your owner code" footer={<Button className="flex-1" busy={busy} onClick={async () => { setBusy(true); try { await signIn('cloud', made); onSignedIn() } finally { setBusy(false) } }}>I saved it. Enter club</Button>}>
+      <p className="text-sm text-sub">This code controls the whole club. It is shown only once. Keep it somewhere safe, like a password manager.</p>
+      <div className="mt-4 flex items-center gap-2 rounded-[6px] border border-lime/50 bg-bg p-3 shadow-[var(--shadow-glow)]">
+        <code className="tnum flex-1 break-all text-lg font-semibold tracking-wider text-lime">{made}</code>
+        <Button size="sm" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(made); toast.show('Code copied.') }}><Copy size={15} />Copy</Button>
+      </div>
+    </Sheet>
+  )
+  return (
+    <Sheet open={open} onClose={onClose} title="New club" footer={<Button className="flex-1" busy={busy} disabled={!key || name.trim().length < 2 || slug.length < 3} onClick={create}>Create club</Button>}>
+      <div className="space-y-4">
+        <p className="text-sm text-sub">Creating a club needs the setup key set by whoever runs this PickleHub server.</p>
+        <Field label="Setup key"><Input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="off" /></Field>
+        <Field label="Club name"><Input value={name} onChange={e => { setName(e.target.value); setSlug(slugOf(e.target.value)) }} maxLength={80} placeholder="Sunset Smash Club" /></Field>
+        <Field label="Club link" hint={`Public board address: ${location.host}/c/${slug || 'your-club'}`}><Input value={slug} onChange={e => setSlug(slugOf(e.target.value))} maxLength={48} /></Field>
+        <Field label="Your name" hint="Shown in the club log."><Input value={owner} onChange={e => setOwner(e.target.value)} maxLength={60} /></Field>
+        {err && <p className="text-sm text-err" role="alert">{err}</p>}
+      </div>
+    </Sheet>
+  )
+}

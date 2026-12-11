@@ -1,0 +1,175 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Check, Copy, ExternalLink, KeyRound, LogOut, RotateCcw, Trash2 } from 'lucide-react'
+import type { Role } from '@/domain/types'
+import { can, useAuth, useClub, useOp } from '@/lib/session'
+import { when } from '@/lib/format'
+import { Button, Field, Input, Segmented, Sheet, Spinner, Toggle } from '@/components/ui'
+import { InstallHelp } from '@/components/Install'
+import { useToast } from '@/components/Toast'
+
+function Card({ title, children, sub }: { title: string; sub?: string; children: React.ReactNode }) {
+  return (
+    <section className="card p-4">
+      <h2 className="display text-[20px]">{title}</h2>
+      {sub && <p className="mt-0.5 text-sm text-sub">{sub}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  )
+}
+
+export function SettingsPage() {
+  const { auth, signOut } = useAuth()
+  const club = useClub()
+  const s = club.data
+  if (club.isLoading) return <Spinner />
+  if (!s || !auth) return null
+  const admin = can(auth.role, 'admin')
+  return (
+    <div>
+      <div className="eyebrow">{s.club.name}</div>
+      <h1 className="display text-[38px]">Settings</h1>
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <Card title="This device" sub={`Signed in as ${auth.label} (${auth.role}).`}>
+          <div className="space-y-4">
+            <InstallHelp />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => void signOut()}><LogOut size={17} />Sign out</Button>
+              {auth.backend === 'demo' && <ResetDemo onDone={() => void signOut()} />}
+            </div>
+          </div>
+        </Card>
+        {admin && <ClubCard />}
+        {admin && <CodesCard role={auth.role} />}
+        {admin && <MatchmakingCard />}
+        {admin && <AuditCard />}
+      </div>
+    </div>
+  )
+}
+
+function ResetDemo({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  return <Button variant="ghost" busy={busy} onClick={async () => { setBusy(true); const { resetDemo } = await import('@/demo/backend'); await resetDemo(); onDone() }}><RotateCcw size={16} />Reset demo</Button>
+}
+
+function ClubCard() {
+  const s = useClub().data!
+  const { run, pending } = useOp()
+  const [name, setName] = useState(s.club.name)
+  const link = `${location.origin}/c/${s.club.slug}`
+  return (
+    <Card title="Club">
+      <div className="space-y-4">
+        <Field label="Club name"><div className="flex gap-2"><Input value={name} onChange={e => setName(e.target.value)} maxLength={80} />
+          <Button variant="secondary" disabled={name.trim() === s.club.name || name.trim().length < 2} busy={pending} onClick={() => run('updateClub', { name: name.trim() }, { success: 'Club name saved.' })}>Save</Button></div></Field>
+        <Toggle checked={s.club.public_visibility} onChange={v => run('updateClub', { public_visibility: v }, { success: v ? 'Public board is on.' : 'Public board is off.' })}
+          label="Public board" hint="Anyone with the link sees live courts, the queue and the top 10. Names and scores only." />
+        {s.club.public_visibility && <a href={link} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 break-all text-sm text-lime underline-offset-4 hover:underline">{link}<ExternalLink size={14} /></a>}
+        <p className="text-xs text-mute">Time zone: {s.club.timezone}</p>
+      </div>
+    </Card>
+  )
+}
+
+interface CodeRow { id: string; label: string; role: Role; created_at: number; last_used_at: number | null; revoked_at: number | null }
+function CodesCard({ role }: { role: Role }) {
+  const { call } = useAuth()
+  const s = useClub().data!
+  const { run, pending } = useOp()
+  const toast = useToast()
+  const codes = useQuery({ queryKey: ['codes', s.club.id], queryFn: () => call<CodeRow[]>('GET', '/api/codes') })
+  const [label, setLabel] = useState('')
+  const [newRole, setNewRole] = useState<Role>('scorer')
+  const [shown, setShown] = useState<{ code: string; label: string } | null>(null)
+  const roles: { value: Role; label: string }[] = [{ value: 'player', label: 'Player' }, { value: 'scorer', label: 'Scorer' }, ...(role === 'owner' ? [{ value: 'admin' as Role, label: 'Admin' }] : [])]
+  return (
+    <Card title="Access codes" sub="Give each helper their own code. Turn a code off and that person is signed out everywhere.">
+      <div className="space-y-3">
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <Input value={label} onChange={e => setLabel(e.target.value)} placeholder="Who is it for?" aria-label="Who is the code for" maxLength={60} />
+          <Button busy={pending} disabled={!label.trim()} onClick={async () => {
+            const r = await run<{ code: string }>('createAccessCode', { label: label.trim(), role: newRole })
+            if (r) { setShown({ code: r.code, label: label.trim() }); setLabel('') }
+          }}><KeyRound size={17} />Make code</Button>
+        </div>
+        <Segmented label="Role" value={newRole} onChange={setNewRole} options={roles} />
+        <p className="text-xs text-mute">Players can look. Scorers run the courts and queue. Admins also manage players, codes and settings.</p>
+        <ul className="divide-y divide-line">
+          {(codes.data ?? []).map(c => (
+            <li key={c.id} className={`flex items-center gap-2 py-2 ${c.revoked_at ? 'opacity-50' : ''}`}>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{c.label} <span className="ml-1 rounded-[4px] bg-elev px-1.5 py-0.5 text-[11px] uppercase text-sub">{c.role}</span></div>
+                <div className="text-xs text-mute">{c.revoked_at ? 'Turned off' : c.last_used_at ? `Last used ${when(c.last_used_at, s.club.timezone)}` : 'Not used yet'}</div>
+              </div>
+              {!c.revoked_at && c.id !== s.me.code_id && (role === 'owner' || (c.role !== 'owner' && c.role !== 'admin')) &&
+                <Button size="sm" variant="ghost" onClick={() => run('revokeAccessCode', { id: c.id }, { success: `${c.label}'s code is off.` })}><Trash2 size={15} />Turn off</Button>}
+              {c.id === s.me.code_id && <span className="text-xs text-lime">This device</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Sheet open={!!shown} onClose={() => setShown(null)} title="New access code" footer={<Button className="flex-1" onClick={() => setShown(null)}>Done</Button>}>
+        <p className="text-sm text-sub">Send this to {shown?.label}. It is shown only once, so copy it now.</p>
+        <div className="mt-4 flex items-center gap-2 rounded-[6px] border border-lime/50 bg-bg p-3 shadow-[var(--shadow-glow)]">
+          <code className="tnum flex-1 break-all text-lg font-semibold tracking-wider text-lime">{shown?.code}</code>
+          <Button size="sm" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(shown!.code); toast.show('Code copied.') }}><Copy size={15} />Copy</Button>
+        </div>
+      </Sheet>
+    </Card>
+  )
+}
+
+const KNOBS: { key: string; label: string; hint: string; step?: number }[] = [
+  { key: 'partner_weight', label: 'Avoid repeat partners', hint: 'Higher means people rotate partners more.' },
+  { key: 'opponent_weight', label: 'Avoid repeat opponents', hint: 'Higher means fewer rematches.' },
+  { key: 'skill_weight', label: 'Balance by skill', hint: 'Used by balanced open play. 0 ignores skill.', step: 0.1 },
+  { key: 'lookahead', label: 'Look further down the queue', hint: 'Extra players the draw may consider to mix groups. 0 keeps strict order.' },
+  { key: 'max_bypasses', label: 'Most times a player can wait extra', hint: 'After this many, they must play next.' },
+  { key: 'min_rank_games', label: 'Games before ranking', hint: 'Players are provisional until then.' },
+  { key: 'k_factor', label: 'Rating speed (K)', hint: 'How much one game moves a rating. 32 is standard.' },
+]
+function MatchmakingCard() {
+  const s = useClub().data!
+  const { run, pending } = useOp()
+  const cur = s.settings as unknown as Record<string, number>
+  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(KNOBS.map(k => [k.key, String(cur[k.key])])))
+  const changed = Object.fromEntries(KNOBS.filter(k => Number(v[k.key]) !== cur[k.key] && v[k.key] !== '').map(k => [k.key, Number(v[k.key])]))
+  return (
+    <Card title="Matchmaking" sub="The longest waiting players always play first. These only change how they are split.">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {KNOBS.map(k => (
+          <Field key={k.key} label={k.label} hint={k.hint}>
+            <Input inputMode="decimal" value={v[k.key]} onChange={e => setV({ ...v, [k.key]: e.target.value.replace(/[^\d.]/g, '') })} />
+          </Field>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2">
+        <Button busy={pending} disabled={!Object.keys(changed).length} onClick={() => run('updateSettings', { settings: changed }, { success: 'Saved. New sessions use these settings.' })}><Check size={17} />Save</Button>
+        <Button variant="ghost" disabled={!Object.keys(changed).length} onClick={() => setV(Object.fromEntries(KNOBS.map(k => [k.key, String(cur[k.key])])))}>Undo</Button>
+      </div>
+      <p className="mt-2 text-xs text-mute">A running session keeps the settings it started with.</p>
+    </Card>
+  )
+}
+
+function AuditCard() {
+  const { call } = useAuth()
+  const s = useClub().data!
+  const [open, setOpen] = useState(false)
+  const log = useQuery({ queryKey: ['audit', s.club.id, s.seq], queryFn: () => call<{ id: number; actor: string; action: string; details: string; created_at: number }[]>('GET', '/api/audit'), enabled: open })
+  return (
+    <Card title="Club log" sub="Every change, who made it and when.">
+      {!open ? <Button variant="secondary" onClick={() => setOpen(true)}>Show the log</Button> : log.isLoading ? <Spinner /> : (
+        <ul className="max-h-80 divide-y divide-line overflow-y-auto text-sm">
+          {(log.data ?? []).map(e => (
+            <li key={e.id} className="py-2">
+              <div className="flex justify-between gap-2"><span className="font-medium">{e.action.replace('.', ' ')}</span><span className="shrink-0 text-xs text-mute">{when(e.created_at, s.club.timezone)}</span></div>
+              <div className="truncate text-xs text-sub">{e.actor} · {e.details === '{}' ? '' : e.details}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}

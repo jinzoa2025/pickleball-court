@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local runs. Never commit .dev.vars.
+# At least 24 characters. Turns on POST /api/setup so the first club can be made.
+SETUP_KEY=change-me-to-a-long-random-string

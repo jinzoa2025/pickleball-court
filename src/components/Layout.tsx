@@ -1,0 +1,82 @@
+import { NavLink, Outlet } from 'react-router-dom'
+import { History, Settings, Trophy, Users, Zap, WifiOff, FlaskConical } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Logo } from './ui'
+import { useAuth, useClub } from '@/lib/session'
+import { UpdatePrompt } from './UpdatePrompt'
+
+const NAV = [
+  { to: '/play', label: 'Play', icon: Zap },
+  { to: '/players', label: 'Players', icon: Users },
+  { to: '/rankings', label: 'Rankings', icon: Trophy },
+  { to: '/history', label: 'History', icon: History },
+  { to: '/settings', label: 'Settings', icon: Settings },
+]
+
+export function useOnline() {
+  const [on, setOn] = useState(navigator.onLine)
+  useEffect(() => {
+    const a = () => setOn(true), b = () => setOn(false)
+    addEventListener('online', a); addEventListener('offline', b)
+    return () => { removeEventListener('online', a); removeEventListener('offline', b) }
+  }, [])
+  return on
+}
+
+export function Layout() {
+  const { auth } = useAuth()
+  const club = useClub()
+  const online = useOnline()
+  const live = !!club.data?.live
+  const name = club.data?.club.name ?? auth?.club.name ?? 'PickleHub'
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
+        <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[22px]">PickleHub</span></div>
+        <nav aria-label="Main" className="flex flex-col gap-1">
+          {NAV.map(({ to, label, icon: I }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-white/5 hover:text-ink'}`}>
+              <I size={19} aria-hidden />{label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="mt-auto px-2 text-xs text-mute">
+          <div className="truncate text-sub">{name}</div>
+          <div className="truncate">{auth?.label} · {auth?.role}</div>
+        </div>
+      </aside>
+
+      <div className="min-w-0">
+        <header className="safe-t sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md lg:hidden">
+          <div className="flex h-14 items-center gap-2.5 px-4">
+            <Logo size={28} />
+            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{name}</span>
+            {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
+          </div>
+        </header>
+        {auth?.backend === 'demo' && (
+          <div className="flex items-center gap-2 border-b border-line bg-[#14200f] px-4 py-2 text-xs text-[#d8eeb0]"><FlaskConical size={14} aria-hidden />Demo data on this device. Nothing is sent to a server.</div>
+        )}
+        {!online && (
+          <div role="status" className="flex items-center gap-2 border-b border-warn/30 bg-[#2a2410] px-4 py-2 text-xs text-warn"><WifiOff size={14} aria-hidden />You are offline. You can look around, and changes wait until you reconnect.</div>
+        )}
+        <main className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 lg:px-8 lg:pb-12 lg:pt-7">
+          <Outlet />
+        </main>
+      </div>
+
+      <nav aria-label="Main" className="safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-5">
+          {NAV.map(({ to, label, icon: I }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
+              {({ isActive }) => (<>
+                <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden /></span>{label}
+              </>)}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+      <UpdatePrompt />
+    </div>
+  )
+}

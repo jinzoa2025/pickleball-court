@@ -1,0 +1,220 @@
+/**
+ * Fair random matchmaking, algorithm "mm-1". This is a line-for-line mirror of the SQL in
+ * supabase/migrations/*_functions.sql (pick_quartet, pair_history, score_split, generate_match_proposal),
+ * so the on-device backend, tests and the "Why these teams?" sheet all use the same rules as the server.
+ */
+import type { CompetitionMode, Gender, MatchFormat, SplitScore, Team } from './types'
+import { expectedScore } from './elo'
+
+export interface QueueCandidate {
+  id: string; name: string; gender: Gender; rating: number
+  eligible_since: number /* epoch ms */; games_played: number; queue_order: number; bypass_count: number
+}
+export interface HistoryMatch { id: string; ended_at: number; players: { player_id: string; team: Team }[] }
+export interface MatchConfig {
+  skill_weight: number; partner_weight: number; opponent_weight: number; competitive_skill_weight: number
+  repeat_window: number; near_best_tolerance: number; competitive_tolerance: number; max_bypasses: number
+  /** Extra waiting players (beyond the 4 needed) that balanced/competitive draws may consider to avoid repeat pairings. 0 = strict queue. */
+  lookahead: number
+  /** Cost of letting one higher-priority player wait one more game (they become mandatory next time). */
+  skip_weight: number
+}
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/** Effective queue priority: mandatory (bypassed too often) first, then longest wait, fewest games, check-in order. */
+export function priorityOrder<T extends QueueCandidate>(players: T[], maxBypasses: number): T[] {
+  return [...players].sort((x, y) =>
+    Number(y.bypass_count >= maxBypasses) - Number(x.bypass_count >= maxBypasses) ||
+    x.eligible_since - y.eligible_since || x.games_played - y.games_played || x.queue_order - y.queue_order || cmp(x.id, y.id))
+}
+
+export type QuartetResult = { ok: true; ids: string[]; rule: string } | { ok: false; reason: string }
+
+export function pickQuartet(players: QueueCandidate[], format: MatchFormat, maxBypasses: number): QuartetResult {
+  const ordered = priorityOrder(players, maxBypasses)
+  const all = ordered.map(p => p.id)
+  const men = ordered.filter(p => p.gender === 'male').map(p => p.id)
+  const women = ordered.filter(p => p.gender === 'female').map(p => p.id)
+  const first = ordered.find(p => p.gender !== 'unspecified')?.gender
+  const unspecified = ordered.length - men.length - women.length
+  const note = unspecified ? ` ${unspecified} waiting with gender not set can only play open doubles.` : ''
+  switch (format) {
+    case 'open':
+      return all.length >= 4 ? { ok: true, ids: all.slice(0, 4), rule: 'first 4 waiting players' }
+        : { ok: false, reason: `Open doubles needs 4 waiting players. ${all.length} waiting.` }
+    case 'mixed':
+      return men.length >= 2 && women.length >= 2 ? { ok: true, ids: [...men.slice(0, 2), ...women.slice(0, 2)], rule: 'earliest 2 men + earliest 2 women' }
+        : { ok: false, reason: `Mixed doubles needs 2 men and 2 women waiting. ${men.length} ${men.length === 1 ? 'man' : 'men'} and ${women.length} ${women.length === 1 ? 'woman' : 'women'} waiting.${note}` }
+    case 'mens':
+      return men.length >= 4 ? { ok: true, ids: men.slice(0, 4), rule: 'earliest 4 men' }
+        : { ok: false, reason: `Men's doubles needs 4 men waiting. ${men.length} waiting.${note}` }
+    case 'womens':
+      return women.length >= 4 ? { ok: true, ids: women.slice(0, 4), rule: 'earliest 4 women' }
+        : { ok: false, reason: `Women's doubles needs 4 women waiting. ${women.length} waiting.${note}` }
+    case 'gender_separated':
+      if (first === 'male' && men.length >= 4) return { ok: true, ids: men.slice(0, 4), rule: 'earliest same-gender group (men)' }
+      if (first === 'female' && women.length >= 4) return { ok: true, ids: women.slice(0, 4), rule: 'earliest same-gender group (women)' }
+      if (men.length >= 4) return { ok: true, ids: men.slice(0, 4), rule: 'earliest same-gender group (men)' }
+      if (women.length >= 4) return { ok: true, ids: women.slice(0, 4), rule: 'earliest same-gender group (women)' }
+      return { ok: false, reason: `Same-gender doubles needs 4 men or 4 women waiting. ${men.length} men and ${women.length} women waiting.${note}` }
+  }
+}
+
+export type PairHistory = Map<string, [same: number, opp: number]>
+const key = (x: string, y: string) => (x < y ? `${x}|${y}` : `${y}|${x}`)
+
+/** Teammate/opponent counts among ids over the last `window` completed club matches involving any of them. */
+export function pairHistory(history: HistoryMatch[], ids: string[], window: number): PairHistory {
+  const set = new Set(ids)
+  const recent = history.filter(m => m.players.some(p => set.has(p.player_id)))
+    .sort((a, b) => b.ended_at - a.ended_at || cmp(a.id, b.id)).slice(0, Math.max(0, window))
+  const h: PairHistory = new Map()
+  for (const m of recent) {
+    const ps = m.players.filter(p => set.has(p.player_id))
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      const k = key(ps[i].player_id, ps[j].player_id)
+      const cur = h.get(k) ?? [0, 0]
+      if (ps[i].team === ps[j].team) cur[0]++; else cur[1]++
+      h.set(k, cur)
+    }
+  }
+  return h
+}
+const same = (h: PairHistory, x: string, y: string) => h.get(key(x, y))?.[0] ?? 0
+const opp = (h: PairHistory, x: string, y: string) => h.get(key(x, y))?.[1] ?? 0
+
+export function scoreSplit(h: PairHistory, a: string[], b: string[], ra: number[], rb: number[], mode: CompetitionMode, cfg: MatchConfig): SplitScore {
+  const avg_a = (ra[0] + ra[1]) / 2, avg_b = (rb[0] + rb[1]) / 2, gap = Math.abs(avg_a - avg_b)
+  const partner_repeats = same(h, a[0], a[1]) + same(h, b[0], b[1])
+  const opponent_repeats = opp(h, a[0], b[0]) + opp(h, a[0], b[1]) + opp(h, a[1], b[0]) + opp(h, a[1], b[1])
+  const w = mode === 'competitive' ? cfg.competitive_skill_weight : mode === 'balanced' ? cfg.skill_weight : 0
+  const cost = mode === 'pure_random' ? 0 : w * gap + cfg.partner_weight * partner_repeats + cfg.opponent_weight * opponent_repeats
+  return { team_a: a, team_b: b, avg_a, avg_b, gap, partner_repeats, opponent_repeats, cost,
+           win_prob_a: Math.round(expectedScore(avg_a, avg_b) * 10000) / 10000 }
+}
+
+export function formatFits(format: MatchFormat, ga: Gender[], gb: Gender[]): boolean {
+  const all = [...ga, ...gb]
+  switch (format) {
+    case 'open': return true
+    case 'mens': return all.every(g => g === 'male')
+    case 'womens': return all.every(g => g === 'female')
+    case 'mixed': return [ga, gb].every(t => t.includes('male') && t.includes('female'))
+    case 'gender_separated': return all.every(g => g === 'male') || all.every(g => g === 'female')
+  }
+}
+
+export interface ProposeInput {
+  players: QueueCandidate[]; format: MatchFormat; mode: CompetitionMode; cfg: MatchConfig
+  history: HistoryMatch[]; seed: number
+  /** Shuffle: skip the split that was just shown when another near-best split exists. */
+  avoid?: { team_a: string[]; team_b: string[] } | null
+}
+export type ProposeResult =
+  | { ok: true; quartet: string[]; rule: string; skipped: string[]; chosen: SplitScore; candidates: SplitScore[]; all: SplitScore[]; best: number; tolerance: number }
+  | { ok: false; reason: string }
+
+const sameSet = (x: string[], y: string[]) => x.length === y.length && x.every(v => y.includes(v))
+
+function splitsFor(ids: string[], byId: Map<string, QueueCandidate>, inp: ProposeInput): SplitScore[] {
+  const r = ids.map(id => byId.get(id)!.rating), g = ids.map(id => byId.get(id)!.gender)
+  const h = pairHistory(inp.history, ids, inp.cfg.repeat_window)
+  const splits: SplitScore[] = []
+  for (let k = 1; k <= 3; k++) {
+    const rest = [1, 2, 3].filter(i => i !== k)
+    if (formatFits(inp.format, [g[0], g[k]], rest.map(i => g[i])))
+      splits.push(scoreSplit(h, [ids[0], ids[k]], rest.map(i => ids[i]), [r[0], r[k]], rest.map(i => r[i]), inp.mode, inp.cfg))
+  }
+  return splits
+}
+
+function combos<T>(xs: T[], k: number): T[][] {
+  if (k === 0) return [[]]
+  if (xs.length < k) return []
+  const [h, ...t] = xs
+  return [...combos(t, k - 1).map(c => [h, ...c]), ...combos(t, k)]
+}
+
+/**
+ * Look-ahead: with strict queue order, four players who finish together come back together and get drawn together
+ * again all night. Balanced and competitive draws may therefore look a few places further down the queue to mix
+ * groups. The longest-waiting player of each slot always plays, mandatory players always play, and every player
+ * passed over gets a bypass, so nobody waits more than max_bypasses extra games.
+ */
+export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: string[]; lookahead_cost?: number } {
+  const base = pickQuartet(inp.players, inp.format, inp.cfg.max_bypasses)
+  const L = Math.max(0, Math.floor(inp.cfg.lookahead))
+  if (!base.ok || inp.mode === 'pure_random' || L === 0) return base
+  const ordered = priorityOrder(inp.players, inp.cfg.max_bypasses)
+  const byId = new Map(inp.players.map(p => [p.id, p]))
+  const baseGender = byId.get(base.ids[0])!.gender
+  const fmt = inp.format === 'gender_separated' ? (baseGender === 'male' ? 'mens' : 'womens') : inp.format
+  const classes: { pool: QueueCandidate[]; need: number }[] =
+    fmt === 'open' ? [{ pool: ordered, need: 4 }]
+    : fmt === 'mixed' ? [{ pool: ordered.filter(p => p.gender === 'male'), need: 2 }, { pool: ordered.filter(p => p.gender === 'female'), need: 2 }]
+    : [{ pool: ordered.filter(p => p.gender === (fmt === 'mens' ? 'male' : 'female')), need: 4 }]
+  const perClass = classes.map(c => {
+    const extra = c.need === 2 ? Math.ceil(L / 2) : L
+    const pool = c.pool.slice(0, c.need + extra)
+    const required = pool.filter((p, i) => i === 0 || p.bypass_count >= inp.cfg.max_bypasses)
+    if (required.length >= c.need) return [{ ids: required.slice(0, c.need).map(p => p.id), skip: 0 }]
+    const optional = pool.filter(p => !required.includes(p))
+    return combos(optional, c.need - required.length).map(extraPick => {
+      const pick = [...required, ...extraPick]
+      const last = Math.max(...pick.map(p => pool.indexOf(p)))
+      const passed = pool.filter((p, i) => i < last && !pick.includes(p))
+      // Never pass over someone who has played fewer games than a player we pick: equal play comes first.
+      if (passed.some(p => pick.some(s => s.games_played > p.games_played))) return null
+      return { ids: pick.map(p => p.id), skip: passed.length }
+    }).filter((c): c is { ids: string[]; skip: number } => c !== null)
+  })
+  let best: { ids: string[]; skip: number; total: number; order: number } | null = null
+  let order = 0
+  const walk = (i: number, ids: string[], skip: number) => {
+    if (i === perClass.length) {
+      const ranked = ordered.filter(p => ids.includes(p.id)).map(p => p.id)
+      const splits = splitsFor(ranked, byId, inp)
+      if (!splits.length) return
+      const total = Math.min(...splits.map(s => s.cost)) + inp.cfg.skip_weight * skip
+      if (!best || total < best.total - 1e-9) best = { ids: ranked, skip, total, order }
+      order++
+      return
+    }
+    for (const c of perClass[i]) walk(i + 1, [...ids, ...c.ids], skip + c.skip)
+  }
+  walk(0, [], 0)
+  const chosen = best as { ids: string[]; skip: number; total: number } | null
+  if (!chosen || chosen.skip === 0) return base
+  const skipped = ordered.filter(p => !chosen.ids.includes(p.id) && bypassedIds(inp.players, chosen.ids, inp.format, inp.cfg.max_bypasses).includes(p.id)).map(p => p.id)
+  return { ok: true, ids: chosen.ids, rule: `${base.rule}, looking ${L} places further down the queue to avoid repeat pairings`, skipped, lookahead_cost: chosen.total }
+}
+
+export function propose(inp: ProposeInput): ProposeResult {
+  if (!Number.isInteger(inp.seed) || inp.seed < 0) return { ok: false, reason: 'Seed must be a positive whole number' }
+  const q = chooseQuartet(inp)
+  if (!q.ok) return q
+  const byId = new Map(inp.players.map(p => [p.id, p]))
+  const ids = q.ids
+  const splits = splitsFor(ids, byId, inp)
+  const best = Math.min(...splits.map(s => s.cost))
+  const tolerance = inp.mode === 'competitive' ? inp.cfg.competitive_tolerance : inp.mode === 'balanced' ? inp.cfg.near_best_tolerance : 0
+  let cands = splits.filter(s => s.cost <= best + tolerance + 1e-9)
+  if (inp.avoid && cands.length > 1) {
+    const av = inp.avoid
+    const f = cands.filter(s => !(sameSet(s.team_a, av.team_a) || sameSet(s.team_a, av.team_b)))
+    if (f.length) cands = f
+  }
+  const chosen = cands[inp.seed % cands.length]
+  return { ok: true, quartet: ids, rule: q.rule, skipped: q.skipped ?? [], chosen, candidates: cands, all: splits, best, tolerance }
+}
+
+/** Waiting players who had higher priority than a selected player of the same slot class get +1 bypass. */
+export function bypassedIds(players: QueueCandidate[], selected: string[], format: MatchFormat, maxBypasses: number): string[] {
+  const ordered = priorityOrder(players, maxBypasses)
+  const rank = new Map(ordered.map((p, i) => [p.id, i]))
+  const genderClass = format === 'mixed' || format === 'mens' || format === 'womens'
+  const sel = ordered.filter(p => selected.includes(p.id))
+  return ordered.filter(x => !selected.includes(x.id) && (format === 'open' || x.gender !== 'unspecified') &&
+    sel.some(y => rank.get(y.id)! > rank.get(x.id)! && (!genderClass || y.gender === x.gender))).map(x => x.id)
+}

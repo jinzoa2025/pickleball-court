@@ -1,0 +1,71 @@
+/** Shapes the API returns (times are epoch milliseconds), plus adapters to the domain types used by stats. */
+import type { CompetitionMode, Explanation, Gender, Match, MatchFormat, MatchPlayer, Player, QueueState, RatingHistory, Role, Settings, Team } from '@/domain/types'
+import type { Result } from '@/domain/stats'
+
+export interface PlayerRow {
+  id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
+  archived_at: number | null; created_at: number; email?: string | null; phone?: string | null
+  ranked_games: number; ranked_wins: number
+}
+export interface CourtRow { id: string; name: string; display_order: number; active: number }
+export interface SessionRow {
+  id: string; title: string; starts_at: number; ends_at: number | null; state: 'active' | 'closed' | 'draft'
+  competition_mode: CompetitionMode; default_format: MatchFormat; ranked_default: number; target_points: number; queue_revision: number
+}
+export interface SessionCourtRow { id: string; court_id: string; available: number; display_order: number; name: string }
+export interface QueueRow {
+  player_id: string; state: QueueState; checked_in_at: number; eligible_since: number; queue_order: number
+  games_played: number; bypass_count: number; total_wait_seconds: number; reserved_match_id: string | null
+}
+export interface MatchRow {
+  id: string; session_id: string; session_court_id: string; proposal_id: string | null; format: MatchFormat; mode: CompetitionMode
+  ranked: number; target_points: number; status: 'assigned' | 'in_progress' | 'completed' | 'cancelled'
+  score_a: number; score_b: number; winning_team: Team | null; version: number
+  assigned_at: number; started_at: number | null; ended_at: number | null; cancel_reason: string | null; override_reason?: string | null
+  court_name?: string; session_title?: string
+}
+export interface MatchPlayerRow {
+  match_id: string; player_id: string; team: Team; rating_before: number; rating_after: number | null; rating_delta: number | null
+  wait_seconds: number; active?: number
+}
+export interface ProposalRow {
+  id: string; session_id: string; format: MatchFormat; mode: CompetitionMode; team_a: string[]; team_b: string[]
+  explanation: Explanation & { bypassed?: string[]; rule?: string }; override_reason: string | null; created_at: number; expires_at: number
+}
+export interface ClubState {
+  club: { id: string; name: string; slug: string; timezone: string; public_visibility: boolean; created_at: number }
+  settings: Omit<Settings, 'club_id'>
+  me: { role: Role; label: string; code_id: string }
+  players: PlayerRow[]; courts: CourtRow[]; sessions: SessionRow[]
+  live: null | {
+    session: SessionRow & { config: Record<string, number> }
+    courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
+  }
+  seq: number; server_time: number
+}
+export interface Results { matches: MatchRow[]; match_players: MatchPlayerRow[]; rating_history: (Omit<RatingHistory, 'created_at' | 'club_id'> & { created_at: number; note?: string | null })[] }
+
+const iso = (n: number | null | undefined) => (n == null ? null : new Date(n).toISOString())
+
+export function toPlayer(p: PlayerRow): Player {
+  return { id: p.id, club_id: '', display_name: p.display_name, gender: p.gender, initial_rating: p.initial_rating, current_rating: p.current_rating,
+    archived_at: iso(p.archived_at), created_at: iso(p.created_at)! }
+}
+export function toResults(r: Results): Result[] {
+  const by = new Map<string, MatchPlayer[]>()
+  for (const mp of r.match_players) {
+    const list = by.get(mp.match_id) ?? []
+    list.push({ id: `${mp.match_id}:${mp.player_id}`, club_id: '', match_id: mp.match_id, session_id: '', player_id: mp.player_id, team: mp.team,
+      rating_before: mp.rating_before, rating_after: mp.rating_after, rating_delta: mp.rating_delta, wait_seconds: mp.wait_seconds, active: false, prior_eligible_since: '' })
+    by.set(mp.match_id, list)
+  }
+  return r.matches.map(m => ({
+    match: { id: m.id, club_id: '', session_id: m.session_id, session_court_id: m.session_court_id, proposal_id: m.proposal_id ?? null, format: m.format, mode: m.mode,
+      ranked: !!m.ranked, target_points: m.target_points, status: m.status, score_a: m.score_a, score_b: m.score_b, winning_team: m.winning_team, version: m.version ?? 0,
+      assigned_at: iso(m.assigned_at)!, started_at: iso(m.started_at), ended_at: iso(m.ended_at), cancel_reason: m.cancel_reason } satisfies Match,
+    players: by.get(m.id) ?? [],
+  }))
+}
+export function toHistory(r: Results): RatingHistory[] {
+  return r.rating_history.map(h => ({ ...h, club_id: '', created_at: iso(h.created_at)! }))
+}

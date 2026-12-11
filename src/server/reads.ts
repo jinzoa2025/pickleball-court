@@ -1,0 +1,95 @@
+import type { Ctx } from './ops'
+import { clubSettings, requireRole } from './ops'
+import type { DB } from './db'
+import { err, idArg, parse, row, rows } from './util'
+
+const RANKED_ADMIN = (ctx: Ctx) => ctx.role === 'owner' || ctx.role === 'admin'
+
+/** Everything the app needs for one screen load: club, roster, courts and the live session. */
+export async function clubState(ctx: Ctx, sessionId?: string | null) {
+  const db = ctx.db
+  const club = await row<Record<string, unknown> & { settings: string; public_visibility: number }>(db, 'SELECT id, name, slug, timezone, public_visibility, settings, write_seq, created_at FROM clubs WHERE id = ?', ctx.clubId)
+  if (!club) throw err('PH_NOT_FOUND', 'Club not found.')
+  const admin = RANKED_ADMIN(ctx)
+  const players = await rows(db, `SELECT id, display_name, gender, initial_rating, current_rating, archived_at, created_at${admin ? ', email, phone' : ''} FROM players WHERE club_id = ? ORDER BY name_key`, ctx.clubId)
+  const rankedGames = await rows<{ player_id: string; n: number; w: number }>(db,
+    `SELECT mp.player_id, count(*) n, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) w
+       FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id`, ctx.clubId)
+  const courts = await rows(db, 'SELECT id, name, display_order, active FROM courts WHERE club_id = ? ORDER BY display_order, name', ctx.clubId)
+  const sessions = await rows(db, 'SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision FROM sessions WHERE club_id = ? ORDER BY starts_at DESC LIMIT 30', ctx.clubId)
+  const sid = sessionId ? idArg(sessionId, 'Session') : ((sessions as { id: string; state: string }[]).find(s => s.state === 'active')?.id ?? null)
+  let live: Record<string, unknown> | null = null
+  if (sid) {
+    const session = await row(db, 'SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision, config FROM sessions WHERE id = ? AND club_id = ?', sid, ctx.clubId)
+    if (session) {
+      const sessionCourts = await rows(db, 'SELECT sc.id, sc.court_id, sc.available, sc.display_order, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ? ORDER BY sc.display_order', sid)
+      const queue = await rows(db, 'SELECT player_id, state, checked_in_at, eligible_since, queue_order, games_played, bypass_count, total_wait_seconds, reserved_match_id FROM queue_entries WHERE session_id = ?', sid)
+      const matches = await rows(db, "SELECT * FROM matches WHERE session_id = ? AND (status IN ('assigned', 'in_progress') OR ended_at > ?) ORDER BY assigned_at DESC LIMIT 60", sid, 0)
+      const mids = (matches as { id: string }[]).map(m => m.id)
+      const mps = mids.length ? await rows(db, `SELECT match_id, player_id, team, rating_before, rating_after, rating_delta, wait_seconds, active FROM match_players WHERE match_id IN (${mids.map(() => '?').join(',')})`, ...mids) : []
+      const proposal = await row<Record<string, unknown> & { team_a: string; team_b: string; explanation: string }>(db, "SELECT * FROM match_proposals WHERE session_id = ? AND status = 'open' AND expires_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1", sid, ctx.now())
+      live = {
+        session: { ...session, config: parse((session as { config: string }).config, {}) },
+        courts: sessionCourts, queue, matches, match_players: mps,
+        proposal: proposal ? { ...proposal, team_a: JSON.parse(proposal.team_a), team_b: JSON.parse(proposal.team_b), explanation: JSON.parse(proposal.explanation) } : null,
+      }
+    }
+  }
+  return {
+    club: { ...club, public_visibility: !!club.public_visibility, settings: undefined },
+    settings: clubSettings(club),
+    me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor },
+    players: (players as { id: string }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),
+    courts, sessions, live, seq: club.write_seq as number, server_time: ctx.now(),
+  }
+}
+
+/** Completed and cancelled matches with their players, plus rating history, for rankings, history, CSV and stats. */
+export async function results(ctx: Ctx, q: { from?: number; to?: number; player?: string | null }) {
+  const db = ctx.db
+  const from = Number.isFinite(q.from) ? q.from! : 0, to = Number.isFinite(q.to) ? q.to! : 8.64e15
+  const pf = q.player ? idArg(q.player, 'Player') : null
+  const ms = await rows<{ id: string }>(db,
+    `SELECT m.id, m.session_id, m.session_court_id, m.format, m.mode, m.ranked, m.target_points, m.status, m.score_a, m.score_b, m.winning_team, m.assigned_at, m.started_at, m.ended_at, m.cancel_reason, m.override_reason, c.name court_name, s.title session_title
+       FROM matches m JOIN session_courts sc ON sc.id = m.session_court_id JOIN courts c ON c.id = sc.court_id JOIN sessions s ON s.id = m.session_id
+      WHERE m.club_id = ? AND m.status IN ('completed', 'cancelled') AND m.ended_at >= ? AND m.ended_at < ?
+        ${pf ? 'AND EXISTS (SELECT 1 FROM match_players x WHERE x.match_id = m.id AND x.player_id = ?)' : ''}
+      ORDER BY m.ended_at DESC LIMIT 5000`, ...[ctx.clubId, from, to, ...(pf ? [pf] : [])])
+  const mps = await rows(db,
+    `SELECT mp.match_id, mp.player_id, mp.team, mp.rating_before, mp.rating_after, mp.rating_delta, mp.wait_seconds FROM match_players mp
+      WHERE mp.match_id IN (SELECT m.id FROM matches m WHERE m.club_id = ? AND m.status IN ('completed', 'cancelled') AND m.ended_at >= ? AND m.ended_at < ? ORDER BY m.ended_at DESC LIMIT 5000)`, ctx.clubId, from, to)
+  const history = await rows(db, `SELECT id, player_id, match_id, rating_before, delta, rating_after, reason, note, created_at FROM rating_history WHERE club_id = ? ${pf ? 'AND player_id = ?' : ''} ORDER BY created_at, id`, ...[ctx.clubId, ...(pf ? [pf] : [])])
+  return { matches: ms, match_players: mps, rating_history: history }
+}
+
+export async function auditLog(ctx: Ctx) {
+  requireRole(ctx, 'admin')
+  return rows(ctx.db, 'SELECT id, actor, action, target, details, created_at FROM audit_log WHERE club_id = ? ORDER BY created_at DESC, id DESC LIMIT 300', ctx.clubId)
+}
+
+export async function accessCodes(ctx: Ctx) {
+  requireRole(ctx, 'admin')
+  return rows(ctx.db, 'SELECT id, label, role, created_at, last_used_at, revoked_at FROM access_codes WHERE club_id = ? ORDER BY revoked_at IS NOT NULL, created_at', ctx.clubId)
+}
+
+/** Read-only board for a club that turned on public view. Names and scores only: no ids, contacts or ratings history. */
+export async function publicBoard(db: DB, slug: string, now: number) {
+  const club = await row<{ id: string; name: string; timezone: string; public_visibility: number; settings: string }>(db, 'SELECT id, name, timezone, public_visibility, settings FROM clubs WHERE slug = ?', slug.toLowerCase())
+  if (!club || !club.public_visibility) return null
+  const minGames = clubSettings(club).min_rank_games
+  const session = await row<{ id: string; title: string; target_points: number }>(db, "SELECT id, title, target_points FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1", club.id)
+  let courts: unknown[] = [], queue: unknown[] = []
+  if (session) {
+    const sc = await rows<{ id: string; name: string }>(db, 'SELECT sc.id, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ? AND sc.available = 1 ORDER BY sc.display_order', session.id)
+    const live = await rows<{ id: string; session_court_id: string; score_a: number; score_b: number; status: string }>(db, "SELECT id, session_court_id, score_a, score_b, status FROM matches WHERE session_id = ? AND status IN ('assigned', 'in_progress')", session.id)
+    const names = await rows<{ match_id: string; team: string; display_name: string }>(db, `SELECT mp.match_id, mp.team, p.display_name FROM match_players mp JOIN players p ON p.id = mp.player_id WHERE mp.session_id = ? AND mp.active = 1`, session.id)
+    courts = sc.map(c => { const m = live.find(x => x.session_court_id === c.id); return { name: c.name, match: m ? { score_a: m.score_a, score_b: m.score_b, status: m.status,
+      team_a: names.filter(n => n.match_id === m.id && n.team === 'A').map(n => n.display_name), team_b: names.filter(n => n.match_id === m.id && n.team === 'B').map(n => n.display_name) } : null } })
+    queue = (await rows<{ display_name: string }>(db, `SELECT p.display_name FROM queue_entries q JOIN players p ON p.id = q.player_id WHERE q.session_id = ? AND q.state = 'waiting' ORDER BY q.eligible_since, q.games_played, q.queue_order`, session.id)).map(x => x.display_name)
+  }
+  const leaders = await rows(db, `SELECT p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins
+      FROM players p JOIN match_players mp ON mp.player_id = p.id JOIN matches m ON m.id = mp.match_id
+     WHERE p.club_id = ? AND p.archived_at IS NULL AND m.status = 'completed' AND m.ranked = 1
+     GROUP BY p.id HAVING count(*) >= ? ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id, minGames)
+  return { club: { name: club.name, timezone: club.timezone }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders, at: now }
+}

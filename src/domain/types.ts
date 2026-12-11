@@ -1,0 +1,87 @@
+// Row shapes shared by the Supabase and on-device backends (snake_case = database columns).
+export type Role = 'owner' | 'admin' | 'scorer' | 'player'
+export type Gender = 'male' | 'female' | 'unspecified'
+export type SessionState = 'draft' | 'active' | 'closed'
+export type MatchFormat = 'open' | 'mixed' | 'mens' | 'womens' | 'gender_separated'
+export type CompetitionMode = 'pure_random' | 'balanced' | 'competitive'
+export type QueueState = 'waiting' | 'reserved' | 'playing' | 'resting' | 'left'
+export type MatchStatus = 'assigned' | 'in_progress' | 'completed' | 'cancelled'
+export type Team = 'A' | 'B'
+
+export interface Club { id: string; name: string; slug: string; timezone: string; public_visibility: boolean; created_at: string }
+export interface Settings {
+  club_id: string; skill_weight: number; partner_weight: number; opponent_weight: number; competitive_skill_weight: number
+  repeat_window: number; near_best_tolerance: number; competitive_tolerance: number; max_bypasses: number
+  lookahead: number; skip_weight: number
+  min_rank_games: number; k_factor: number; default_target: number
+  rating_beginner: number; rating_intermediate: number; rating_advanced: number
+}
+export interface Player {
+  id: string; club_id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
+  archived_at: string | null; created_at: string
+}
+export interface Court { id: string; club_id: string; name: string; display_order: number; active: boolean }
+export interface Session {
+  id: string; club_id: string; title: string; starts_at: string; ends_at: string | null; state: SessionState
+  competition_mode: CompetitionMode; default_format: MatchFormat; ranked_default: boolean; target_points: number
+  queue_revision: number
+}
+export interface SessionCourt { id: string; club_id: string; session_id: string; court_id: string; available: boolean; display_order: number }
+export interface QueueEntry {
+  id: string; club_id: string; session_id: string; player_id: string; state: QueueState; checked_in_at: string
+  eligible_since: string; queue_order: number; games_played: number; bypass_count: number; total_wait_seconds: number
+  reserved_match_id: string | null
+}
+export interface SplitScore {
+  team_a: string[]; team_b: string[]; avg_a: number; avg_b: number; gap: number
+  partner_repeats: number; opponent_repeats: number; cost: number; win_prob_a: number
+}
+export interface Explanation {
+  algorithm: string; mode: CompetitionMode; format: MatchFormat; seed: number; candidates: number; best_cost: number; tolerance: number
+  chosen: SplitScore
+  players: { id: string; name: string; rating: number; gender: Gender; games_played: number; bypass_count: number; mandatory: boolean; waited_seconds: number }[]
+}
+export interface Proposal {
+  id: string; club_id: string; session_id: string; format: MatchFormat; mode: CompetitionMode; team_a: string[]; team_b: string[]
+  seed: number; explanation: Explanation; algorithm_version: string; eligibility_revision: number; override_reason: string | null
+  status: 'open' | 'assigned' | 'stale' | 'superseded'; created_at: string; expires_at: string
+}
+export interface Match {
+  id: string; club_id: string; session_id: string; session_court_id: string; proposal_id: string | null
+  format: MatchFormat; mode: CompetitionMode; ranked: boolean; target_points: number; status: MatchStatus
+  score_a: number; score_b: number; winning_team: Team | null; version: number
+  assigned_at: string; started_at: string | null; ended_at: string | null; cancel_reason: string | null
+}
+export interface MatchPlayer {
+  id: string; club_id: string; match_id: string; session_id: string; player_id: string; team: Team
+  rating_before: number; rating_after: number | null; rating_delta: number | null; wait_seconds: number; active: boolean
+  prior_eligible_since: string
+}
+export interface RatingHistory {
+  id: number | string; club_id: string; player_id: string; match_id: string | null; rating_before: number; delta: number
+  rating_after: number; reason: 'match' | 'admin_adjustment' | 'initial'; created_at: string
+}
+
+export const DEFAULT_SETTINGS: Omit<Settings, 'club_id'> = {
+  skill_weight: 1, partner_weight: 35, opponent_weight: 8, competitive_skill_weight: 1.5, repeat_window: 12,
+  near_best_tolerance: 20, competitive_tolerance: 10, max_bypasses: 1, lookahead: 2, skip_weight: 12, min_rank_games: 10, k_factor: 32, default_target: 11,
+  rating_beginner: 1200, rating_intermediate: 1400, rating_advanced: 1600,
+}
+
+export const FORMAT_LABEL: Record<MatchFormat, string> = {
+  open: 'Open doubles', mixed: 'Mixed doubles', mens: "Men's doubles", womens: "Women's doubles", gender_separated: 'Same-gender doubles',
+}
+export const MODE_LABEL: Record<CompetitionMode, string> = {
+  pure_random: 'Pure random', balanced: 'Balanced open play', competitive: 'Competitive open play',
+}
+
+/** Error raised by either backend. code mirrors the SQL message prefix. */
+export class PHError extends Error {
+  constructor(public code: 'PH_FORBIDDEN' | 'PH_NOT_FOUND' | 'PH_INVALID' | 'PH_CONFLICT' | 'PH_STALE' | 'PH_DUPLICATE_NAME' | 'PH_UNAVAILABLE' | 'PH_REQUEST_REUSED' | 'PH_AUTH' | 'PH_NETWORK',
+              message: string) { super(message); this.name = 'PHError' }
+}
+export function phErrorFromMessage(msg: string): PHError {
+  const m = /^(PH_[A-Z_]+):\s*(.*)$/s.exec(msg)
+  if (m) return new PHError(m[1] as PHError['code'], m[2])
+  return new PHError('PH_NETWORK', msg)
+}
