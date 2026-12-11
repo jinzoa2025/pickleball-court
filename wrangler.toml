@@ -1,6 +1,6 @@
 # Cloudflare Pages project for PickleHub.
 # `wrangler pages deploy dist` uploads the built site and the API in /functions.
-name = "picklehub"
+name = "pickleball-court"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-12-01"
 
