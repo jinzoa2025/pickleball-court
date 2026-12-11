@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Copy, ExternalLink, KeyRound, LogOut, RotateCcw, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Check, Copy, ExternalLink, KeyRound, LogOut, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
 import type { Role } from '@/domain/types'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import { when } from '@/lib/format'
@@ -8,7 +9,7 @@ import { Button, Field, Input, Segmented, Sheet, Spinner, Toggle } from '@/compo
 import { InstallHelp } from '@/components/Install'
 import { useToast } from '@/components/Toast'
 
-function Card({ title, children, sub }: { title: string; sub?: string; children: React.ReactNode }) {
+export function Card({ title, children, sub }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
     <section className="card p-4">
       <h2 className="display text-[20px]">{title}</h2>
@@ -39,9 +40,11 @@ export function SettingsPage() {
             </div>
           </div>
         </Card>
-        {admin && <ClubCard />}
-        {admin && <DirectoryCard />}
-        {admin && <CodesCard role={auth.role} />}
+        {admin && (
+          <Card title="Club admin" sub="Players, join requests, club details and access codes are all in one place.">
+            <Link to="/admin" className="inline-flex min-h-11 items-center gap-2 rounded-[6px] bg-lime px-4 font-semibold text-[#0B1A06]"><ShieldCheck size={17} aria-hidden />Open club admin</Link>
+          </Card>
+        )}
         {admin && <MatchmakingCard />}
         {admin && <AuditCard />}
       </div>
@@ -54,7 +57,7 @@ function ResetDemo({ onDone }: { onDone: () => void }) {
   return <Button variant="ghost" busy={busy} onClick={async () => { setBusy(true); const { resetDemo } = await import('@/demo/backend'); await resetDemo(); onDone() }}><RotateCcw size={16} />Reset demo</Button>
 }
 
-function ClubCard() {
+export function ClubCard() {
   const s = useClub().data!
   const { run, pending } = useOp()
   const [name, setName] = useState(s.club.name)
@@ -73,7 +76,7 @@ function ClubCard() {
   )
 }
 
-function DirectoryCard() {
+export function DirectoryCard() {
   const s = useClub().data!
   const { run, pending } = useOp()
   const [area, setArea] = useState(s.club.area ?? '')
@@ -99,7 +102,7 @@ function DirectoryCard() {
 }
 
 interface CodeRow { id: string; label: string; role: Role; created_at: number; last_used_at: number | null; revoked_at: number | null }
-function CodesCard({ role }: { role: Role }) {
+export function CodesCard({ role }: { role: Role }) {
   const { call } = useAuth()
   const s = useClub().data!
   const { run, pending } = useOp()

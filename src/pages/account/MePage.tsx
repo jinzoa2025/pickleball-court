@@ -214,6 +214,7 @@ function AccountActions() {
     <section className="mt-8 grid grid-cols-2 gap-2">
       <Button variant="secondary" onClick={() => setOpen(true)}><KeyRound size={16} />Change password</Button>
       <Button variant="ghost" onClick={() => void signOut()}><LogOut size={16} />Sign out</Button>
+      <DeleteAccount />
       <Sheet open={open} onClose={() => setOpen(false)} title="Change password" footer={<Button className="flex-1" busy={busy} disabled={next.length < 8 || !cur} onClick={change}>Save new password</Button>}>
         <div className="space-y-4">
           <Field label="Current password"><Input type="password" value={cur} onChange={e => setCur(e.target.value)} autoComplete="current-password" /></Field>
@@ -221,6 +222,39 @@ function AccountActions() {
         </div>
       </Sheet>
     </section>
+  )
+}
+
+/** Deletes the player's own account after they type their password. */
+function DeleteAccount() {
+  const { call } = useMember()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
+    setBusy(true)
+    try {
+      await call('POST', '/api/me/delete', { password: pw })
+      qc.clear(); localStorage.removeItem('picklehub.member.v1'); localStorage.removeItem('picklehub.auth.v1')
+      location.replace('/')
+    } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not delete the account.', 'error'); setBusy(false) }
+  }
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="col-span-2 mt-2 flex min-h-11 items-center justify-center gap-1.5 text-sm text-err/90 hover:text-err">
+        <Trash2 size={15} aria-hidden />Delete my account
+      </button>
+      <Sheet open={open} onClose={() => { setOpen(false); setPw('') }} title="Delete your account?"
+        footer={<Button variant="danger" className="flex-1" busy={busy} disabled={!pw} onClick={go}><Trash2 size={16} />Delete for good</Button>}>
+        <div className="space-y-3 text-sm text-sub">
+          <p>This can't be undone. Your profile, photo, area, password and club memberships are removed, and you are signed out everywhere.</p>
+          <p>Scores from games you played stay in each club's history so your partners' and opponents' records stay right, but your name there changes to <span className="text-ink">Former player</span>.</p>
+          <Field label="Type your password to confirm"><Input type="password" value={pw} onChange={e => setPw(e.target.value)} autoComplete="current-password" /></Field>
+        </div>
+      </Sheet>
+    </>
   )
 }
 

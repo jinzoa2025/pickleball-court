@@ -375,6 +375,30 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('GET', '/api/state', undefined, enter.data.token)).status).toBe(401)
   })
 
+  it('lets a player delete their own account and keeps their games under Former player', async () => {
+    const { owner } = await newClub()
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const key = (await op(owner, 'checkinLink', { session_id: sid })).data.key
+    const t = await account('leaving_player')
+    const c = await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)
+    expect(c.ok).toBe(true)
+    const clubToken = c.data.auth.token
+    const before = await state(owner)
+    const pid = before.members[0].player_id
+    expect((await call('POST', '/api/me/delete', { password: 'wrong-password' }, t)).status).toBe(400)
+    expect((await call('POST', '/api/me/delete', { password: 'pickle-pass-1' }, t)).ok).toBe(true)
+    expect((await call('GET', '/api/me', undefined, t)).status).toBe(401)
+    expect((await call('GET', '/api/state', undefined, clubToken)).status).toBe(401)
+    expect((await call('POST', '/api/me/signin', { username: 'leaving_player', password: 'pickle-pass-1' })).ok).toBe(false)
+    const after = await state(owner)
+    expect(after.members).toHaveLength(0)
+    const p = after.players.find((x: any) => x.id === pid)
+    expect(p).toMatchObject({ display_name: 'Former player' })
+    expect(p.archived_at).toBeTruthy()
+    expect(JSON.stringify(after)).not.toMatch(/LEAVING_PLAYER/)
+    expect(after.live.queue.find((q: any) => q.player_id === pid)?.state).toBe('left')
+  })
+
   it('adds a player to the queue straight from the QR code, and only with the current code', async () => {
     const { owner } = await newClub()
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id

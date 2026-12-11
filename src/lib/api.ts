@@ -18,6 +18,23 @@ export function saveAuth(a: Auth | null) {
   if (a) localStorage.setItem(KEY, JSON.stringify(a)); else localStorage.removeItem(KEY)
 }
 
+const MEMBER_KEY = 'picklehub.member.v1'
+/**
+ * Signs this device out of everything: the club sign-in and the player account.
+ * Both server sign-ins are ended too, then the app reloads on the main page so nothing from the old sign-in stays in memory.
+ */
+export async function signOutEverything(): Promise<void> {
+  const club = loadAuth()
+  let mem: { backend?: Backend; token?: string } | null = null
+  try { mem = JSON.parse(localStorage.getItem(MEMBER_KEY) ?? 'null') } catch { mem = null }
+  saveAuth(null); localStorage.removeItem(MEMBER_KEY)
+  await Promise.all([
+    club ? api(club.backend, 'POST', '/api/auth/signout', {}, club.token).catch(() => {}) : null,
+    mem?.token ? api(mem.backend ?? 'cloud', 'POST', '/api/me/signout', {}, mem.token).catch(() => {}) : null,
+  ])
+  location.replace('/')
+}
+
 async function send(backend: Backend, req: Request): Promise<Response> {
   if (backend === 'demo') {
     const { demoBackend } = await import('@/demo/backend')

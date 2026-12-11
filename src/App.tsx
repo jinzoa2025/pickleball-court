@@ -16,6 +16,7 @@ const HistoryPage = lazy(() => import('@/pages/HistoryPage').then(m => ({ defaul
 const MePage = lazy(() => import('@/pages/account/MePage').then(m => ({ default: m.MePage })))
 const FindClubs = lazy(() => import('@/pages/account/FindClubs').then(m => ({ default: m.FindClubs })))
 const ClubPage = lazy(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
+const AdminPage = lazy(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
 export function App() {
@@ -40,6 +41,7 @@ export function App() {
             <Route path="/players" element={<PlayersPage />} />
             <Route path="/players/:id" element={<PlayerProfile />} />
             <Route path="/rankings" element={<RankingsPage />} />
+            <Route path="/admin" element={<AdminPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/play" replace />} />

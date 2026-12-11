@@ -8,6 +8,7 @@
  *   POST /api/me/profile  { display_name, area, gender, level }
  *   POST /api/me/photo    { image: data URL | null }
  *   POST /api/me/password { current, next }
+ *   POST /api/me/delete   { password }                         -> deletes the account; past games stay under "Former player"
  *   GET  /api/photos/:key                                       -> the photo (only people shown the key can load it)
  *   GET  /api/games                                             -> live and upcoming games of clubs in club search
  *   GET  /api/checkin/:key                                      -> the club whose live game uses this check-in code (short QR link)
@@ -206,6 +207,32 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
       // a new password signs out every other device
       await db.batch([st(db, 'UPDATE members SET pass_hash = ?, pass_salt = ?, updated_at = ? WHERE id = ?', hash, salt, now, m.id),
         st(db, 'DELETE FROM member_sessions WHERE member_id = ? AND token_hash <> ?', m.id, keep)])
+      return { data: {} }
+    }
+    if (POST && path === '/api/me/delete') {
+      const a = await readBody()
+      const cur = await hashPassword(typeof a.password === 'string' ? a.password : '', m.pass_salt)
+      if (!sameText(cur.hash, m.pass_hash)) throw err('PH_INVALID', 'Your password is not right.')
+      // Scores and ratings stay in each club's history so other players' records stay true,
+      // but the club's player row loses the name and contact details and is archived.
+      const links = await rows<{ club_id: string; player_id: string | null; access_code_id: string | null }>(db,
+        'SELECT club_id, player_id, access_code_id FROM club_members WHERE member_id = ?', m.id)
+      const stmts = []
+      for (const l of links) {
+        if (l.player_id) stmts.push(
+          st(db, "UPDATE players SET display_name = 'Former player', name_key = ?, email = NULL, phone = NULL, archived_at = coalesce(archived_at, ?), updated_at = ? WHERE id = ? AND club_id = ?",
+            `former player ${l.player_id.slice(0, 8)}`, now, now, l.player_id, l.club_id),
+          st(db, "UPDATE queue_entries SET state = 'left' WHERE player_id = ? AND state IN ('waiting', 'resting')", l.player_id),
+          st(db, "UPDATE match_proposals SET status = 'stale' WHERE club_id = ? AND status = 'open'", l.club_id))
+        if (l.access_code_id) stmts.push(
+          st(db, "UPDATE access_codes SET label = 'Former player', revoked_at = coalesce(revoked_at, ?) WHERE id = ?", now, l.access_code_id),
+          st(db, 'DELETE FROM auth_sessions WHERE code_id = ?', l.access_code_id))
+        stmts.push(st(db, 'UPDATE clubs SET write_seq = write_seq + 1 WHERE id = ?', l.club_id))
+      }
+      // the photo, sign-ins, club links and game replies go with the account
+      for (const t of ['member_photos', 'member_sessions', 'club_members', 'session_rsvps']) stmts.push(st(db, `DELETE FROM ${t} WHERE member_id = ?`, m.id))
+      stmts.push(st(db, 'DELETE FROM members WHERE id = ?', m.id))
+      await db.batch(stmts)
       return { data: {} }
     }
     throw err('PH_NOT_FOUND', 'Unknown API route.')

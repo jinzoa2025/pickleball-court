@@ -1,8 +1,8 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search } from 'lucide-react'
+import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
-import { useAuth, useClub } from '@/lib/session'
+import { can, useAuth, useClub } from '@/lib/session'
 import { UpdatePrompt } from './UpdatePrompt'
 
 const NAV = [
@@ -12,6 +12,7 @@ const NAV = [
   { to: '/history', label: 'History', icon: History },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
+const ADMIN = { to: '/admin', label: 'Admin', icon: ShieldCheck }
 
 export function useOnline() {
   const [on, setOn] = useState(navigator.onLine)
@@ -29,12 +30,14 @@ export function Layout() {
   const online = useOnline()
   const live = !!club.data?.live
   const name = club.data?.club.name ?? auth?.club.name ?? 'PickleHub'
+  // owners and admins get a Club admin tab next to Settings
+  const nav = can(auth?.role, 'admin') ? [...NAV.slice(0, 4), ADMIN, NAV[4]] : NAV
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
         <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[22px]">PickleHub</span></div>
         <nav aria-label="Main" className="flex flex-col gap-1">
-          {NAV.map(({ to, label, icon: I }) => (
+          {nav.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-white/5 hover:text-ink'}`}>
               <I size={19} aria-hidden />{label}
             </NavLink>
@@ -71,8 +74,8 @@ export function Layout() {
       </div>
 
       <nav aria-label="Main" className="safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-5">
-          {NAV.map(({ to, label, icon: I }) => (
+        <div className={`mx-auto grid max-w-md ${nav.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
+          {nav.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
               {({ isActive }) => (<>
                 <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden /></span>{label}

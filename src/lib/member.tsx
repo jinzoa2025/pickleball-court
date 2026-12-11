@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PHError } from '@/domain/types'
-import { api, loadAuth, type Auth, type Backend } from './api'
+import { api, loadAuth, signOutEverything, type Auth, type Backend } from './api'
 import type { Level, MemberGender } from './model'
 
 /** A player's own account. It works across clubs, unlike a club access code. */
@@ -47,11 +47,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     const b = accountBackend()
     keep(b, await api<{ token: string; expires_at: number }>(b, 'POST', '/api/me/signin', { username, password }))
   }, [keep])
-  const signOut = useCallback(async () => {
-    const a = member
-    save(null); setMember(null); qc.removeQueries({ queryKey: ['me'] })
-    if (a) await api(a.backend, 'POST', '/api/me/signout', {}, a.token).catch(() => {})
-  }, [member, qc])
+  const signOut = useCallback(async () => { qc.clear(); await signOutEverything() }, [qc])
   const call = useCallback(async <T,>(method: 'GET' | 'POST', path: string, body?: unknown) => {
     const a = member
     try { return await api<T>(a?.backend ?? accountBackend(), method, path, body, a?.token) } catch (e) {

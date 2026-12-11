@@ -184,7 +184,7 @@ function MiniTable({ title, rows }: { title: string; rows: { name: string; rec: 
   )
 }
 
-function ArchiveButton({ player }: { player: PlayerRow }) {
+export function ArchiveButton({ player }: { player: PlayerRow }) {
   const { run, pending } = useOp()
   const archived = !!player.archived_at
   return (
@@ -194,7 +194,7 @@ function ArchiveButton({ player }: { player: PlayerRow }) {
   )
 }
 
-function EditPlayer({ player, onClose }: { player: PlayerRow; onClose: () => void }) {
+export function EditPlayer({ player, onClose }: { player: PlayerRow; onClose: () => void }) {
   const { run, pending } = useOp()
   const [name, setName] = useState(player.display_name)
   const [gender, setGender] = useState(player.gender)

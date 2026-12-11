@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PHError } from '@/domain/types'
-import { api, loadAuth, requestId, saveAuth, type Auth, type Backend } from './api'
+import { api, loadAuth, requestId, saveAuth, signOutEverything, type Auth, type Backend } from './api'
 import type { ClubState, Results } from './model'
 import { useToast } from '@/components/Toast'
 
@@ -24,11 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveAuth(a); qc.clear(); setAuth(a)
     return a
   }, [qc])
-  const signOut = useCallback(async () => {
-    const a = auth
-    saveAuth(null); setAuth(null); qc.clear()
-    if (a) await api(a.backend, 'POST', '/api/auth/signout', {}, a.token).catch(() => {})
-  }, [auth, qc])
+  const signOut = useCallback(async () => { qc.clear(); await signOutEverything() }, [qc])
   const adopt = useCallback((a: Auth) => { saveAuth(a); qc.removeQueries({ queryKey: ['state'] }); qc.removeQueries({ queryKey: ['results'] }); setAuth(a) }, [qc])
   const call = useCallback(async <T,>(method: 'GET' | 'POST', path: string, body?: unknown) => {
     if (!auth) throw new PHError('PH_AUTH', 'Sign in with your club access code.')
