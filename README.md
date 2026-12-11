@@ -33,7 +33,7 @@ npm run dev:api                     # builds, then serves on http://localhost:87
 6. Open the site, choose **New club**, enter the setup key, and save the owner code it shows. It is shown once.
 7. After your club exists you can remove `SETUP_KEY` so nobody else can make a club.
 
-If the site is connected to GitHub instead, set the build command to `npm run build`, the output folder to `dist`, add a D1 binding named `DB` in the Pages settings, and add `SETUP_KEY` as a secret.
+If the site is connected to GitHub instead, set the build command to `npm run build` and add `SETUP_KEY` as a secret. `wrangler.toml` sets the output folder and the `DB` database link.
 
 ## Moving from the first version
 
