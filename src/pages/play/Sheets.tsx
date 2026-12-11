@@ -74,7 +74,7 @@ export function ManualTeamsSheet({ open, onClose, sessionId, queue, byId, format
           return (
             <li key={p.id}>
               <button type="button" onClick={() => toggle(p.id)} aria-pressed={!!t} className="flex min-h-12 w-full items-center gap-3 py-1.5 text-left">
-                <Avatar name={p.display_name} team={t} size={30} />
+                <Avatar name={p.display_name} photo={p.photo_key} team={t} size={30} />
                 <span className="flex-1">{p.display_name}</span>
                 {t && <span className={`rounded-[4px] px-2 py-0.5 text-xs font-bold ${t === 'A' ? 'bg-team-a text-team-a-ink' : 'bg-team-b text-team-b-ink'}`}>Team {t}</span>}
               </button>

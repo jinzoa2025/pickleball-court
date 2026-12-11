@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Copy, FlaskConical, Plus } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowRight, Copy, FlaskConical, Plus, QrCode, Search, UserRound } from 'lucide-react'
+import { CourtScene } from '@/components/Court3DLazy'
+import { useMember } from '@/lib/member'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/session'
 import { Button, Field, Input, Logo, Sheet } from '@/components/ui'
 import { InstallHelp } from '@/components/Install'
 import { useToast } from '@/components/Toast'
-import { asset } from '@/lib/format'
 
 export function WelcomePage() {
   const { signIn } = useAuth()
@@ -16,6 +17,7 @@ export function WelcomePage() {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<'code' | 'demo' | null>(null)
   const [setup, setSetup] = useState(false)
+  const { member } = useMember()
 
   const go = async (e?: React.FormEvent) => {
     e?.preventDefault(); setErr(null); setBusy('code')
@@ -31,17 +33,23 @@ export function WelcomePage() {
 
   return (
     <div className="relative min-h-dvh overflow-hidden">
-      <img src={asset('images/court-hero.webp')} alt="" className="absolute inset-x-0 top-0 h-[46dvh] w-full object-cover object-[70%_center] lg:h-full lg:w-[62%] lg:left-auto lg:right-0" />
-      <div className="absolute inset-x-0 top-0 h-[46dvh] bg-gradient-to-b from-bg/30 via-bg/40 to-bg lg:h-full lg:bg-gradient-to-r lg:from-bg lg:via-bg/85 lg:to-bg/10" />
+      <CourtScene className="absolute inset-x-0 top-0 h-[46dvh] w-full lg:left-auto lg:right-0 lg:h-full lg:w-[62%]" imgClass="object-[70%_center]" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[46dvh] bg-gradient-to-b from-bg/20 via-bg/30 to-bg lg:h-full lg:bg-gradient-to-r lg:from-bg lg:via-bg/80 lg:to-bg/0" />
       <main className="safe-t relative mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 lg:ml-[8vw] lg:max-w-[440px] lg:justify-center">
         <div className="flex items-center gap-2.5 pt-5"><Logo size={36} /><span className="display text-[24px]">PickleHub</span></div>
-        <div className="mt-[22dvh] lg:mt-10">
+        <div className="rise-in mt-[22dvh] lg:mt-10">
           <div className="flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="eyebrow">Ranked arena · Live</span></div>
           <h1 className="display mt-2 text-[64px] lg:text-[84px]">Game on.</h1>
           <p className="mt-1 text-[17px] text-sub">Every point counts. Fair queues, live scores and rankings for your club.</p>
         </div>
 
-        <form onSubmit={go} className="card mt-7 space-y-3 p-4">
+        <div className="rise-in-2 mt-7 grid grid-cols-2 gap-2">
+          <Link to="/find"><Button size="lg" className="w-full"><Search size={18} />Find a club</Button></Link>
+          <Link to="/me"><Button size="lg" variant="secondary" className="w-full"><UserRound size={18} />{member ? 'My profile' : 'Player sign in'}</Button></Link>
+        </div>
+        <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-xs text-mute"><QrCode size={13} aria-hidden />At the courts? Scan the club's check-in QR code with your camera.</p>
+
+        <form onSubmit={go} className="card rise-in-3 mt-5 space-y-3 p-4">
           <Field label="Club access code" error={err ?? undefined}>
             <Input value={code} onChange={e => { setCode(e.target.value.toUpperCase()); setErr(null) }} placeholder="PH-XXXX-XXXX-XXXX-XXXX" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="tnum tracking-wider" />
           </Field>
@@ -96,7 +104,7 @@ function SetupSheet({ open, onClose, onSignedIn }: { open: boolean; onClose: () 
           <label>Leave this empty<input tabIndex={-1} autoComplete="off" value={website} onChange={e => setWebsite(e.target.value)} /></label>
         </div>
         <Field label="Club name"><Input value={name} onChange={e => { setName(e.target.value); setSlug(slugOf(e.target.value)) }} maxLength={80} placeholder="Sunset Smash Club" /></Field>
-        <Field label="Club link" hint={`Public board address: ${location.host}/c/${slug || 'your-club'}`}><Input value={slug} onChange={e => setSlug(slugOf(e.target.value))} maxLength={48} /></Field>
+        <Field label="Club link" hint={`Club page: ${location.host}/c/${slug || 'your-club'}`}><Input value={slug} onChange={e => setSlug(slugOf(e.target.value))} maxLength={48} /></Field>
         <Field label="Your name" hint="Shown in the club log."><Input value={owner} onChange={e => setOwner(e.target.value)} maxLength={60} /></Field>
         {err && <p className="text-sm text-err" role="alert">{err}</p>}
       </div>

@@ -10,6 +10,7 @@ import { toHistory, toResults, type PlayerRow } from '@/lib/model'
 import { genderLabel, pct, shortName, signed, when } from '@/lib/format'
 import { Avatar, Button, DivisionBadge, Empty, Field, Input, Segmented, Sheet, Spinner, Stat } from '@/components/ui'
 import { AddPlayerSheet } from './AddPlayerSheet'
+import { JoinRequests } from './JoinRequests'
 import { asset } from '@/lib/format'
 
 export function PlayersPage() {
@@ -30,6 +31,7 @@ export function PlayersPage() {
         <div><div className="eyebrow">Roster</div><h1 className="display text-[38px]">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
         {scorer && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add</Button>}
       </div>
+      {can(auth?.role, 'admin') && <JoinRequests s={s} />}
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" aria-hidden />
@@ -46,9 +48,9 @@ export function PlayersPage() {
           {list.map(p => (
             <li key={p.id}>
               <Link to={`/players/${p.id}`} className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-white/[.03]">
-                <Avatar name={p.display_name} size={38} />
+                <Avatar name={p.display_name} photo={p.photo_key} size={38} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[15px] font-medium">{p.display_name}</div>
+                  <div className="flex items-center gap-1.5 truncate text-[15px] font-medium">{p.display_name}{p.has_account && <span title="Has a player account" className="rounded-[4px] bg-lime/10 px-1 text-[10px] font-bold uppercase text-lime">App</span>}</div>
                   <div className="tnum text-xs text-sub">{p.ranked_wins}–{p.ranked_games - p.ranked_wins} ranked · {p.ranked_games < minGames ? `${minGames - p.ranked_games} to ranking` : `${pct(p.ranked_games ? (p.ranked_wins / p.ranked_games) * 100 : null)} wins`}</div>
                 </div>
                 <div className="text-right">
@@ -92,7 +94,7 @@ export function PlayerProfile() {
       <section className="card relative mt-1 overflow-hidden p-4 lg:p-6">
         <img src={asset('images/paddle.webp')} alt="" className="pointer-events-none absolute -right-16 -top-10 h-56 w-56 rotate-12 opacity-20" />
         <div className="relative flex items-center gap-4">
-          <Avatar name={p.display_name} size={64} />
+          <Avatar name={p.display_name} photo={p.photo_key} size={64} />
           <div className="min-w-0 flex-1">
             <h1 className="display truncate text-[32px]">{p.display_name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-sub">

@@ -1,0 +1,167 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { renderSVG } from 'uqr'
+import { CalendarPlus, Check, Copy, MapPin, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Trash2, Users } from 'lucide-react'
+import type { ClubState, PlayerRow, ScheduledGame } from '@/lib/model'
+import { useMember } from '@/lib/member'
+import { can, useAuth, useOp } from '@/lib/session'
+import { Avatar, Button, Field, Input, Segmented, Select, Sheet } from '@/components/ui'
+import { useToast } from '@/components/Toast'
+import { MODE_LABEL, FORMAT_LABEL, type CompetitionMode, type MatchFormat } from '@/domain/types'
+
+const fmt = (ms: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms)
+const clock = (ms: number) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ms)
+
+/** Games on the calendar. Organizers add, start and cancel them. Players with an account say they are coming. */
+export function ScheduleSection({ s }: { s: ClubState }) {
+  const { auth } = useAuth()
+  const { member, call } = useMember()
+  const { run, pendingName } = useOp()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const admin = can(auth?.role, 'admin')
+  const [adding, setAdding] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  if (!admin && !s.schedule.length) return null
+  const rsvp = async (g: ScheduledGame) => {
+    setBusy(g.id)
+    try { await call('POST', `/api/clubs/${s.club.slug}/rsvp`, { session_id: g.id, going: !g.i_am_going }); await qc.invalidateQueries({ queryKey: ['state'] }); void qc.invalidateQueries({ queryKey: ['me'] }) }
+    catch (x) { toast.show(x instanceof Error ? x.message : 'Could not save.', 'error') } finally { setBusy(null) }
+  }
+  return (
+    <section aria-label="Upcoming games" className="mt-6">
+      <div className="mb-2.5 flex items-center justify-between">
+        <h2 className="display text-[20px]">Upcoming games</h2>
+        {admin && <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><CalendarPlus size={15} />Schedule a game</Button>}
+      </div>
+      {!s.schedule.length ? <p className="card p-4 text-sm text-sub">Put games on the calendar with a date and time. Players see them in club search and on their profile, and say they are coming.</p> : (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {s.schedule.map(g => {
+            const full = !!g.capacity && g.going_count >= g.capacity
+            return (
+              <li key={g.id} className="card p-3.5">
+                <div className="flex items-start gap-3">
+                  <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] bg-elev leading-none">
+                    <span className="text-[10px] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
+                    <span className="display text-xl">{new Date(g.scheduled_at).getDate()}</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">{g.title}</div>
+                    <div className="text-xs text-mute">{fmt(g.scheduled_at)}{g.planned_end ? ` to ${clock(g.planned_end)}` : ''}</div>
+                    {g.location && <div className="flex items-center gap-1 text-xs text-mute"><MapPin size={12} aria-hidden />{g.location}</div>}
+                    <div className="mt-1 flex items-center gap-1 text-xs text-sub"><Users size={12} aria-hidden />{g.going_count} going{g.capacity ? ` of ${g.capacity}` : ''} · {MODE_LABEL[g.competition_mode]}</div>
+                  </div>
+                </div>
+                {admin && g.going.length > 0 && <p className="mt-2 line-clamp-2 text-xs text-mute">{g.going.map(x => x.name).join(', ')}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
+                  {admin && !s.live && <Button size="sm" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
+                  {admin && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={14} />Cancel</Button>}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {adding && <ScheduleSheet onClose={() => setAdding(false)} s={s} />}
+    </section>
+  )
+}
+
+function ScheduleSheet({ onClose, s }: { onClose: () => void; s: ClubState }) {
+  const { run, pending } = useOp()
+  const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(18, 0, 0, 0)
+  const [title, setTitle] = useState('Open play')
+  const [at, setAt] = useState(local(tomorrow))
+  const [hours, setHours] = useState('3')
+  const [location, setLocation] = useState(s.club.area ?? '')
+  const [spots, setSpots] = useState('')
+  const [courts, setCourts] = useState('2')
+  const [mode, setMode] = useState<CompetitionMode>('balanced')
+  const [format, setFormat] = useState<MatchFormat>('open')
+  const start = at ? new Date(at).getTime() : NaN
+  const save = async () => {
+    const r = await run('scheduleSession', {
+      title: title.trim() || 'Open play', scheduled_at: start, planned_end: Number(hours) ? start + Number(hours) * 3_600_000 : null,
+      location: location.trim() || null, capacity: spots ? Number(spots) : null, court_count: Number(courts), mode, format,
+    }, { success: 'Game is on the calendar.' })
+    if (r) onClose()
+  }
+  return (
+    <Sheet open onClose={onClose} title="Schedule a game" footer={<Button className="flex-1" busy={pending} disabled={!Number.isFinite(start)} onClick={save}><CalendarPlus size={17} />Add to calendar</Button>}>
+      <div className="space-y-4">
+        <Field label="Name"><Input value={title} onChange={e => setTitle(e.target.value)} maxLength={80} /></Field>
+        <div className="grid grid-cols-[1fr_110px] gap-2">
+          <Field label="Date and start time"><Input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} /></Field>
+          <Field label="Hours"><Select value={hours} onChange={e => setHours(e.target.value)}>{['1', '1.5', '2', '2.5', '3', '4', '5', '6'].map(h => <option key={h}>{h}</option>)}</Select></Field>
+        </div>
+        <Field label="Place" hint="Venue or courts. Optional."><Input value={location} onChange={e => setLocation(e.target.value)} maxLength={120} /></Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Spots" hint="Leave empty for no limit."><Input type="number" inputMode="numeric" min={4} max={300} value={spots} onChange={e => setSpots(e.target.value)} /></Field>
+          <Field label="Courts"><Select value={courts} onChange={e => setCourts(e.target.value)}>{Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</Select></Field>
+        </div>
+        <Segmented label="Teams" value={mode} onChange={setMode} options={(['pure_random', 'balanced', 'competitive'] as const).map(m => ({ value: m, label: MODE_LABEL[m] }))} />
+        <Field label="Format"><Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{(['open', 'mixed', 'mens', 'womens', 'gender_separated'] as const).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select></Field>
+      </div>
+    </Sheet>
+  )
+}
+
+/** The QR code that staff show at the courts. Players scan it with the phone camera and go straight into the queue. */
+export function CheckinQrSheet({ s, onClose }: { s: ClubState; onClose: () => void }) {
+  const { run, pending } = useOp()
+  const toast = useToast()
+  const live = s.live!
+  const [key, setKey] = useState<string | null>(live.session.checkin_key ?? null)
+  const make = async (renew: boolean) => { const r = await run<{ key: string }>('checkinLink', { session_id: live.session.id, renew }, renew ? { success: 'New code made. The old one no longer works.' } : {}); if (r) setKey(r.key) }
+  const asked = useRef(false)
+  useEffect(() => { if (!key && !asked.current) { asked.current = true; void make(false) } })
+  const url = key ? `${location.origin}/c/${s.club.slug}/checkin?k=${key}` : ''
+  const svg = useMemo(() => (url ? renderSVG(url, { border: 2, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#060C09' }) : ''), [url])
+  return (
+    <Sheet open onClose={onClose} title="Check-in QR code" wide footer={<Button className="flex-1" onClick={onClose}>Done</Button>}>
+      <p className="text-sm text-sub">Players scan this with their phone camera. They sign in once and join the queue for <span className="text-ink">{live.session.title}</span> right away. New players join the club too.</p>
+      <div className="mx-auto mt-4 w-full max-w-[340px] rounded-[10px] bg-white p-3 shadow-[0_0_40px_rgba(210,248,117,.25)]">
+        {svg ? <div className="[&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} role="img" aria-label="Check-in QR code" /> : <div className="aspect-square" />}
+      </div>
+      <p className="mt-3 text-center font-semibold">{s.club.name}</p>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={!url} onClick={async () => { await navigator.clipboard.writeText(url); toast.show('Link copied.') }}><Copy size={15} />Copy link</Button>
+        <Button variant="ghost" busy={pending} onClick={() => make(true)}><RefreshCw size={15} />New code</Button>
+      </div>
+      <p className="mt-2 text-xs text-mute">Make a new code if a photo of this one was shared outside the courts. Each session gets its own code.</p>
+    </Sheet>
+  )
+}
+
+/** For a player signed in with their own account: their place in the queue, and Rest or Leave. */
+export function MyQueueCard({ s, byId }: { s: ClubState; byId: Map<string, PlayerRow> }) {
+  const { run, pendingName } = useOp()
+  const live = s.live!, pid = s.me.player_id
+  if (!pid) return null
+  const me = byId.get(pid)
+  const q = live.queue.find(x => x.player_id === pid && x.state !== 'left')
+  const waiting = live.queue.filter(x => x.state === 'waiting').sort((a, b) => a.eligible_since - b.eligible_since || a.queue_order - b.queue_order)
+  const place = q?.state === 'waiting' ? waiting.findIndex(x => x.player_id === pid) + 1 : 0
+  const args = { session_id: live.session.id, player_id: pid }
+  return (
+    <section className="card rise-in mt-3 flex items-center gap-3 border-lime/30 p-3.5">
+      <Avatar name={me?.display_name ?? s.me.label} photo={me?.photo_key} size={44} />
+      <div className="min-w-0 flex-1">
+        <div className="text-xs uppercase tracking-wider text-mute">You</div>
+        <div className="font-semibold">
+          {!q ? 'Not checked in. Scan the QR code at the courts.' : q.state === 'waiting' ? (place === 1 ? 'Next in line' : `Number ${place} in the queue`)
+            : q.state === 'reserved' ? 'You are called to a court' : q.state === 'playing' ? 'On court now' : 'Resting'}
+        </div>
+      </div>
+      {q?.state === 'waiting' && <Button size="sm" variant="secondary" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: true }, { success: 'Resting. Tap Back in when you are ready.' })}><Pause size={14} />Rest</Button>}
+      {q?.state === 'resting' && <Button size="sm" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: false }, { success: 'You are back in the queue.' })}><PlayIcon size={14} />Back in</Button>}
+      {q && (q.state === 'waiting' || q.state === 'resting') && <Button size="sm" variant="ghost" busy={pendingName === 'checkOut'} onClick={() => run('checkOut', args, { success: 'You left the queue. See you next time.' })}><LogOut size={14} />Leave</Button>}
+    </section>
+  )
+}
+
+export function QrButton({ onClick }: { onClick: () => void }) {
+  return <Button variant="secondary" size="sm" onClick={onClick}><QrCode size={15} />Check-in QR</Button>
+}

@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { Calendar, Camera, Check, KeyRound, LogOut, MapPin, Search, Trash2 } from 'lucide-react'
+import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
+import { useAuth } from '@/lib/session'
+import type { Level, MemberGender } from '@/lib/model'
+import { squarePhoto } from '@/lib/photo'
+import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner } from '@/components/ui'
+import { useToast } from '@/components/Toast'
+import { AccountForm } from './AccountForm'
+import { AccountShell, endTime, gameTime } from './Shell'
+
+export const GENDER_OPTIONS: { value: MemberGender; label: string }[] = [
+  { value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'lgbt', label: 'LGBT' }, { value: 'unspecified', label: 'Prefer not to say' },
+]
+export const genderText = (g: MemberGender) => GENDER_OPTIONS.find(o => o.value === g)?.label ?? 'Prefer not to say'
+
+export function MePage() {
+  const { member } = useMember()
+  const me = useMe()
+  if (!member) return (
+    <AccountShell>
+      <p className="eyebrow">Player account</p>
+      <h1 className="display mt-1 text-[44px]">Your profile</h1>
+      <p className="mb-5 mt-1 text-sub">One account for every club. Join clubs, check in with a QR code and see your games.</p>
+      <AccountForm />
+    </AccountShell>
+  )
+  if (me.isLoading || !me.data) return <AccountShell><Spinner /></AccountShell>
+  return (
+    <AccountShell>
+      <ProfileCard p={me.data.member} />
+      <MyClubs />
+      <Upcoming games={me.data.upcoming} />
+      <AccountActions />
+    </AccountShell>
+  )
+}
+
+function ProfileCard({ p }: { p: Profile }) {
+  const { call } = useMember()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const file = useRef<HTMLInputElement>(null)
+  const [name, setName] = useState(p.display_name)
+  const [area, setArea] = useState(p.area ?? '')
+  const [gender, setGender] = useState<MemberGender>(p.gender)
+  const [level, setLevel] = useState<Level>(p.level)
+  const [busy, setBusy] = useState<'save' | 'photo' | null>(null)
+  useEffect(() => { setName(p.display_name); setArea(p.area ?? ''); setGender(p.gender); setLevel(p.level) }, [p])
+  const dirty = name.trim() !== p.display_name || area.trim() !== (p.area ?? '') || gender !== p.gender || level !== p.level
+
+  const photo = async (f: File | null) => {
+    if (!f) return
+    setBusy('photo')
+    try { await call('POST', '/api/me/photo', { image: await squarePhoto(f) }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }); toast.show('Photo updated.') }
+    catch (x) { toast.show(x instanceof Error ? x.message : 'Could not upload the photo.', 'error') }
+    finally { setBusy(null); if (file.current) file.current.value = '' }
+  }
+  const removePhoto = async () => {
+    setBusy('photo')
+    try { await call('POST', '/api/me/photo', { image: null }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }) }
+    catch (x) { toast.show(x instanceof Error ? x.message : 'Could not remove the photo.', 'error') } finally { setBusy(null) }
+  }
+  const save = async () => {
+    setBusy('save')
+    try { await call('POST', '/api/me/profile', { display_name: name, area: area.trim() || null, gender, level }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }); toast.show('Profile saved.') }
+    catch (x) { toast.show(x instanceof Error ? x.message : 'Could not save.', 'error') } finally { setBusy(null) }
+  }
+
+  return (
+    <section className="card rise-in overflow-hidden">
+      <div className="relative h-24 bg-[radial-gradient(120%_120%_at_20%_0%,rgba(210,248,117,.28),transparent_60%),linear-gradient(135deg,#14321f,#0b1a12)]" />
+      <div className="-mt-12 px-4 pb-4">
+        <div className="flex items-end gap-3">
+          <button type="button" onClick={() => file.current?.click()} className="group relative rounded-full ring-4 ring-surf" aria-label="Change your photo">
+            <Avatar name={p.display_name} photo={p.photo_key} size={92} />
+            <span className="absolute bottom-0 right-0 flex size-8 items-center justify-center rounded-full bg-lime text-[#0B1A06] shadow-lg transition group-hover:scale-110">{busy === 'photo' ? <span className="size-3 animate-spin rounded-full border-2 border-[#0B1A06] border-t-transparent" /> : <Camera size={16} aria-hidden />}</span>
+          </button>
+          <div className="min-w-0 pb-1">
+            <h1 className="display truncate text-[30px] leading-none">{p.display_name}</h1>
+            <p className="mt-1 text-sm text-mute">@{p.username}</p>
+          </div>
+          {p.photo_key && <button type="button" onClick={removePhoto} className="ml-auto flex min-h-11 items-center gap-1 text-xs text-mute hover:text-err"><Trash2 size={14} aria-hidden />Remove photo</button>}
+        </div>
+        <input ref={file} type="file" accept="image/*" className="hidden" onChange={e => void photo(e.target.files?.[0] ?? null)} />
+
+        <div className="mt-5 space-y-4">
+          <Field label="Name"><Input value={name} onChange={e => setName(e.target.value)} maxLength={40} /></Field>
+          <Field label="Area" hint="City or area, like Makati or BGC. Optional."><Input value={area} onChange={e => setArea(e.target.value)} maxLength={80} placeholder="Your city or area" /></Field>
+          <Field label="Gender" hint="Used for mixed and men's or women's games. LGBT and Prefer not to say play in open games.">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {GENDER_OPTIONS.map(o => (
+                <button key={o.value} type="button" onClick={() => setGender(o.value)} aria-pressed={gender === o.value}
+                  className={`min-h-11 rounded-[6px] border px-2 text-sm font-medium transition ${gender === o.value ? 'border-lime bg-lime/10 text-lime' : 'border-line text-sub hover:text-ink'}`}>{o.label}</button>
+              ))}
+            </div>
+          </Field>
+          <Field label="Level" hint="Clubs use this for your starting rating.">
+            <Select value={level} onChange={e => setLevel(e.target.value as Level)}>
+              <option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option>
+            </Select>
+          </Field>
+          <p className="text-xs text-mute">Only clubs you join or ask to join see your area and gender. Your password is never shown to anyone.</p>
+          <Button className="w-full" busy={busy === 'save'} disabled={!dirty || !name.trim()} onClick={save}><Check size={17} />Save profile</Button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function MyClubs() {
+  const me = useMe()
+  const { call, member } = useMember()
+  const { adopt } = useAuth()
+  const nav = useNavigate()
+  const toast = useToast()
+  const [busy, setBusy] = useState<string | null>(null)
+  const clubs = me.data?.clubs ?? []
+  const open = async (slug: string) => {
+    setBusy(slug)
+    try {
+      const a = await call<ClubAuthReply>('POST', `/api/clubs/${slug}/enter`, {})
+      adopt({ ...a, backend: member?.backend ?? 'cloud' })
+      nav('/play')
+    } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not open the club.', 'error') } finally { setBusy(null) }
+  }
+  return (
+    <section className="mt-6 rise-in-2">
+      <div className="mb-2 flex items-center justify-between"><h2 className="display text-2xl">My clubs</h2><Link to="/find" className="flex items-center gap-1 text-sm text-lime"><Search size={15} aria-hidden />Find clubs</Link></div>
+      {!clubs.length ? <Empty title="No clubs yet" body="Find a club near you and ask to join, or scan the check-in code at the courts."><Link to="/find"><Button><Search size={16} />Find clubs</Button></Link></Empty> : (
+        <ul className="space-y-2">
+          {clubs.map(c => (
+            <li key={c.club_id} className="card flex items-center gap-3 p-3">
+              <Link to={`/c/${c.slug}`} className="min-w-0 flex-1">
+                <div className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>
+                  {c.live_title && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</div>
+                <div className="mt-0.5 truncate text-xs text-mute">
+                  {c.status === 'pending' ? 'Waiting for the club to say yes' : c.queue_state ? `You are ${c.queue_state === 'waiting' ? 'in the queue' : c.queue_state === 'playing' ? 'on court' : c.queue_state === 'reserved' ? 'called to a court' : c.queue_state === 'resting' ? 'resting' : 'checked out'}` : c.area ?? 'Member'}
+                </div>
+              </Link>
+              {c.status === 'approved' && <Button size="sm" busy={busy === c.slug} onClick={() => open(c.slug)}>Open</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+export function Upcoming({ games, compact }: { games: MyGame[]; compact?: boolean }) {
+  const { call } = useMember()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [busy, setBusy] = useState<string | null>(null)
+  const rsvp = async (g: MyGame) => {
+    setBusy(g.id)
+    try {
+      await call('POST', `/api/clubs/${g.slug}/rsvp`, { session_id: g.id, going: !g.i_am_going })
+      await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['club'] }), qc.invalidateQueries({ queryKey: ['state'] })])
+      if (!g.i_am_going) toast.show('See you there.')
+    } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not save.', 'error') } finally { setBusy(null) }
+  }
+  return (
+    <section className={compact ? 'mt-5' : 'mt-6 rise-in-3'}>
+      <h2 className="display mb-2 text-2xl">Upcoming games</h2>
+      {!games.length ? <p className="card p-4 text-sm text-sub">No games on the calendar yet. Clubs you join show their games here.</p> : (
+        <ul className="space-y-2">
+          {games.map(g => {
+            const full = !!g.capacity && g.going_count >= g.capacity && !g.i_am_going
+            return (
+              <li key={g.id} className={`card flex items-center gap-3 p-3 ${g.i_am_going ? 'border-lime/40' : ''}`}>
+                <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] bg-elev text-center leading-none">
+                  <span className="text-[10px] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
+                  <span className="display text-xl">{new Date(g.scheduled_at).getDate()}</span>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{g.title}</div>
+                  <div className="flex flex-wrap gap-x-2 text-xs text-mute">
+                    <span className="flex items-center gap-1"><Calendar size={12} aria-hidden />{gameTime(g.scheduled_at)}{g.planned_end ? ` to ${endTime(g.planned_end)}` : ''}</span>
+                    {!compact && <span>{g.club_name}</span>}
+                    {g.location && <span className="flex items-center gap-1"><MapPin size={12} aria-hidden />{g.location}</span>}
+                  </div>
+                  <div className="mt-0.5 text-xs text-sub">{g.going_count} going{g.capacity ? ` of ${g.capacity} spots` : ''}</div>
+                </div>
+                <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full} onClick={() => rsvp(g)}>
+                  {g.i_am_going ? <><Check size={15} />Going</> : full ? 'Full' : "I'm going"}
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function AccountActions() {
+  const { signOut, call } = useMember()
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [cur, setCur] = useState('')
+  const [next, setNext] = useState('')
+  const [busy, setBusy] = useState(false)
+  const change = async () => {
+    setBusy(true)
+    try { await call('POST', '/api/me/password', { current: cur, next }); toast.show('Password changed. Other devices were signed out.'); setOpen(false); setCur(''); setNext('') }
+    catch (x) { toast.show(x instanceof Error ? x.message : 'Could not change the password.', 'error') } finally { setBusy(false) }
+  }
+  return (
+    <section className="mt-8 grid grid-cols-2 gap-2">
+      <Button variant="secondary" onClick={() => setOpen(true)}><KeyRound size={16} />Change password</Button>
+      <Button variant="ghost" onClick={() => void signOut()}><LogOut size={16} />Sign out</Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Change password" footer={<Button className="flex-1" busy={busy} disabled={next.length < 8 || !cur} onClick={change}>Save new password</Button>}>
+        <div className="space-y-4">
+          <Field label="Current password"><Input type="password" value={cur} onChange={e => setCur(e.target.value)} autoComplete="current-password" /></Field>
+          <Field label="New password" hint="At least 8 characters."><Input type="password" value={next} onChange={e => setNext(e.target.value)} autoComplete="new-password" minLength={8} maxLength={128} /></Field>
+        </div>
+      </Sheet>
+    </section>
+  )
+}

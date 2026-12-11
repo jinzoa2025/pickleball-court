@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { handle, SIGNUP_LIMITS, type Env } from '@/server/api'
+import { MEMBER_LIMITS } from '@/server/members'
 import { jitterDb, raceDb, testDb } from '../support/sqlite'
 
 type Res = { status: number; ok: boolean; data?: any; error?: { code: string; message: string } }
@@ -293,5 +294,140 @@ describe('public board', () => {
     expect(b.ok).toBe(true)
     expect(b.data.queue).toHaveLength(4)
     expect(JSON.stringify(b.data)).not.toMatch(/[a-f0-9]{32}/)
+  })
+})
+
+describe('player accounts, club search, QR check-in and schedules', () => {
+  async function account(username: string, extra: Record<string, unknown> = {}, ip = '192.0.2.10') {
+    const r = await call('POST', '/api/me/signup', { username, password: 'pickle-pass-1', display_name: username.toUpperCase(), ...extra }, undefined, ip)
+    expect(r.status, JSON.stringify(r)).toBe(201)
+    return r.data.token as string
+  }
+
+  it('makes an account, signs in, keeps profile fields and turns away a wrong password', async () => {
+    const t = await account('maria_p')
+    expect((await call('POST', '/api/me/signup', { username: 'maria_p', password: 'another-pass' })).error?.code).toBe('PH_CONFLICT')
+    expect((await call('POST', '/api/me/signup', { username: 'x', password: 'short' })).status).toBe(400)
+    const p = await call('POST', '/api/me/profile', { display_name: 'Maria P', area: 'Makati', gender: 'lgbt', level: 'advanced' }, t)
+    expect(p.data).toMatchObject({ display_name: 'Maria P', area: 'Makati', gender: 'lgbt', level: 'advanced' })
+    expect((await call('POST', '/api/me/profile', { gender: 'other' }, t)).status).toBe(400)
+    expect((await call('POST', '/api/me/signin', { username: 'maria_p', password: 'nope-nope-nope' })).error?.code).toBe('PH_AUTH')
+    const s = await call('POST', '/api/me/signin', { username: 'MARIA_P', password: 'pickle-pass-1' })
+    expect(s.ok).toBe(true)
+    expect((await call('GET', '/api/me', undefined, s.data.token)).data.member.username).toBe('maria_p')
+    expect(JSON.stringify(s.data)).not.toMatch(/pass_hash|pass_salt/)
+    // a new password signs other devices out
+    expect((await call('POST', '/api/me/password', { current: 'pickle-pass-1', next: 'new-pickle-pass' }, t)).ok).toBe(true)
+    expect((await call('GET', '/api/me', undefined, s.data.token)).status).toBe(401)
+    expect((await call('GET', '/api/me', undefined, t)).ok).toBe(true)
+  })
+
+  it('limits sign-ups per address and wrong passwords per name', async () => {
+    for (let i = 0; i < MEMBER_LIMITS.signupsPerAddressPerDay; i++) await account(`user_${i}`, {}, '192.0.2.50')
+    expect((await call('POST', '/api/me/signup', { username: 'one_more', password: 'pickle-pass-1' }, undefined, '192.0.2.50')).status).toBe(429)
+    await account('guarded')
+    for (let i = 0; i < MEMBER_LIMITS.failedSigninsPerName; i++) await call('POST', '/api/me/signin', { username: 'guarded', password: 'wrong-wrong' }, undefined, `198.18.0.${i}`)
+    expect((await call('POST', '/api/me/signin', { username: 'guarded', password: 'pickle-pass-1' }, undefined, '198.18.1.1')).status).toBe(429)
+  })
+
+  it('stores a profile photo and serves it, and refuses files that are not pictures', async () => {
+    const t = await account('photo_guy')
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const r = await call('POST', '/api/me/photo', { image: `data:image/png;base64,${png}` }, t)
+    expect(r.data.photo_key).toMatch(/^[a-f0-9]{32}$/)
+    const img = await handle(new Request(`https://club.test/api/photos/${r.data.photo_key}`), env)
+    expect(img.headers.get('Content-Type')).toBe('image/png')
+    expect(img.headers.get('Cache-Control')).toContain('immutable')
+    expect((await call('POST', '/api/me/photo', { image: 'data:image/png;base64,PHNjcmlwdD4=' }, t)).status).toBe(400)
+    expect((await call('POST', '/api/me/photo', { image: null }, t)).data.photo_key).toBeNull()
+  })
+
+  it('shows only clubs that turned on search, and handles join requests', async () => {
+    const { owner } = await newClub()
+    expect((await call('GET', '/api/clubs?q=sunset')).data).toHaveLength(0)
+    await op(owner, 'updateClub', { listed: true, area: 'BGC, Taguig', about: 'Friday nights', join_policy: 'request' })
+    expect((await call('GET', '/api/clubs?q=taguig')).data[0]).toMatchObject({ slug: 'sunset-smash', area: 'BGC, Taguig' })
+    expect((await call('GET', '/api/clubs?q=nowhere')).data).toHaveLength(0)
+
+    const t = await account('ana_b', {})
+    await call('POST', '/api/me/profile', { gender: 'female', area: 'Pasig', level: 'beginner' }, t)
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { message: 'Hi!' }, t)).data.status).toBe('pending')
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).status).toBe(403)
+    const st1 = await state(owner)
+    expect(st1.join_requests).toHaveLength(1)
+    expect(st1.join_requests[0]).toMatchObject({ area: 'Pasig', gender: 'female', message: 'Hi!' })
+    expect((await op(owner, 'decideJoin', { id: st1.join_requests[0].id, approve: true })).ok).toBe(true)
+    const st2 = await state(owner)
+    expect(st2.players.find((p: any) => p.display_name === 'ANA_B')).toMatchObject({ gender: 'female', has_account: true })
+    const enter = await call('POST', '/api/clubs/sunset-smash/enter', {}, t)
+    expect(enter.data.role).toBe('player')
+    const me = await state(enter.data.token)
+    expect(me.me.player_id).toBeTruthy()
+    expect(me.join_requests).toEqual([])
+    expect(me.members).toEqual([])
+    // a name change follows the player into the club
+    await call('POST', '/api/me/profile', { display_name: 'Ana B.' }, t)
+    expect((await state(owner)).players.some((p: any) => p.display_name === 'Ana B.')).toBe(true)
+    // leaving turns the club sign-in off
+    expect((await call('POST', '/api/clubs/sunset-smash/leave', {}, t)).ok).toBe(true)
+    expect((await call('GET', '/api/state', undefined, enter.data.token)).status).toBe(401)
+  })
+
+  it('adds a player to the queue straight from the QR code, and only with the current code', async () => {
+    const { owner } = await newClub()
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const key = (await op(owner, 'checkinLink', { session_id: sid })).data.key
+    const t = await account('qr_player')
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: 'f'.repeat(32) }, t)).status).toBe(403)
+    const c = await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)
+    expect(c.ok, JSON.stringify(c)).toBe(true)
+    expect(c.data).toMatchObject({ state: 'waiting', ahead: 0 })
+    const ps = await state(c.data.auth.token)
+    expect(ps.live.session.checkin_key).toBeUndefined()
+    const pid = ps.me.player_id
+    expect(ps.live.queue.some((q: any) => q.player_id === pid)).toBe(true)
+    // the player can rest and leave on their own, but not check anyone else in
+    expect((await op(c.data.auth.token, 'setResting', { session_id: sid, player_id: pid, resting: true })).ok).toBe(true)
+    expect((await op(c.data.auth.token, 'checkOut', { session_id: sid, player_id: pid })).ok).toBe(true)
+    const other = await roster(owner, [['Walk-in', 'male', 1400]])
+    expect((await op(c.data.auth.token, 'checkIn', { session_id: sid, player_id: other['Walk-in'], checkin_key: key })).status).toBe(403)
+    expect((await op(c.data.auth.token, 'checkIn', { session_id: sid, player_id: pid })).status).toBe(403)
+    // a renewed code stops the old one
+    await op(owner, 'checkinLink', { session_id: sid, renew: true })
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)).status).toBe(403)
+  })
+
+  it('schedules games with dates, takes RSVPs up to the limit, and starts or cancels them', async () => {
+    const { owner } = await newClub()
+    const at = Date.now() + 2 * 864e5
+    const g = await op(owner, 'scheduleSession', { title: 'Saturday social', scheduled_at: at, planned_end: at + 3 * 3_600_000, location: 'Court A, BGC', capacity: 4, court_count: 1 })
+    expect(g.ok, JSON.stringify(g)).toBe(true)
+    expect((await op(owner, 'scheduleSession', { scheduled_at: Date.now() - 864e5 })).status).toBe(400)
+    await op(owner, 'updateClub', { join_policy: 'open', listed: true })
+    const toks = [] as string[]
+    for (const n of ['r_one', 'r_two', 'r_three', 'r_four', 'r_five']) { const t = await account(n, {}, `192.0.2.${toks.length + 60}`); toks.push(t); expect((await call('POST', '/api/clubs/sunset-smash/join', {}, t)).data.status).toBe('approved') }
+    for (const t of toks.slice(0, 4)) expect((await call('POST', '/api/clubs/sunset-smash/rsvp', { session_id: g.data.id, going: true }, t)).ok).toBe(true)
+    expect((await call('POST', '/api/clubs/sunset-smash/rsvp', { session_id: g.data.id, going: true }, toks[4])).error?.code).toBe('PH_CONFLICT')
+    const pub = await call('GET', '/api/clubs/sunset-smash', undefined, toks[0])
+    expect(pub.data.upcoming[0]).toMatchObject({ title: 'Saturday social', going_count: 4, i_am_going: true, location: 'Court A, BGC' })
+    expect((await call('GET', '/api/me', undefined, toks[0])).data.upcoming).toHaveLength(1)
+    const st1 = await state(owner)
+    expect(st1.schedule[0].going).toHaveLength(4)
+    expect(st1.live).toBeNull()
+    expect((await op(owner, 'startScheduled', { session_id: g.data.id })).ok).toBe(true)
+    const st2 = await state(owner)
+    expect(st2.live.session.id).toBe(g.data.id)
+    expect(st2.live.session.checkin_key).toMatch(/^[a-f0-9]{32}$/)
+    expect(st2.schedule).toHaveLength(0)
+    const g2 = await op(owner, 'scheduleSession', { scheduled_at: at + 864e5 })
+    expect((await op(owner, 'cancelScheduled', { session_id: g2.data.id })).ok).toBe(true)
+    expect((await state(owner)).schedule).toHaveLength(0)
+  })
+
+  it('hides a club that is not in search from people outside it', async () => {
+    await newClub()
+    const r = await call('GET', '/api/clubs/sunset-smash')
+    expect(r.data).toMatchObject({ name: 'Sunset Smash', listed: false, about: null, upcoming: [] })
+    expect((await call('GET', '/api/clubs/no-such-club')).status).toBe(404)
   })
 })

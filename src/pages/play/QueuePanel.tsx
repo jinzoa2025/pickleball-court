@@ -40,7 +40,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
             return (
               <li key={c.id} className="flex items-center gap-3 px-3 py-2">
                 <span className={`display tnum w-6 text-center text-[20px] ${i < 4 ? 'text-lime' : 'text-mute'}`}>{i + 1}</span>
-                <Avatar name={p.display_name} size={32} />
+                <Avatar name={p.display_name} photo={p.photo_key} size={32} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[15px] font-medium">{p.display_name}{must && <span className="ml-2 rounded-[4px] bg-lime/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-lime">Next</span>}</div>
                   <div className="tnum text-xs text-sub">{c.games_played} {c.games_played === 1 ? 'game' : 'games'} · waiting {minutes(now - c.eligible_since)}</div>
@@ -58,7 +58,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
             return (
               <li key={q.player_id} className="flex items-center gap-3 px-3 py-2 opacity-70">
                 <Coffee size={18} className="mx-1 text-mute" aria-hidden />
-                <Avatar name={p.display_name} size={32} />
+                <Avatar name={p.display_name} photo={p.photo_key} size={32} />
                 <div className="min-w-0 flex-1"><div className="truncate text-[15px]">{p.display_name}</div><div className="text-xs text-sub">Resting</div></div>
                 {canScore && <>
                   <Button size="sm" variant="secondary" onClick={() => run('setResting', { session_id: sessionId, player_id: p.id, resting: false }, { success: `${p.display_name} is back in the queue.` })}><Play size={15} />Back in</Button>
@@ -99,7 +99,7 @@ function CheckInSheet({ open, onClose, sessionId, queue, players }: { open: bool
             const st = here.get(p.id)
             return (
               <li key={p.id} className="flex items-center gap-3 py-2">
-                <Avatar name={p.display_name} size={32} />
+                <Avatar name={p.display_name} photo={p.photo_key} size={32} />
                 <span className="min-w-0 flex-1 truncate">{p.display_name}</span>
                 {st ? <span className="text-xs font-medium capitalize text-lime">{st === 'reserved' ? 'called' : st}</span>
                   : <Button size="sm" busy={busy === p.id} onClick={() => add(p)}>Check in</Button>}

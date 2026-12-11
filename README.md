@@ -26,7 +26,7 @@ npm run dev:api                     # builds, then serves on http://localhost:87
 ## Put it on Cloudflare (free tier)
 
 1. Sign in: `npx wrangler login`
-2. For a new database of your own: `npx wrangler d1 create picklehub`, paste the `database_id` it prints into `wrangler.toml`, then make the tables with `npx wrangler d1 migrations apply picklehub --remote`.
+2. For a new database of your own: `npx wrangler d1 create picklehub`, paste the `database_id` it prints into `wrangler.toml`, then make the tables with `npx wrangler d1 migrations apply picklehub --remote`. Run the same command after an update that adds a file to `migrations/`.
 3. Run `npm install` once.
 4. Make the Pages project and upload: `npm run deploy`
 5. Open the site, choose **New club**, and save the owner code it shows. It is shown once.
@@ -68,6 +68,28 @@ Everyone signs in with an access code like `PH-XXXX-XXXX-XXXX-XXXX`. Codes are s
 | Scorer | Keep score and save results |
 | Admin | Run sessions, check players in, draw teams, edit players |
 | Owner | Everything, plus club settings and access codes |
+
+## Player accounts
+
+Players can also make their own account with a username and password, at **Me** (`/me`). One account works in every club. A player can add:
+
+- a profile photo, which the phone shrinks to a small square before upload
+- their area, like a city, and their level
+- their gender: Male, Female, LGBT or Prefer not to say. Matchmaking uses Male and Female for mixed and men's or women's games. LGBT and Prefer not to say play in open games.
+
+Only clubs a player joins or asks to join see their area and gender. Passwords are stored as PBKDF2 hashes. Photos are kept in the same D1 database, so no extra storage is needed. To stop abuse, the API allows 5 new accounts per address each day, locks a username for 15 minutes after 8 wrong passwords, and allows 10 join requests per player each day. The limits are in `MEMBER_LIMITS` in `src/server/members.ts`.
+
+## Club search and joining
+
+In Settings, an admin can turn on **Show in club search** and add the club's area and a short about text. Players find the club at **Find clubs** (`/find`) by name or area, see its upcoming games, and ask to join. The admin says yes or no on the Players page, or sets the club to let anyone join right away. Each club has a page at `/c/your-club`, and the live board moved to `/c/your-club/board`.
+
+## QR check-in
+
+While a session runs, a scorer taps **Check-in QR** on the Play page and shows the code at the courts. A player scans it with the phone camera, signs in once, and goes straight into the queue. Scanning also joins the club, so walk-ins can play. Each session has its own code, and **New code** stops an old one from working. Players who checked in themselves can rest or leave the queue from their phone.
+
+## Scheduled games
+
+Admins put games on the calendar with a date, start time, length, place and number of spots. Players see them in club search and on their profile, and tap **I'm going**. On the day, an admin taps **Start now** and the game becomes the live session.
 
 ## Installing the app
 

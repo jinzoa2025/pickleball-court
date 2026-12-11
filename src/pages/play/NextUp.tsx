@@ -62,7 +62,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
             <div className={`text-[10px] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
             {team(t === 'A' ? proposal.team_a : proposal.team_b).map(p => (
               <div key={p.id} className="flex items-center gap-2 py-1">
-                <Avatar name={p.display_name} team={t} size={26} />
+                <Avatar name={p.display_name} photo={p.photo_key} team={t} size={26} />
                 <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{p.display_name}</span>
                 <DivisionBadge rating={p.current_rating} size="sm" />
               </div>

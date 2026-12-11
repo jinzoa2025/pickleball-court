@@ -5,12 +5,13 @@ import type { Result } from '@/domain/stats'
 export interface PlayerRow {
   id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
   archived_at: number | null; created_at: number; email?: string | null; phone?: string | null
-  ranked_games: number; ranked_wins: number
+  ranked_games: number; ranked_wins: number; has_account?: boolean; photo_key?: string | null
 }
 export interface CourtRow { id: string; name: string; display_order: number; active: number }
 export interface SessionRow {
   id: string; title: string; starts_at: number; ends_at: number | null; state: 'active' | 'closed' | 'draft'
   competition_mode: CompetitionMode; default_format: MatchFormat; ranked_default: number; target_points: number; queue_revision: number
+  location?: string | null; checkin_key?: string
 }
 export interface SessionCourtRow { id: string; court_id: string; available: number; display_order: number; name: string }
 export interface QueueRow {
@@ -33,9 +34,11 @@ export interface ProposalRow {
   explanation: Explanation & { bypassed?: string[]; rule?: string }; override_reason: string | null; created_at: number; expires_at: number
 }
 export interface ClubState {
-  club: { id: string; name: string; slug: string; timezone: string; public_visibility: boolean; created_at: number }
+  club: { id: string; name: string; slug: string; timezone: string; public_visibility: boolean; created_at: number
+    listed: boolean; area: string | null; about: string | null; join_policy: 'request' | 'open' }
   settings: Omit<Settings, 'club_id'>
-  me: { role: Role; label: string; code_id: string }
+  me: { role: Role; label: string; code_id: string; player_id: string | null }
+  schedule: ScheduledGame[]; join_requests: JoinRequest[]; members: ClubMember[]
   players: PlayerRow[]; courts: CourtRow[]; sessions: SessionRow[]
   live: null | {
     session: SessionRow & { config: Record<string, number> }
@@ -43,6 +46,15 @@ export interface ClubState {
   }
   seq: number; server_time: number
 }
+export interface ScheduledGame {
+  id: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null
+  competition_mode: CompetitionMode; default_format: MatchFormat; config: Record<string, number>
+  going: { name: string; player_id: string | null }[]; going_count: number; i_am_going: boolean
+}
+export type MemberGender = 'male' | 'female' | 'lgbt' | 'unspecified'
+export type Level = 'beginner' | 'intermediate' | 'advanced'
+export interface JoinRequest { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null; message: string | null; requested_at: number }
+export interface ClubMember { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; player_id: string | null; photo_key: string | null; decided_at: number | null }
 export interface Results { matches: MatchRow[]; match_players: MatchPlayerRow[]; rating_history: (Omit<RatingHistory, 'created_at' | 'club_id'> & { created_at: number; note?: string | null })[] }
 
 const iso = (n: number | null | undefined) => (n == null ? null : new Date(n).toISOString())

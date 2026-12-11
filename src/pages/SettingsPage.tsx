@@ -40,6 +40,7 @@ export function SettingsPage() {
           </div>
         </Card>
         {admin && <ClubCard />}
+        {admin && <DirectoryCard />}
         {admin && <CodesCard role={auth.role} />}
         {admin && <MatchmakingCard />}
         {admin && <AuditCard />}
@@ -57,7 +58,7 @@ function ClubCard() {
   const s = useClub().data!
   const { run, pending } = useOp()
   const [name, setName] = useState(s.club.name)
-  const link = `${location.origin}/c/${s.club.slug}`
+  const link = `${location.origin}/c/${s.club.slug}/board`
   return (
     <Card title="Club">
       <div className="space-y-4">
@@ -67,6 +68,31 @@ function ClubCard() {
           label="Public board" hint="Anyone with the link sees live courts, the queue and the top 10. Names and scores only." />
         {s.club.public_visibility && <a href={link} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 break-all text-sm text-lime underline-offset-4 hover:underline">{link}<ExternalLink size={14} /></a>}
         <p className="text-xs text-mute">Time zone: {s.club.timezone}</p>
+      </div>
+    </Card>
+  )
+}
+
+function DirectoryCard() {
+  const s = useClub().data!
+  const { run, pending } = useOp()
+  const [area, setArea] = useState(s.club.area ?? '')
+  const [about, setAbout] = useState(s.club.about ?? '')
+  const page = `${location.origin}/c/${s.club.slug}`
+  const dirty = area.trim() !== (s.club.area ?? '') || about.trim() !== (s.club.about ?? '')
+  return (
+    <Card title="Club search and joining" sub="Let players find your club, see your games and ask to join with their own player account.">
+      <div className="space-y-4">
+        <Toggle checked={s.club.listed} onChange={v => run('updateClub', { listed: v }, { success: v ? 'Your club shows in club search.' : 'Your club is hidden from club search.' })}
+          label="Show in club search" hint="Shows the club name, area, about text, member count and upcoming games. Never player details." />
+        <Field label="Area" hint="City or area people search for, like BGC, Taguig."><Input value={area} onChange={e => setArea(e.target.value)} maxLength={80} /></Field>
+        <Field label="About" hint="When you play, the level, fees, what to bring."><textarea value={about} onChange={e => setAbout(e.target.value)} maxLength={400} rows={3}
+          className="w-full rounded-[6px] border border-line bg-bg px-3 py-2.5 text-[15px] text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" /></Field>
+        <Button variant="secondary" disabled={!dirty} busy={pending} onClick={() => run('updateClub', { area: area.trim() || null, about: about.trim() || null }, { success: 'Club details saved.' })}>Save details</Button>
+        <Segmented label="New players" value={s.club.join_policy} onChange={v => run('updateClub', { join_policy: v }, { success: v === 'open' ? 'Players can join right away.' : 'You say yes to each new player.' })}
+          options={[{ value: 'request', label: 'I say yes first' }, { value: 'open', label: 'Anyone can join' }]} />
+        <p className="text-xs text-mute">Players who scan your check-in QR code at the courts join right away, so walk-ins can play.</p>
+        <a href={page} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 break-all text-sm text-lime underline-offset-4 hover:underline">{page}<ExternalLink size={14} /></a>
       </div>
     </Card>
   )

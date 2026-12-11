@@ -9,6 +9,8 @@ import { NextUp } from './NextUp'
 import { QueuePanel } from './QueuePanel'
 import { ManualTeamsSheet, StartSessionSheet } from './Sheets'
 import { asset } from '@/lib/format'
+import { CourtScene } from '@/components/Court3DLazy'
+import { CheckinQrSheet, MyQueueCard, QrButton, ScheduleSection } from './ScheduleAndCheckin'
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(Date.now())
@@ -24,6 +26,7 @@ export function PlayPage() {
   const [start, setStart] = useState(false)
   const [manual, setManual] = useState(false)
   const [close, setClose] = useState(false)
+  const [qr, setQr] = useState(false)
   const s = club.data
   const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
   if (club.isLoading) return <Spinner />
@@ -35,10 +38,11 @@ export function PlayPage() {
   if (!live) {
     return (
       <div className="space-y-5">
-        <Hero eyebrow="No session running" title="Game on." sub={admin ? 'Start tonight’s session, then check players in as they arrive.' : 'An organizer starts the session when play begins.'} />
+        <Hero scene eyebrow="No session running" title="Game on." sub={admin ? 'Start a session now, or put games on the calendar for players to join.' : s.schedule.length ? 'Here are the next games on the calendar.' : 'An organizer starts the session when play begins.'} />
         <Empty title="Courts are quiet" body="When a session starts you’ll see live courts, the queue and fair teams here." image={asset('images/paddle.webp')}>
           {admin && <Button size="lg" onClick={() => setStart(true)}><PlayIcon size={18} />Start a session</Button>}
         </Empty>
+        <ScheduleSection s={s} />
         {admin && start && <StartSessionSheet open onClose={() => setStart(false)} state={s} />}
       </div>
     )
@@ -62,6 +66,8 @@ export function PlayPage() {
       <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
         sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
         action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
+      {scorer && <div className="mt-3 flex justify-end"><QrButton onClick={() => setQr(true)} /></div>}
+      {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} />}
 
       <div className="mt-3 grid grid-cols-4 gap-2">
         <Stat label="Present" value={present} />
@@ -92,6 +98,8 @@ export function PlayPage() {
         </div>
       </div>
 
+      <ScheduleSection s={s} />
+      {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
       {manual && <ManualTeamsSheet open onClose={() => setManual(false)} sessionId={session.id} queue={live.queue} byId={byId} format={session.default_format} />}
       <Sheet open={close} onClose={() => setClose(false)} title="End session"
         footer={<><Button variant="ghost" className="flex-1" onClick={() => setClose(false)}>Keep going</Button>
@@ -102,10 +110,10 @@ export function PlayPage() {
   )
 }
 
-export function Hero({ eyebrow, title, sub, action }: { eyebrow: string; title: string; sub?: string; action?: React.ReactNode }) {
+export function Hero({ eyebrow, title, sub, action, scene }: { eyebrow: string; title: string; sub?: string; action?: React.ReactNode; scene?: boolean }) {
   return (
-    <section className="relative h-[132px] overflow-hidden rounded-[8px] border border-line lg:h-[168px]">
-      <img src={asset('images/court-hero.webp')} alt="" className="absolute inset-0 h-full w-full object-cover object-right" />
+    <section className={`relative overflow-hidden rounded-[8px] border border-line ${scene ? 'h-[200px] lg:h-[260px]' : 'h-[132px] lg:h-[168px]'}`}>
+      {scene ? <CourtScene className="absolute inset-0" imgClass="object-right" /> : <img src={asset('images/court-hero.webp')} alt="" className="absolute inset-0 h-full w-full object-cover object-right" />}
       <div className="hero-shade absolute inset-0" />
       <div className="relative flex h-full flex-col justify-end p-4 lg:p-6">
         <div className="flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="eyebrow">{eyebrow}</span></div>

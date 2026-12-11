@@ -1,0 +1,300 @@
+/**
+ * Player accounts and the club directory.
+ *
+ *   POST /api/me/signup   { username, password, display_name }  -> { token, member }
+ *   POST /api/me/signin   { username, password }                -> { token, member }
+ *   POST /api/me/signout
+ *   GET  /api/me                                                -> profile, clubs, upcoming games
+ *   POST /api/me/profile  { display_name, area, gender, level }
+ *   POST /api/me/photo    { image: data URL | null }
+ *   POST /api/me/password { current, next }
+ *   GET  /api/photos/:key                                       -> the photo (only people shown the key can load it)
+ *   GET  /api/clubs?q=                                          -> clubs that turned on club search
+ *   GET  /api/clubs/:slug                                       -> club profile and upcoming games
+ *   POST /api/clubs/:slug/join     { message }                  -> pending, or approved when the club is open
+ *   POST /api/clubs/:slug/checkin  { key }                      -> joins the club and the queue; returns a club sign-in
+ *   POST /api/clubs/:slug/enter                                 -> club sign-in for an approved player
+ *   POST /api/clubs/:slug/rsvp     { session_id, going }
+ *   POST /api/clubs/:slug/leave
+ */
+import type { DB } from './db'
+import type { Ctx, MemberRow } from './ops'
+import { checkIn, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
+import { cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
+
+export interface MemberEnv { DB: DB }
+type Out = { data: unknown; status?: number } | Response
+type ReadBody = (limit?: number) => Promise<Record<string, unknown>>
+
+const TOKEN_DAYS = 90, CLUB_TOKEN_DAYS = 60, DAY = 864e5
+/** Limits that keep sign-ups, sign-in guessing and join requests in check. Exported so tests can see them. */
+export const MEMBER_LIMITS = { signupsPerAddressPerDay: 5, failedSigninsPerName: 8, failedSigninsPerAddress: 30, signinWindowMs: 15 * 60_000, joinRequestsPerDay: 10 }
+const ITERATIONS = 100_000 // the most that Cloudflare Workers allow for PBKDF2
+const MEMBER_GENDERS = ['male', 'female', 'lgbt', 'unspecified'] as const
+const LEVELS = ['beginner', 'intermediate', 'advanced'] as const
+const PHOTO_TYPES: Record<string, string> = { '/9j/': 'image/jpeg', iVBOR: 'image/png', UklGR: 'image/webp' }
+
+const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('')
+const unhex = (s: string) => new Uint8Array(s.match(/../g)!.map(h => parseInt(h, 16)))
+async function hashPassword(password: string, saltHex = hex(crypto.getRandomValues(new Uint8Array(16)))) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(saltHex), iterations: ITERATIONS }, key, 256)
+  return { hash: hex(bits), salt: saltHex }
+}
+function sameText(a: string, b: string) {
+  let d = a.length ^ b.length
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0)
+  return d === 0
+}
+
+function username(v: unknown) {
+  const u = typeof v === 'string' ? v.trim().toLowerCase() : ''
+  if (!/^[a-z0-9][a-z0-9_.]{2,23}$/.test(u)) throw err('PH_INVALID', 'Username must be 3 to 24 letters, digits, dots or underscores.')
+  return u
+}
+function password(v: unknown, field = 'Password') {
+  if (typeof v !== 'string' || v.length < 8 || v.length > 128) throw err('PH_INVALID', `${field} must be 8 to 128 characters.`)
+  return v
+}
+function displayName(v: unknown) {
+  if (typeof v !== 'string' || cleanName(v).length < 1 || cleanName(v).length > 40) throw err('PH_INVALID', 'Name must be 1 to 40 characters.')
+  return cleanName(v)
+}
+
+async function countRecent(db: DB, kind: string, key: string, since: number) {
+  const r = await row<{ n: number }>(db, 'SELECT count(*) n FROM rate_events WHERE kind = ? AND key_hash = ? AND created_at > ?', kind, await sha256(`${kind}:${key}`), since)
+  return r?.n ?? 0
+}
+async function note(db: DB, kind: string, key: string, now: number) {
+  await db.batch([st(db, 'INSERT INTO rate_events (kind, key_hash, created_at) VALUES (?, ?, ?)', kind, await sha256(`${kind}:${key}`), now),
+    st(db, 'DELETE FROM rate_events WHERE created_at < ?', now - 2 * DAY)])
+}
+
+interface Member extends MemberRow { username: string; area: string | null; pass_hash: string; pass_salt: string }
+const PROFILE = 'm.id, m.username, m.display_name, m.area, m.gender, m.level, ph.photo_key'
+const profileOf = (db: DB, id: string) => row(db, `SELECT ${PROFILE} FROM members m LEFT JOIN member_photos ph ON ph.member_id = m.id WHERE m.id = ?`, id)
+
+async function newMemberToken(db: DB, memberId: string, now: number) {
+  const token = newToken()
+  await db.batch([st(db, 'INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)', await sha256(token), memberId, now, now + TOKEN_DAYS * DAY),
+    st(db, 'DELETE FROM member_sessions WHERE expires_at < ?', now)])
+  return { token, expires_at: now + TOKEN_DAYS * DAY }
+}
+
+async function signedIn(req: Request, db: DB, now: number, required: true): Promise<Member>
+async function signedIn(req: Request, db: DB, now: number, required: false): Promise<Member | null>
+async function signedIn(req: Request, db: DB, now: number, required: boolean): Promise<Member | null> {
+  const h = req.headers.get('Authorization') ?? ''
+  if (!h.startsWith('Bearer ') || h.length > 200) { if (required) throw err('PH_AUTH', 'Sign in to your player account.'); return null }
+  const m = await row<Member & { expires_at: number }>(db,
+    'SELECT m.*, s.expires_at FROM member_sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ?', await sha256(h.slice(7)))
+  if (!m || m.expires_at < now) { if (required) throw err('PH_AUTH', 'Your sign-in has ended. Sign in to your player account again.'); return null }
+  return m
+}
+
+const clubBySlug = async (db: DB, slug: string) => {
+  const c = await row<{ id: string; name: string; slug: string; area: string | null; about: string | null; listed: number; join_policy: string; public_visibility: number; timezone: string }>(db,
+    'SELECT id, name, slug, area, about, listed, join_policy, public_visibility, timezone FROM clubs WHERE slug = ?', slug)
+  if (!c) throw err('PH_NOT_FOUND', 'Club not found.')
+  return c
+}
+const clubCtx = (db: DB, clubId: string, m: Member, extra: Partial<Ctx> = {}): Ctx =>
+  ({ db, clubId, role: 'player', actor: `member:${m.id}`, actorLabel: m.display_name, now: () => Date.now(), ...extra })
+
+/** Signs an approved player into the club itself, the same way an access code does. */
+async function clubSignIn(db: DB, club: { id: string; name: string; slug: string }, codeId: string, label: string, now: number) {
+  const token = newToken()
+  await db.batch([st(db, 'INSERT INTO auth_sessions (token_hash, club_id, code_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', await sha256(token), club.id, codeId, now, now + CLUB_TOKEN_DAYS * DAY),
+    st(db, 'UPDATE access_codes SET last_used_at = ? WHERE id = ?', now, codeId)])
+  return { token, role: 'player', label, club: { id: club.id, name: club.name, slug: club.slug }, expires_at: now + CLUB_TOKEN_DAYS * DAY }
+}
+
+export async function handleMember(req: Request, env: MemberEnv, path: string, url: URL, now: number, readBody: ReadBody): Promise<Out | null> {
+  const db = env.DB
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown'
+  const POST = req.method === 'POST', GET = req.method === 'GET'
+
+  const photo = /^\/api\/photos\/([a-f0-9]{32})$/.exec(path)
+  if (GET && photo) {
+    const p = await row<{ mime: string; data: string }>(db, 'SELECT mime, data FROM member_photos WHERE photo_key = ?', photo[1])
+    if (!p) throw err('PH_NOT_FOUND', 'Photo not found.')
+    const bytes = Uint8Array.from(atob(p.data), c => c.charCodeAt(0))
+    return new Response(bytes, { headers: { 'Content-Type': p.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } })
+  }
+
+  // ---- account ---------------------------------------------------------------
+  if (POST && path === '/api/me/signup') {
+    const a = await readBody()
+    if (typeof a.website === 'string' && a.website.trim()) throw err('PH_INVALID', 'Could not make the account.')
+    const u = username(a.username), pw = password(a.password), name = displayName(a.display_name ?? a.username)
+    if (await countRecent(db, 'signup', ip, now - DAY) >= MEMBER_LIMITS.signupsPerAddressPerDay) throw err('PH_LIMIT', 'Too many new accounts from here today. Try again tomorrow.')
+    if (await row(db, 'SELECT 1 FROM members WHERE username = ?', u)) throw err('PH_CONFLICT', 'That username is taken. Pick another.')
+    const { hash, salt } = await hashPassword(pw)
+    const id = newId()
+    try {
+      await db.batch([st(db, 'INSERT INTO members (id, username, display_name, pass_hash, pass_salt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, u, name, hash, salt, now, now)])
+    } catch (e) {
+      if (/members\.username/.test(String((e as Error).message))) throw err('PH_CONFLICT', 'That username is taken. Pick another.')
+      throw e
+    }
+    await note(db, 'signup', ip, now)
+    return { data: { ...await newMemberToken(db, id, now), member: await profileOf(db, id) }, status: 201 }
+  }
+
+  if (POST && path === '/api/me/signin') {
+    const a = await readBody()
+    const u = typeof a.username === 'string' ? a.username.trim().toLowerCase() : ''
+    const pw = typeof a.password === 'string' ? a.password : ''
+    const since = now - MEMBER_LIMITS.signinWindowMs
+    if (await countRecent(db, 'signin', u, since) >= MEMBER_LIMITS.failedSigninsPerName || await countRecent(db, 'signin-ip', ip, since) >= MEMBER_LIMITS.failedSigninsPerAddress)
+      throw err('PH_LIMIT', 'Too many wrong tries. Wait 15 minutes, then try again.')
+    const m = u && pw.length <= 128 ? await row<Member>(db, 'SELECT * FROM members WHERE username = ?', u) : null
+    // hash even when the name is unknown, so the reply time does not tell which names exist
+    const { hash } = await hashPassword(pw || 'x', m?.pass_salt ?? '00000000000000000000000000000000')
+    if (!m || !sameText(hash, m.pass_hash)) {
+      await note(db, 'signin', u, now); await note(db, 'signin-ip', ip, now)
+      throw err('PH_AUTH', 'That username or password is not right.')
+    }
+    return { data: { ...await newMemberToken(db, m.id, now), member: await profileOf(db, m.id) } }
+  }
+
+  if (path.startsWith('/api/me')) {
+    const m = await signedIn(req, db, now, true)
+    if (POST && path === '/api/me/signout') {
+      await db.prepare('DELETE FROM member_sessions WHERE token_hash = ?').bind(await sha256((req.headers.get('Authorization') ?? '').slice(7))).run()
+      return { data: {} }
+    }
+    if (GET && path === '/api/me') return { data: await mySummary(db, m, now) }
+    if (POST && path === '/api/me/profile') {
+      const a = await readBody()
+      const next = {
+        display_name: a.display_name === undefined ? m.display_name : displayName(a.display_name),
+        area: a.area === undefined ? m.area : optStr(a.area, 'Area', 80),
+        gender: a.gender === undefined ? m.gender : oneOf(a.gender, 'Gender', MEMBER_GENDERS),
+        level: a.level === undefined ? m.level : oneOf(a.level, 'Level', LEVELS),
+      }
+      await db.batch([st(db, 'UPDATE members SET display_name = ?, area = ?, gender = ?, level = ?, updated_at = ? WHERE id = ?', next.display_name, next.area, next.gender, next.level, now, m.id)])
+      await syncMemberToClubs(db, { id: m.id, display_name: next.display_name, gender: next.gender, level: next.level }, now)
+      return { data: await profileOf(db, m.id) }
+    }
+    if (POST && path === '/api/me/photo') {
+      const a = await readBody(300_000)
+      if (a.image === null) {
+        await db.batch([st(db, 'DELETE FROM member_photos WHERE member_id = ?', m.id), ...await bumpClubs(db, m.id)])
+        return { data: await profileOf(db, m.id) }
+      }
+      const parsed = typeof a.image === 'string' ? /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(a.image) : null
+      if (!parsed) throw err('PH_INVALID', 'Send the photo as a JPEG, PNG or WebP picture.')
+      const data = parsed[1]
+      if (data.length > 270_000) throw err('PH_INVALID', 'That photo is too big. Pick a smaller one.')
+      const mime = Object.entries(PHOTO_TYPES).find(([sig]) => data.startsWith(sig))?.[1]
+      if (!mime) throw err('PH_INVALID', 'That file is not a picture PickleHub can use.')
+      await db.batch([st(db, `INSERT INTO member_photos (member_id, photo_key, mime, data, updated_at) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(member_id) DO UPDATE SET photo_key = excluded.photo_key, mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`, m.id, newId(), mime, data, now),
+        ...await bumpClubs(db, m.id)])
+      return { data: await profileOf(db, m.id) }
+    }
+    if (POST && path === '/api/me/password') {
+      const a = await readBody()
+      const cur = await hashPassword(typeof a.current === 'string' ? a.current : '', m.pass_salt)
+      if (!sameText(cur.hash, m.pass_hash)) throw err('PH_INVALID', 'Your current password is not right.')
+      const { hash, salt } = await hashPassword(password(a.next, 'New password'))
+      const keep = await sha256((req.headers.get('Authorization') ?? '').slice(7))
+      // a new password signs out every other device
+      await db.batch([st(db, 'UPDATE members SET pass_hash = ?, pass_salt = ?, updated_at = ? WHERE id = ?', hash, salt, now, m.id),
+        st(db, 'DELETE FROM member_sessions WHERE member_id = ? AND token_hash <> ?', m.id, keep)])
+      return { data: {} }
+    }
+    throw err('PH_NOT_FOUND', 'Unknown API route.')
+  }
+
+  // ---- club directory ----------------------------------------------------------
+  if (GET && path === '/api/clubs') {
+    const q = (url.searchParams.get('q') ?? '').trim().slice(0, 60)
+    const like = `%${q.replace(/[\\%_]/g, c => '\\' + c)}%`
+    const list = await rows(db, `SELECT c.slug, c.name, c.area, c.about, c.join_policy,
+        (SELECT count(*) FROM club_members cm WHERE cm.club_id = c.id AND cm.status = 'approved') AS members,
+        (SELECT min(s.scheduled_at) FROM sessions s WHERE s.club_id = c.id AND s.state = 'draft' AND s.scheduled_at > ?) AS next_game,
+        EXISTS (SELECT 1 FROM sessions s WHERE s.club_id = c.id AND s.state = 'active') AS live
+      FROM clubs c WHERE c.listed = 1 AND (? = '' OR c.name LIKE ? ESCAPE '\\' OR c.area LIKE ? ESCAPE '\\')
+      ORDER BY live DESC, next_game IS NULL, next_game, c.name LIMIT 40`, now, q, like, like)
+    return { data: list }
+  }
+
+  const cm = /^\/api\/clubs\/([a-z0-9-]{3,48})(?:\/(join|checkin|enter|rsvp|leave))?$/.exec(path)
+  if (!cm) return null
+  const club = await clubBySlug(db, cm[1])
+  const action = cm[2]
+
+  if (GET && !action) {
+    const m = await signedIn(req, db, now, false)
+    const link = m ? await row<{ status: string; revoked_at: number | null }>(db,
+      'SELECT cm.status, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', club.id, m.id) : null
+    const status = link ? (link.status === 'approved' && link.revoked_at ? 'left' : link.status) : null
+    const base = { slug: club.slug, name: club.name, join_policy: club.join_policy, listed: !!club.listed, my_status: status, board: !!club.public_visibility }
+    // a club that stays out of search shows only its name to people who are not in it
+    if (!club.listed && status !== 'approved') return { data: { ...base, area: null, about: null, upcoming: [], live: false } }
+    const upcoming = await rows<{ id: string }>(db, `SELECT s.id, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,
+        (SELECT count(*) FROM session_rsvps r WHERE r.session_id = s.id) AS going_count,
+        EXISTS (SELECT 1 FROM session_rsvps r WHERE r.session_id = s.id AND r.member_id = ?) AS i_am_going
+      FROM sessions s WHERE s.club_id = ? AND s.state = 'draft' AND s.scheduled_at > ? ORDER BY s.scheduled_at LIMIT 20`, m?.id ?? '', club.id, now - 12 * 3_600_000)
+    const live = await row(db, "SELECT title FROM sessions WHERE club_id = ? AND state = 'active'", club.id)
+    return { data: { ...base, area: club.area, about: club.about, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })), live: !!live } }
+  }
+
+  if (!POST || !action) throw err('PH_NOT_FOUND', 'Unknown API route.')
+  const m = await signedIn(req, db, now, true)
+  const a = await readBody()
+
+  if (action === 'join') {
+    if (await countRecent(db, 'join', m.id, now - DAY) >= MEMBER_LIMITS.joinRequestsPerDay) throw err('PH_LIMIT', 'You have asked to join many clubs today. Try again tomorrow.')
+    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message })
+    await note(db, 'join', m.id, now)
+    return { data: { status: r.status } }
+  }
+
+  if (action === 'checkin') {
+    const key = typeof a.key === 'string' && /^[a-f0-9]{32}$/.test(a.key) ? a.key : ''
+    const s = key ? await row<{ id: string; title: string }>(db, "SELECT id, title FROM sessions WHERE club_id = ? AND state = 'active' AND checkin_key = ?", club.id, key) : null
+    if (!s) throw err('PH_FORBIDDEN', 'This check-in code is not working now. Ask the organizer to show the latest one.')
+    const j = await joinClub(clubCtx(db, club.id, m), m, { atCourts: true })
+    const ctx = clubCtx(db, club.id, m, { actor: j.access_code_id!, playerId: j.player_id })
+    const q = await checkIn(ctx, { session_id: s.id, player_id: j.player_id, checkin_key: key }) as { state: string }
+    const ahead = await row<{ n: number }>(db, `SELECT count(*) n FROM queue_entries a JOIN queue_entries b ON b.session_id = a.session_id
+        WHERE a.session_id = ? AND a.player_id = ? AND b.state = 'waiting' AND b.player_id <> a.player_id AND b.eligible_since < a.eligible_since`, s.id, j.player_id)
+    return { data: { session: s.title, state: q.state, ahead: ahead?.n ?? 0, auth: await clubSignIn(db, club, j.access_code_id!, m.display_name, now) } }
+  }
+
+  if (action === 'enter') {
+    const link = await row<{ status: string; access_code_id: string | null; revoked_at: number | null }>(db,
+      'SELECT cm.status, cm.access_code_id, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', club.id, m.id)
+    if (link?.status !== 'approved' || !link.access_code_id || link.revoked_at) throw err('PH_FORBIDDEN', link?.status === 'pending' ? 'The club has not answered your request yet.' : 'You are not in this club.')
+    return { data: await clubSignIn(db, club, link.access_code_id, m.display_name, now) }
+  }
+
+  if (action === 'rsvp') return { data: await setRsvp(clubCtx(db, club.id, m), m.id, idArg(a.session_id, 'Game'), a.going === true) }
+  if (action === 'leave') return { data: await leaveClub(clubCtx(db, club.id, m), m.id) }
+  throw err('PH_NOT_FOUND', 'Unknown API route.')
+}
+
+/** A new photo shows in every club this player is in. */
+async function bumpClubs(db: DB, memberId: string) {
+  return [st(db, "UPDATE clubs SET write_seq = write_seq + 1 WHERE id IN (SELECT club_id FROM club_members WHERE member_id = ? AND status = 'approved')", memberId)]
+}
+
+async function mySummary(db: DB, m: Member, now: number) {
+  const clubs = await rows<{ club_id: string; status: string; revoked_at: number | null; player_id: string | null }>(db,
+    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at,
+        (SELECT title FROM sessions s WHERE s.club_id = c.id AND s.state = 'active') AS live_title,
+        (SELECT q.state FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE s.club_id = c.id AND s.state = 'active' AND q.player_id = cm.player_id) AS queue_state
+      FROM club_members cm JOIN clubs c ON c.id = cm.club_id LEFT JOIN access_codes ac ON ac.id = cm.access_code_id
+     WHERE cm.member_id = ? AND cm.status IN ('approved', 'pending') ORDER BY c.name`, m.id)
+  const mine = clubs.filter(c => c.status === 'pending' || !c.revoked_at).map(c => ({ ...c, revoked_at: undefined }))
+  const ids = mine.filter(c => c.status === 'approved').map(c => c.club_id)
+  const upcoming = ids.length ? await rows(db, `SELECT s.id, s.club_id, c.slug, c.name AS club_name, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,
+        (SELECT count(*) FROM session_rsvps r WHERE r.session_id = s.id) AS going_count,
+        EXISTS (SELECT 1 FROM session_rsvps r WHERE r.session_id = s.id AND r.member_id = ?) AS i_am_going
+      FROM sessions s JOIN clubs c ON c.id = s.club_id WHERE s.club_id IN (${ids.map(() => '?').join(',')}) AND s.state = 'draft' AND s.scheduled_at > ?
+     ORDER BY s.scheduled_at LIMIT 40`, m.id, ...ids, now - 12 * 3_600_000) : []
+  return { member: await profileOf(db, m.id), clubs: mine, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })) }
+}

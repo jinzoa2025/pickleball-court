@@ -6,11 +6,15 @@ import { Spinner } from '@/components/ui'
 import { PlayPage } from '@/pages/play/PlayPage'
 import { WelcomePage } from '@/pages/WelcomePage'
 import { PublicBoard } from '@/pages/PublicBoard'
+import { CheckinPage } from '@/pages/account/CheckinPage'
 
 const PlayersPage = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayersPage })))
 const PlayerProfile = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayerProfile })))
 const RankingsPage = lazy(() => import('@/pages/RankingsPage').then(m => ({ default: m.RankingsPage })))
 const HistoryPage = lazy(() => import('@/pages/HistoryPage').then(m => ({ default: m.HistoryPage })))
+const MePage = lazy(() => import('@/pages/account/MePage').then(m => ({ default: m.MePage })))
+const FindClubs = lazy(() => import('@/pages/account/FindClubs').then(m => ({ default: m.FindClubs })))
+const ClubPage = lazy(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
 export function App() {
@@ -18,7 +22,11 @@ export function App() {
   return (
     <Suspense fallback={<Spinner />}>
       <Routes>
-        <Route path="/c/:slug" element={<PublicBoard />} />
+        <Route path="/c/:slug" element={<ClubPage />} />
+        <Route path="/c/:slug/board" element={<PublicBoard />} />
+        <Route path="/c/:slug/checkin" element={<CheckinPage />} />
+        <Route path="/find" element={<FindClubs />} />
+        <Route path="/me" element={<MePage />} />
         {!auth ? (
           <>
             <Route path="/" element={<WelcomePage />} />

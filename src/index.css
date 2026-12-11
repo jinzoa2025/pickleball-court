@@ -55,7 +55,17 @@
 .live-dot { animation: ph-pulse 1.6s ease-in-out infinite; }
 .sheet-in { animation: ph-up .22s cubic-bezier(.2, .8, .2, 1); }
 .fade-in { animation: ph-fade .18s ease-out; }
-@media (prefers-reduced-motion: reduce) { .live-dot, .sheet-in, .fade-in { animation: none; } }
+@keyframes ph-pop { 0% { transform: scale(1) } 35% { transform: scale(1.28); color: var(--color-lime) } 100% { transform: scale(1) } }
+@keyframes ph-rise { from { transform: translateY(22px) scale(.98); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes ph-glow { 0%, 100% { box-shadow: 0 0 0 rgba(210, 248, 117, 0) } 50% { box-shadow: 0 0 28px rgba(210, 248, 117, .35) } }
+@keyframes ph-check { from { stroke-dashoffset: 48 } to { stroke-dashoffset: 0 } }
+.score-pop { animation: ph-pop .38s cubic-bezier(.2, .8, .2, 1); display: inline-block; }
+.rise-in { animation: ph-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+.rise-in-2 { animation: ph-rise .5s .12s cubic-bezier(.2, .8, .2, 1) both; }
+.rise-in-3 { animation: ph-rise .5s .24s cubic-bezier(.2, .8, .2, 1) both; }
+.glow-pulse { animation: ph-glow 2.4s ease-in-out infinite; }
+.draw-check { stroke-dasharray: 48; animation: ph-check .5s .2s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .live-dot, .sheet-in, .fade-in, .score-pop, .rise-in, .rise-in-2, .rise-in-3, .glow-pulse, .draw-check { animation: none; } }
 
 .hero-shade { background: linear-gradient(90deg, rgba(6,12,9,.96) 0%, rgba(6,12,9,.78) 42%, rgba(6,12,9,.15) 100%), linear-gradient(0deg, rgba(6,12,9,.9) 0%, rgba(6,12,9,0) 55%); }
 .score-pop { transition: transform .12s ease; }

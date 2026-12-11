@@ -43,17 +43,22 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,ico,wasm}'],
+        // The 3D court is a big download that only the welcome and check-in screens use, so it is fetched on first use, not at install.
+        globIgnores: ['**/three-*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api/, /^\/auth/],
         cleanupOutdatedCaches: true,
         // API replies are never cached by the service worker: club data always comes fresh from the server.
-        runtimeCaching: [],
+        runtimeCaching: [{ urlPattern: /\/assets\/three-[\w-]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'picklehub-3d', expiration: { maxEntries: 4 } } }],
       },
       devOptions: { enabled: false },
     }),
   ],
-  build: { target: 'es2022', chunkSizeWarningLimit: 900, outDir: PREVIEW ? 'dist-preview' : 'dist' },
+  build: {
+    target: 'es2022', chunkSizeWarningLimit: 900, outDir: PREVIEW ? 'dist-preview' : 'dist',
+    rollupOptions: { output: { manualChunks: (id: string) => (id.includes('/node_modules/three/') ? 'three' : undefined) } },
+  },
   test: {
     environment: 'node',
     include: ['tests/unit/**/*.test.ts', 'tests/unit/**/*.test.tsx'],

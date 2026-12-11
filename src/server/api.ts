@@ -16,6 +16,7 @@ import { PHError } from '../domain/types'
 import type { DB } from './db'
 import { OPS, createClub, type Ctx, type OpName } from './ops'
 import { accessCodes, auditLog, clubState, publicBoard, results } from './reads'
+import { handleMember } from './members'
 import { err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -34,9 +35,9 @@ const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Cont
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status, headers: HEADERS })
 const fail = (e: PHError) => new Response(JSON.stringify({ ok: false, error: { code: e.code, message: e.message } }), { status: STATUS[e.code] ?? 400, headers: HEADERS })
 
-async function body(req: Request): Promise<Record<string, unknown>> {
+async function body(req: Request, limit = 64_000): Promise<Record<string, unknown>> {
   const text = await req.text()
-  if (text.length > 64_000) throw err('PH_INVALID', 'Request is too large.')
+  if (text.length > limit) throw err('PH_INVALID', 'Request is too large.')
   if (!text) return {}
   try { const v = JSON.parse(text); if (v && typeof v === 'object' && !Array.isArray(v)) return v; throw 0 } catch { throw err('PH_INVALID', 'Send a JSON object.') }
 }
@@ -44,10 +45,11 @@ async function body(req: Request): Promise<Record<string, unknown>> {
 async function authenticate(req: Request, env: Env, now: number): Promise<Ctx> {
   const h = req.headers.get('Authorization') ?? ''
   if (!h.startsWith('Bearer ') || h.length > 200) throw err('PH_AUTH', 'Sign in with your club access code.')
-  const s = await row<{ club_id: string; code_id: string; role: Ctx['role']; label: string; expires_at: number; revoked_at: number | null }>(env.DB,
-    `SELECT a.club_id, a.code_id, c.role, c.label, a.expires_at, c.revoked_at FROM auth_sessions a JOIN access_codes c ON c.id = a.code_id WHERE a.token_hash = ?`, await sha256(h.slice(7)))
+  const s = await row<{ club_id: string; code_id: string; role: Ctx['role']; label: string; expires_at: number; revoked_at: number | null; player_id: string | null }>(env.DB,
+    `SELECT a.club_id, a.code_id, c.role, c.label, a.expires_at, c.revoked_at, cm.player_id FROM auth_sessions a JOIN access_codes c ON c.id = a.code_id
+       LEFT JOIN club_members cm ON cm.access_code_id = c.id AND cm.status = 'approved' WHERE a.token_hash = ?`, await sha256(h.slice(7)))
   if (!s || s.revoked_at || s.expires_at < now) throw err('PH_AUTH', 'Your sign-in has ended. Enter your access code again.')
-  return { db: env.DB, clubId: s.club_id, role: s.role, actor: s.code_id, actorLabel: s.label, now: () => Date.now() }
+  return { db: env.DB, clubId: s.club_id, role: s.role, actor: s.code_id, actorLabel: s.label, now: () => Date.now(), playerId: s.player_id }
 }
 
 export async function handle(req: Request, env: Env): Promise<Response> {
@@ -101,6 +103,13 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const board = await publicBoard(env.DB, pub[1], now)
       if (!board) throw err('PH_NOT_FOUND', 'This club has no public board.')
       return ok(board)
+    }
+
+    if (path.startsWith('/api/me') || path.startsWith('/api/clubs') || path.startsWith('/api/photos/')) {
+      const out = await handleMember(req, env, path, url, now, (limit?: number) => body(req, limit))
+      if (out instanceof Response) return out
+      if (out) return ok(out.data, out.status)
+      throw err('PH_NOT_FOUND', 'Unknown API route.')
     }
 
     const ctx = await authenticate(req, env, now)

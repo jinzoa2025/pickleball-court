@@ -1,5 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, Trophy, Users, Zap, WifiOff, FlaskConical } from 'lucide-react'
+import { Link, NavLink, Outlet } from 'react-router-dom'
+import { History, Settings, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
 import { useAuth, useClub } from '@/lib/session'
@@ -40,6 +40,10 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+        <div className="mt-6 flex flex-col gap-1 border-t border-line pt-4">
+          <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium text-sub hover:bg-white/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
+          <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium text-sub hover:bg-white/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
+        </div>
         <div className="mt-auto px-2 text-xs text-mute">
           <div className="truncate text-sub">{name}</div>
           <div className="truncate">{auth?.label} · {auth?.role}</div>
@@ -52,6 +56,7 @@ export function Layout() {
             <Logo size={28} />
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{name}</span>
             {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
+            <Link to="/me" aria-label="My profile" className="-mr-2 flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><UserRound size={21} /></Link>
           </div>
         </header>
         {auth?.backend === 'demo' && (

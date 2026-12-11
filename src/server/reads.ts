@@ -8,19 +8,37 @@ const RANKED_ADMIN = (ctx: Ctx) => ctx.role === 'owner' || ctx.role === 'admin'
 /** Everything the app needs for one screen load: club, roster, courts and the live session. */
 export async function clubState(ctx: Ctx, sessionId?: string | null) {
   const db = ctx.db
-  const club = await row<Record<string, unknown> & { settings: string; public_visibility: number }>(db, 'SELECT id, name, slug, timezone, public_visibility, settings, write_seq, created_at FROM clubs WHERE id = ?', ctx.clubId)
+  const club = await row<Record<string, unknown> & { settings: string; public_visibility: number; listed: number }>(db, 'SELECT id, name, slug, timezone, public_visibility, listed, area, about, join_policy, settings, write_seq, created_at FROM clubs WHERE id = ?', ctx.clubId)
   if (!club) throw err('PH_NOT_FOUND', 'Club not found.')
   const admin = RANKED_ADMIN(ctx)
-  const players = await rows(db, `SELECT id, display_name, gender, initial_rating, current_rating, archived_at, created_at${admin ? ', email, phone' : ''} FROM players WHERE club_id = ? ORDER BY name_key`, ctx.clubId)
+  const players = await rows<Record<string, unknown> & { id: string }>(db, `SELECT p.id, p.display_name, p.gender, p.initial_rating, p.current_rating, p.archived_at, p.created_at, p.member_id IS NOT NULL AS has_account, ph.photo_key${admin ? ', p.email, p.phone' : ''}
+      FROM players p LEFT JOIN member_photos ph ON ph.member_id = p.member_id WHERE p.club_id = ? ORDER BY p.name_key`, ctx.clubId).then(ps => ps.map(p => ({ ...p, has_account: !!p.has_account })))
   const rankedGames = await rows<{ player_id: string; n: number; w: number }>(db,
     `SELECT mp.player_id, count(*) n, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) w
        FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id`, ctx.clubId)
   const courts = await rows(db, 'SELECT id, name, display_order, active FROM courts WHERE club_id = ? ORDER BY display_order, name', ctx.clubId)
-  const sessions = await rows(db, 'SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision FROM sessions WHERE club_id = ? ORDER BY starts_at DESC LIMIT 30', ctx.clubId)
+  const sessions = await rows(db, "SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision FROM sessions WHERE club_id = ? AND state <> 'draft' ORDER BY starts_at DESC LIMIT 30", ctx.clubId)
+  // games on the calendar, from 12 hours ago on, with who said they are coming
+  const upcoming = await rows<{ id: string }>(db, `SELECT id, title, scheduled_at, planned_end, location, capacity, competition_mode, default_format, ranked_default, target_points, config
+      FROM sessions WHERE club_id = ? AND state = 'draft' AND scheduled_at > ? ORDER BY scheduled_at LIMIT 40`, ctx.clubId, ctx.now() - 12 * 3_600_000)
+  const rsvps = upcoming.length ? await rows<{ session_id: string; member_id: string; display_name: string; player_id: string | null }>(db,
+    `SELECT r.session_id, r.member_id, m.display_name, cm.player_id FROM session_rsvps r JOIN members m ON m.id = r.member_id
+       LEFT JOIN club_members cm ON cm.club_id = r.club_id AND cm.member_id = r.member_id WHERE r.club_id = ? ORDER BY r.created_at`, ctx.clubId) : []
+  const myMember = ctx.playerId ? await row<{ member_id: string }>(db, "SELECT member_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", ctx.clubId, ctx.playerId) : null
+  const schedule = upcoming.map(u => {
+    const going = rsvps.filter(r => r.session_id === u.id)
+    return { ...u, config: parse((u as unknown as { config: string }).config, {}), going: going.map(g => ({ name: g.display_name, player_id: g.player_id })), going_count: going.length,
+      i_am_going: !!myMember && going.some(g => g.member_id === myMember.member_id) }
+  })
+  const joinRequests = admin ? await rows(db, `SELECT cm.id, cm.status, cm.message, cm.requested_at, m.display_name, m.username, m.area, m.gender, m.level, ph.photo_key
+      FROM club_members cm JOIN members m ON m.id = cm.member_id LEFT JOIN member_photos ph ON ph.member_id = m.id
+     WHERE cm.club_id = ? AND cm.status = 'pending' ORDER BY cm.requested_at`, ctx.clubId) : []
+  const members = admin ? await rows(db, `SELECT cm.id, cm.player_id, cm.decided_at, m.display_name, m.username, m.area, m.gender, ph.photo_key FROM club_members cm JOIN members m ON m.id = cm.member_id
+       LEFT JOIN member_photos ph ON ph.member_id = m.id WHERE cm.club_id = ? AND cm.status = 'approved' ORDER BY m.display_name`, ctx.clubId) : []
   const sid = sessionId ? idArg(sessionId, 'Session') : ((sessions as { id: string; state: string }[]).find(s => s.state === 'active')?.id ?? null)
   let live: Record<string, unknown> | null = null
   if (sid) {
-    const session = await row(db, 'SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision, config FROM sessions WHERE id = ? AND club_id = ?', sid, ctx.clubId)
+    const session = await row(db, `SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision, config, location${ctx.role === 'player' ? '' : ', checkin_key'} FROM sessions WHERE id = ? AND club_id = ?`, sid, ctx.clubId)
     if (session) {
       const sessionCourts = await rows(db, 'SELECT sc.id, sc.court_id, sc.available, sc.display_order, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ? ORDER BY sc.display_order', sid)
       const queue = await rows(db, 'SELECT player_id, state, checked_in_at, eligible_since, queue_order, games_played, bypass_count, total_wait_seconds, reserved_match_id FROM queue_entries WHERE session_id = ?', sid)
@@ -36,9 +54,10 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     }
   }
   return {
-    club: { ...club, public_visibility: !!club.public_visibility, settings: undefined },
+    club: { ...club, public_visibility: !!club.public_visibility, listed: !!club.listed, settings: undefined },
     settings: clubSettings(club),
-    me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor },
+    me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null },
+    schedule, join_requests: joinRequests, members,
     players: (players as { id: string }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),
     courts, sessions, live, seq: club.write_seq as number, server_time: ctx.now(),
   }
@@ -74,7 +93,7 @@ export async function accessCodes(ctx: Ctx) {
 
 /** Read-only board for a club that turned on public view. Names and scores only: no ids, contacts or ratings history. */
 export async function publicBoard(db: DB, slug: string, now: number) {
-  const club = await row<{ id: string; name: string; timezone: string; public_visibility: number; settings: string }>(db, 'SELECT id, name, timezone, public_visibility, settings FROM clubs WHERE slug = ?', slug.toLowerCase())
+  const club = await row<{ id: string; name: string; timezone: string; public_visibility: number; listed: number; settings: string }>(db, 'SELECT id, name, timezone, public_visibility, listed, settings FROM clubs WHERE slug = ?', slug.toLowerCase())
   if (!club || !club.public_visibility) return null
   const minGames = clubSettings(club).min_rank_games
   const session = await row<{ id: string; title: string; target_points: number }>(db, "SELECT id, title, target_points FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1", club.id)
@@ -91,5 +110,5 @@ export async function publicBoard(db: DB, slug: string, now: number) {
       FROM players p JOIN match_players mp ON mp.player_id = p.id JOIN matches m ON m.id = mp.match_id
      WHERE p.club_id = ? AND p.archived_at IS NULL AND m.status = 'completed' AND m.ranked = 1
      GROUP BY p.id HAVING count(*) >= ? ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id, minGames)
-  return { club: { name: club.name, timezone: club.timezone }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders, at: now }
+  return { club: { name: club.name, timezone: club.timezone, listed: !!club.listed }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders, at: now }
 }

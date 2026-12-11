@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PHError } from '@/domain/types'
 import { ToastProvider } from '@/components/Toast'
 import { AuthProvider } from '@/lib/session'
+import { MemberProvider } from '@/lib/member'
 import { App } from './App'
 import './index.css'
 
@@ -23,7 +24,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
         <Router>
-          <AuthProvider><App /></AuthProvider>
+          <AuthProvider><MemberProvider><App /></MemberProvider></AuthProvider>
         </Router>
       </ToastProvider>
     </QueryClientProvider>

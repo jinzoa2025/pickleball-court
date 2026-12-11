@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, Minus, MoreHorizontal, Plus, Power } from 'lucide-react'
 import { isGameComplete, scoreStatus } from '@/domain/scoring'
@@ -7,6 +7,7 @@ import type { ClubState, MatchRow, PlayerRow, SessionCourtRow } from '@/lib/mode
 import { useOp } from '@/lib/session'
 import { minutes, shortName } from '@/lib/format'
 import { Avatar, Button, Field, IconButton, Input, Sheet } from '@/components/ui'
+import { confetti } from '@/components/Confetti'
 
 interface Props {
   court: SessionCourtRow; match: MatchRow | null; teams: { A: PlayerRow[]; B: PlayerRow[] }
@@ -17,6 +18,7 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
   const { run } = useOp()
   const qc = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
+  const ref = useRef<HTMLElement>(null)
   const [menu, setMenu] = useState(false)
   const [cancel, setCancel] = useState(false)
   const [reason, setReason] = useState('')
@@ -32,15 +34,17 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
   const finish = async () => {
     if (!match) return
     setBusy('save')
-    await run('finalizeMatch', { match_id: match.id, expected_version: match.version }, { success: `${court.name} result saved.` })
+    const box = ref.current?.getBoundingClientRect()
+    const ok = await run('finalizeMatch', { match_id: match.id, expected_version: match.version }, { success: `${court.name} result saved.` })
     setBusy(null)
+    if (ok && box) confetti({ x: (box.left + box.width / 2) / innerWidth, y: (box.top + box.height / 3) / innerHeight, count: 90 })
   }
 
   const done = match ? isGameComplete(match.score_a, match.score_b, match.target_points) : false
   const lead = match ? (match.score_a > match.score_b ? 'A' : match.score_b > match.score_a ? 'B' : null) : null
 
   return (
-    <article className={`card relative overflow-hidden ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
+    <article ref={ref} className={`card relative overflow-hidden ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
       <header className="flex items-center gap-2 border-b border-line px-3.5 py-2">
         <h3 className="display flex-1 text-[19px]">{court.name}</h3>
         {match ? (
@@ -63,14 +67,14 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                 <div className="min-w-0 flex-1">
                   <div className={`text-[10px] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
                   {teams[t].map(p => (
-                    <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} team={t} size={22} /><span className="truncate text-[14px] font-medium">{shortName(p.display_name)}</span></div>
+                    <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} /><span className="truncate text-[14px] font-medium">{shortName(p.display_name)}</span></div>
                   ))}
                 </div>
                 {canScore && (
                   <button aria-label={`Take a point from Team ${t}`} disabled={!!busy || score === 0} onClick={() => point(t, -1)}
-                    className="score-pop flex size-11 items-center justify-center rounded-[6px] bg-white/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
+                    className="flex size-11 items-center justify-center rounded-[6px] bg-white/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
                 )}
-                <output aria-label={`Team ${t} score`} className="display tnum w-[58px] text-center text-[44px] leading-none">{score}</output>
+                <output aria-label={`Team ${t} score`} className="display tnum w-[58px] text-center text-[44px] leading-none"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
                 {canScore && (
                   <button aria-label={`Point to Team ${t}`} disabled={!!busy || done} onClick={() => point(t, 1)}
                     className="score-pop flex size-12 items-center justify-center rounded-[6px] bg-lime text-[#0B1A06] disabled:opacity-30"><Plus size={22} strokeWidth={2.6} /></button>

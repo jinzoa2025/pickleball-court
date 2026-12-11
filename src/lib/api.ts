@@ -43,3 +43,14 @@ export async function api<T>(backend: Backend, method: 'GET' | 'POST', path: str
 }
 
 export const requestId = () => crypto.randomUUID().replace(/-/g, '')
+
+const blobs = new Map<string, Promise<string>>()
+/** Where to load a player photo from. On the demo the photo lives on this device, so it becomes a local blob link. */
+export function photoSrc(key: string): string | Promise<string> {
+  const backend = loadAuth()?.backend ?? (JSON.parse(localStorage.getItem('picklehub.member.v1') ?? 'null') as { backend?: Backend } | null)?.backend ?? 'cloud'
+  const path = `/api/photos/${key}`
+  if (backend === 'cloud') return path
+  let p = blobs.get(key)
+  if (!p) { p = send('demo', new Request(new URL(path, location.origin))).then(r => r.blob()).then(b => URL.createObjectURL(b)); blobs.set(key, p) }
+  return p
+}

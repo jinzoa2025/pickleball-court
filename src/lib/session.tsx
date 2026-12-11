@@ -9,6 +9,8 @@ interface AuthCtx {
   auth: Auth | null
   signIn: (backend: Backend, code: string) => Promise<Auth>
   signOut: () => Promise<void>
+  /** Uses a club sign-in that came from a player account (check-in or Enter club). */
+  adopt: (a: Auth) => void
   call: <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T>
 }
 const Ctx = createContext<AuthCtx | null>(null)
@@ -27,6 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveAuth(null); setAuth(null); qc.clear()
     if (a) await api(a.backend, 'POST', '/api/auth/signout', {}, a.token).catch(() => {})
   }, [auth, qc])
+  const adopt = useCallback((a: Auth) => { saveAuth(a); qc.removeQueries({ queryKey: ['state'] }); qc.removeQueries({ queryKey: ['results'] }); setAuth(a) }, [qc])
   const call = useCallback(async <T,>(method: 'GET' | 'POST', path: string, body?: unknown) => {
     if (!auth) throw new PHError('PH_AUTH', 'Sign in with your club access code.')
     try { return await api<T>(auth.backend, method, path, body, auth.token) } catch (e) {
@@ -34,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw e
     }
   }, [auth])
-  const v = useMemo(() => ({ auth, signIn, signOut, call }), [auth, signIn, signOut, call])
+  const v = useMemo(() => ({ auth, signIn, signOut, adopt, call }), [auth, signIn, signOut, adopt, call])
   return <Ctx.Provider value={v}>{children}</Ctx.Provider>
 }
 export function useAuth() {

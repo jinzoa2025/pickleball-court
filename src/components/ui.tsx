@@ -1,8 +1,9 @@
-import { forwardRef, useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, X } from 'lucide-react'
 import { divisionOf, type Division } from '@/domain/elo'
 import { initials } from '@/lib/format'
+import { photoSrc } from '@/lib/api'
 import { asset } from '@/lib/format'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -130,9 +131,29 @@ export function DivisionBadge({ rating, division, size = 'md', provisional }: { 
   )
 }
 
-export function Avatar({ name, team, size = 36 }: { name: string; team?: 'A' | 'B'; size?: number }) {
+export function Avatar({ name, team, size = 36, photo }: { name: string; team?: 'A' | 'B'; size?: number; photo?: string | null }) {
   const bg = team === 'A' ? 'bg-team-a text-team-a-ink' : team === 'B' ? 'bg-team-b text-team-b-ink' : 'bg-elev text-sub'
-  return <span aria-hidden className={`inline-flex shrink-0 items-center justify-center rounded-full border border-white/10 font-semibold ${bg}`} style={{ width: size, height: size, fontSize: size * 0.36 }}>{initials(name)}</span>
+  const ring = team === 'A' ? 'ring-2 ring-team-a' : team === 'B' ? 'ring-2 ring-team-b' : ''
+  const src = usePhoto(photo)
+  return (
+    <span aria-hidden className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 font-semibold ${bg} ${src ? ring : ''}`} style={{ width: size, height: size, fontSize: size * 0.36 }}>
+      {initials(name)}
+      {src && <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
+    </span>
+  )
+}
+function usePhoto(key?: string | null) {
+  const first = key ? photoSrc(key) : null
+  const [url, setUrl] = useState<string | null>(typeof first === 'string' ? first : null)
+  useEffect(() => {
+    if (!key) { setUrl(null); return }
+    const s = photoSrc(key)
+    if (typeof s === 'string') { setUrl(s); return }
+    let live = true
+    s.then(u => { if (live) setUrl(u) }, () => {})
+    return () => { live = false }
+  }, [key])
+  return key ? url : null
 }
 
 export function Empty({ title, body, image, children }: { title: string; body?: string; image?: string; children?: ReactNode }) {
