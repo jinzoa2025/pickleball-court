@@ -61,26 +61,101 @@ export default function Court3D({ className = '', intensity = 1 }: { className?:
       post.position.set(s * (W / 2 + 0.3), 0.47, 0); post.castShadow = true; scene.add(post)
     }
 
-    // paddles
-    const paddle = (color: number) => {
+    // paddles: an elongated rounded face with an edge guard, a wrapped grip and a bold graphic, built at real size (in metres) then scaled up
+    const textures: THREE.Texture[] = []
+    const canvasTex = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      draw(c.getContext('2d')!)
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
+      textures.push(tex); return tex
+    }
+    // face outline: 19 cm wide, 29 cm long, rounded head, short throat into the handle
+    const FW = 0.095, FY0 = 0, FY1 = 0.29
+    const faceShape = new THREE.Shape()
+    faceShape.moveTo(-0.032, FY0 - 0.012)
+    faceShape.bezierCurveTo(-0.07, FY0, -FW, FY0 + 0.02, -FW, FY0 + 0.07)
+    faceShape.lineTo(-FW, FY1 - 0.06)
+    faceShape.bezierCurveTo(-FW, FY1 - 0.005, -FW + 0.03, FY1, 0, FY1)
+    faceShape.bezierCurveTo(FW - 0.03, FY1, FW, FY1 - 0.005, FW, FY1 - 0.06)
+    faceShape.lineTo(FW, FY0 + 0.07)
+    faceShape.bezierCurveTo(FW, FY0 + 0.02, 0.07, FY0, 0.032, FY0 - 0.012)
+    faceShape.lineTo(-0.032, FY0 - 0.012)
+    const faceDepth = 0.008
+    const faceGeo = new THREE.ExtrudeGeometry(faceShape, { depth: faceDepth, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.004, bevelSegments: 3, curveSegments: 18 })
+    faceGeo.translate(0, 0, -faceDepth / 2)
+    // map the face picture onto the flat sides (their uvs are the x, y positions)
+    const faceArt = (main: string, accent: string) => canvasTex(256, 384, g => {
+      const W2 = 256, H2 = 384
+      g.fillStyle = '#0d1411'; g.fillRect(0, 0, W2, H2)
+      // carbon weave
+      for (let y = 0; y < H2; y += 8) for (let x = 0; x < W2; x += 8) { g.fillStyle = ((x + y) / 8) % 2 ? '#141d18' : '#0f1713'; g.fillRect(x, y, 8, 8) }
+      // bold curved stripes across the face
+      const band = (y: number, h: number, bend: number, c: string) => {
+        g.fillStyle = c; g.beginPath()
+        g.moveTo(-40, y + bend); g.quadraticCurveTo(W2 / 2, y - bend, W2 + 40, y - bend * 0.6)
+        g.lineTo(W2 + 40, y - bend * 0.6 + h); g.quadraticCurveTo(W2 / 2, y - bend + h * 1.2, -40, y + bend + h); g.closePath(); g.fill()
+      }
+      band(70, 52, 34, main); band(150, 30, 40, accent); band(205, 40, 46, main)
+      // a soft sheen across the top
+      const sheen = g.createLinearGradient(0, 0, W2, H2); sheen.addColorStop(0.25, 'rgba(255,255,255,0)'); sheen.addColorStop(0.4, 'rgba(255,255,255,0.14)'); sheen.addColorStop(0.55, 'rgba(255,255,255,0)')
+      g.fillStyle = sheen; g.fillRect(0, 0, W2, H2)
+      // a small ball mark near the throat (round, so it reads the same from both sides)
+      g.fillStyle = main; g.beginPath(); g.arc(W2 / 2, H2 - 44, 15, 0, Math.PI * 2); g.fill()
+      g.fillStyle = '#0d1411'
+      for (const [dx, dy] of [[0, 0], [-7, -6], [7, -6], [-7, 6], [7, 6]]) { g.beginPath(); g.arc(W2 / 2 + dx, H2 - 44 + dy, 2.6, 0, Math.PI * 2); g.fill() }
+    })
+    const mapFace = (tex: THREE.Texture) => {
+      const minX = -FW - 0.004, minY = FY0 - 0.016, w = 2 * (FW + 0.004), h = FY1 + 0.004 - minY
+      tex.repeat.set(1 / w, 1 / h); tex.offset.set(-minX / w, -minY / h); return tex
+    }
+    // octagonal handle with an overlapping wrap
+    const gripTex = (color: string, line: string) => {
+      const t = canvasTex(64, 128, g => {
+        g.fillStyle = color; g.fillRect(0, 0, 64, 128)
+        g.strokeStyle = line; g.lineWidth = 5
+        for (let y = -64; y < 192; y += 18) { g.beginPath(); g.moveTo(0, y); g.lineTo(64, y + 40); g.stroke() }
+      })
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1); return t
+    }
+    const edgeMat = new THREE.MeshPhysicalMaterial({ color: 0x0b0f0d, roughness: 0.35, clearcoat: 0.6 })
+    const paddle = (main: string, accent: string, gripColor: string, gripLine: string) => {
       const g = new THREE.Group()
-      const face = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.016), new THREE.MeshStandardMaterial({ color, roughness: 0.45, emissive: color, emissiveIntensity: 0.15 }))
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0x111111 }))
-      handle.position.y = -0.2
-      face.castShadow = handle.castShadow = true
-      g.add(face, handle); g.scale.setScalar(2.2); scene.add(g)
+      const faceMat = new THREE.MeshPhysicalMaterial({ map: mapFace(faceArt(main, accent)), roughness: 0.42, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.22 })
+      const face = new THREE.Mesh(faceGeo, [faceMat, edgeMat])
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0165, 0.13, 8, 1), new THREE.MeshStandardMaterial({ map: gripTex(gripColor, gripLine), roughness: 0.85 }))
+      handle.scale.z = 0.8; handle.position.y = -0.077
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.017, 0.014, 8), new THREE.MeshStandardMaterial({ color: 0x0b0f0d, roughness: 0.4 }))
+      cap.scale.z = 0.8; cap.position.y = -0.148
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0022, 6, 16), new THREE.MeshBasicMaterial({ color: main }))
+      ring.rotation.x = Math.PI / 2; ring.scale.y = 0.8; ring.position.y = -0.141
+      face.castShadow = handle.castShadow = cap.castShadow = true
+      // centre the paddle on the middle of its face so it swings like it is held
+      const inner = new THREE.Group(); inner.add(face, handle, cap, ring); inner.position.y = -0.1
+      g.add(inner); g.scale.setScalar(2.6); scene.add(g)
       return g
     }
-    const pA = paddle(0xd2f875), pB = paddle(0x7fe3c3)
+    const pA = paddle('#d2f875', '#f5fff0', '#f2f2ee', '#c9ccc6'), pB = paddle('#4fb3ff', '#7fe3c3', '#141816', '#2c332f')
 
-    // ball with holes look: a lime sphere with darker dots
-    const ballTex = (() => {
-      const c = document.createElement('canvas'); c.width = 128; c.height = 64
-      const g = c.getContext('2d')!; g.fillStyle = '#e7ff5c'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#9fb82c'
-      for (let i = 0; i < 26; i++) { g.beginPath(); g.arc((i * 37) % 128, 8 + ((i * 23) % 50), 4, 0, Math.PI * 2); g.fill() }
-      return new THREE.CanvasTexture(c)
-    })()
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 16), new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.5, emissive: 0x3a4a00, emissiveIntensity: 0.4 }))
+    // the ball: bright yellow with round holes spread evenly over it (40 holes, like an outdoor ball)
+    const ballTex = canvasTex(512, 256, g => {
+      g.fillStyle = '#e8ff3a'; g.fillRect(0, 0, 512, 256)
+      const shade = g.createLinearGradient(0, 0, 0, 256); shade.addColorStop(0, 'rgba(255,255,255,0.08)'); shade.addColorStop(1, 'rgba(0,0,0,0.08)')
+      g.fillStyle = shade; g.fillRect(0, 0, 512, 256)
+      const N = 40, golden = Math.PI * (3 - Math.sqrt(5))
+      for (let i = 0; i < N; i++) {
+        const y = 1 - (i + 0.5) / N * 2, lat = Math.asin(y), lon = (i * golden) % (Math.PI * 2)
+        const u = lon / (Math.PI * 2) * 512, v = (0.5 - lat / Math.PI) * 256
+        const r = 13, rx = Math.min(r / Math.max(Math.cos(lat), 0.12), 256), ry = r
+        for (const du of [-512, 0, 512]) {
+          g.fillStyle = '#c9de1f'; g.beginPath(); g.ellipse(u + du, v, rx * 1.35, ry * 1.35, 0, 0, Math.PI * 2); g.fill()
+          g.fillStyle = '#3b4708'; g.beginPath(); g.ellipse(u + du, v, rx, ry, 0, 0, Math.PI * 2); g.fill()
+          g.fillStyle = '#1c2203'; g.beginPath(); g.ellipse(u + du + rx * 0.15, v + ry * 0.15, rx * 0.65, ry * 0.65, 0, 0, Math.PI * 2); g.fill()
+        }
+      }
+      // moulding seam round the middle
+      g.fillStyle = 'rgba(120,140,10,0.55)'; g.fillRect(0, 127, 512, 2)
+    })
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 32, 20), new THREE.MeshPhysicalMaterial({ map: ballTex, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3, emissive: 0x3a4a00, emissiveIntensity: 0.35 }))
     ball.castShadow = true; scene.add(ball)
     const trail = Array.from({ length: 10 }, (_, i) => {
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.09 * (1 - i / 12), 10, 8), new THREE.MeshBasicMaterial({ color: 0xd2f875, transparent: true, opacity: 0.25 * (1 - i / 10) }))
@@ -134,7 +209,7 @@ export default function Court3D({ className = '', intensity = 1 }: { className?:
         const mat = m.material as THREE.Material | THREE.Material[] | undefined
         ;(Array.isArray(mat) ? mat : mat ? [mat] : []).forEach(x => x.dispose())
       })
-      ballTex.dispose(); renderer.dispose(); renderer.domElement.remove()
+      textures.forEach(x => x.dispose()); renderer.dispose(); renderer.domElement.remove()
     }
   }, [intensity])
   return <div ref={host} className={className} />
