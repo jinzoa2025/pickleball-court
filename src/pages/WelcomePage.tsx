@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Copy, FlaskConical, Plus, QrCode, Search, UserRound } from 'lucide-react'
 import { CourtScene } from '@/components/Court3DLazy'
+import { GamesBoard } from './GamesBoard'
 import { useMember } from '@/lib/member'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/session'
@@ -49,7 +50,9 @@ export function WelcomePage() {
         </div>
         <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-xs text-mute"><QrCode size={13} aria-hidden />At the courts? Scan the club's check-in QR code with your camera.</p>
 
-        <form onSubmit={go} className="card rise-in-3 mt-5 space-y-3 p-4">
+        <div className="rise-in-3 mt-6"><GamesBoard /></div>
+
+        <form onSubmit={go} className="card mt-6 space-y-3 p-4">
           <Field label="Club access code" error={err ?? undefined}>
             <Input value={code} onChange={e => { setCode(e.target.value.toUpperCase()); setErr(null) }} placeholder="PH-XXXX-XXXX-XXXX-XXXX" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="tnum tracking-wider" />
           </Field>

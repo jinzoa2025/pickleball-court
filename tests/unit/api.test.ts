@@ -424,6 +424,21 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await state(owner)).schedule).toHaveLength(0)
   })
 
+  it('lists live and upcoming games on the main page only for clubs in search', async () => {
+    const { owner } = await newClub()
+    const at = Date.now() + 864e5
+    await op(owner, 'scheduleSession', { title: 'Sunday social', scheduled_at: at, location: 'Court B', capacity: 8 })
+    const sid = (await op(owner, 'createSession', { court_count: 2 })).data.id
+    expect((await call('GET', '/api/games')).data).toEqual({ live: [], upcoming: [] })
+    await op(owner, 'updateClub', { listed: true, area: 'Makati' })
+    const g = (await call('GET', '/api/games')).data
+    expect(g.upcoming).toHaveLength(1)
+    expect(g.upcoming[0]).toMatchObject({ slug: 'sunset-smash', title: 'Sunday social', location: 'Court B', capacity: 8, going_count: 0 })
+    expect(g.live).toHaveLength(1)
+    expect(g.live[0]).toMatchObject({ session_id: sid, slug: 'sunset-smash', area: 'Makati', courts: 2, board: false, matches: [] })
+    expect(JSON.stringify(g)).not.toMatch(/checkin_key|display_name/)
+  })
+
   it('hides a club that is not in search from people outside it', async () => {
     await newClub()
     const r = await call('GET', '/api/clubs/sunset-smash')

@@ -9,6 +9,7 @@
  *   POST /api/me/photo    { image: data URL | null }
  *   POST /api/me/password { current, next }
  *   GET  /api/photos/:key                                       -> the photo (only people shown the key can load it)
+ *   GET  /api/games                                             -> live and upcoming games of clubs in club search
  *   GET  /api/clubs?q=                                          -> clubs that turned on club search
  *   GET  /api/clubs/:slug                                       -> club profile and upcoming games
  *   POST /api/clubs/:slug/join     { message }                  -> pending, or approved when the club is open
@@ -209,6 +210,31 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
   }
 
   // ---- club directory ----------------------------------------------------------
+  // Games on the main page. Only clubs that turned on club search show here.
+  // Live games show scores and court names, never player names; the club's own board shows more when it is public.
+  if (GET && path === '/api/games') {
+    const live = await rows<{ session_id: string }>(db, `SELECT s.id AS session_id, c.slug, c.name AS club_name, c.area, s.title, s.starts_at,
+        c.public_visibility AS board,
+        (SELECT count(*) FROM queue_entries q WHERE q.session_id = s.id AND q.state <> 'left') AS players,
+        (SELECT count(*) FROM session_courts sc WHERE sc.session_id = s.id AND sc.available = 1) AS courts
+      FROM sessions s JOIN clubs c ON c.id = s.club_id
+      WHERE c.listed = 1 AND s.state = 'active' ORDER BY s.starts_at DESC LIMIT 12`)
+    const ids = live.map(l => l.session_id)
+    const scores = ids.length ? await rows<{ session_id: string }>(db, `SELECT m.session_id, co.name AS court, m.score_a, m.score_b, m.target_points, m.status
+        FROM matches m JOIN session_courts sc ON sc.id = m.session_court_id JOIN courts co ON co.id = sc.court_id
+        WHERE m.session_id IN (${ids.map(() => '?').join(',')}) AND m.status IN ('assigned', 'in_progress')
+        ORDER BY sc.display_order`, ...ids) : []
+    const upcoming = await rows(db, `SELECT s.id, c.slug, c.name AS club_name, c.area, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,
+        (SELECT count(*) FROM session_rsvps r WHERE r.session_id = s.id) AS going_count
+      FROM sessions s JOIN clubs c ON c.id = s.club_id
+      WHERE c.listed = 1 AND s.state = 'draft' AND s.scheduled_at > ? AND s.scheduled_at < ?
+      ORDER BY s.scheduled_at LIMIT 24`, now - 2 * 3_600_000, now + 30 * DAY)
+    return { data: {
+      live: live.map(l => ({ ...l, board: !!(l as { board?: number }).board, matches: scores.filter(m => m.session_id === l.session_id).map(({ session_id: _s, ...m }) => m) })),
+      upcoming,
+    } }
+  }
+
   if (GET && path === '/api/clubs') {
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 60)
     const like = `%${q.replace(/[\\%_]/g, c => '\\' + c)}%`

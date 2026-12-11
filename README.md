@@ -83,6 +83,8 @@ Only clubs a player joins or asks to join see their area and gender. Passwords a
 
 In Settings, an admin can turn on **Show in club search** and add the club's area and a short about text. Players find the club at **Find clubs** (`/find`) by name or area, see its upcoming games, and ask to join. The admin says yes or no on the Players page, or sets the club to let anyone join right away. Each club has a page at `/c/your-club`, and the live board moved to `/c/your-club/board`.
 
+The main page also shows games from clubs in club search: what is live now, with court scores, and upcoming scheduled games by day. Player names stay off the main page. A **Watch** button opens the club's live board when the club has turned its public board on. Clubs that are not in club search never show there.
+
 ## QR check-in
 
 While a session runs, a scorer taps **Check-in QR** on the Play page and shows the code at the courts. A player scans it with the phone camera, signs in once, and goes straight into the queue. Scanning also joins the club, so walk-ins can play. Each session has its own code, and **New code** stops an old one from working. Players who checked in themselves can rest or leave the queue from their phone.
