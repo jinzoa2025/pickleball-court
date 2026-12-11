@@ -31,7 +31,8 @@ const TOKEN_DAYS = 90, CLUB_TOKEN_DAYS = 60, DAY = 864e5
 /** Limits that keep sign-ups, sign-in guessing and join requests in check. Exported so tests can see them. */
 export const MEMBER_LIMITS = { signupsPerAddressPerDay: 5, failedSigninsPerName: 8, failedSigninsPerAddress: 30, signinWindowMs: 15 * 60_000, joinRequestsPerDay: 10 }
 const ITERATIONS = 100_000 // the most that Cloudflare Workers allow for PBKDF2
-const MEMBER_GENDERS = ['male', 'female', 'lgbt', 'unspecified'] as const
+/** Players pick Male or Female. Older profiles may still hold 'lgbt' or 'unspecified'; those play in open games until they pick. */
+const MEMBER_GENDERS = ['male', 'female'] as const
 const LEVELS = ['beginner', 'intermediate', 'advanced'] as const
 const PHOTO_TYPES: Record<string, string> = { '/9j/': 'image/jpeg', iVBOR: 'image/png', UklGR: 'image/webp' }
 

@@ -12,10 +12,10 @@ import { useToast } from '@/components/Toast'
 import { AccountForm } from './AccountForm'
 import { AccountShell, endTime, gameTime } from './Shell'
 
-export const GENDER_OPTIONS: { value: MemberGender; label: string }[] = [
-  { value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'lgbt', label: 'LGBT' }, { value: 'unspecified', label: 'Prefer not to say' },
-]
-export const genderText = (g: MemberGender) => GENDER_OPTIONS.find(o => o.value === g)?.label ?? 'Prefer not to say'
+export const GENDER_OPTIONS: { value: 'male' | 'female'; label: string }[] = [{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]
+/** Older profiles may hold a value that is no longer offered; those read as not set. */
+export const genderText = (g: MemberGender) => GENDER_OPTIONS.find(o => o.value === g)?.label ?? 'Gender not set'
+const pickedGender = (g: MemberGender) => (g === 'male' || g === 'female' ? g : null)
 
 export function MePage() {
   const { member } = useMember()
@@ -47,11 +47,11 @@ function ProfileCard({ p }: { p: Profile }) {
   const file = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(p.display_name)
   const [area, setArea] = useState(p.area ?? '')
-  const [gender, setGender] = useState<MemberGender>(p.gender)
+  const [gender, setGender] = useState<'male' | 'female' | null>(pickedGender(p.gender))
   const [level, setLevel] = useState<Level>(p.level)
   const [busy, setBusy] = useState<'save' | 'photo' | null>(null)
-  useEffect(() => { setName(p.display_name); setArea(p.area ?? ''); setGender(p.gender); setLevel(p.level) }, [p])
-  const dirty = name.trim() !== p.display_name || area.trim() !== (p.area ?? '') || gender !== p.gender || level !== p.level
+  useEffect(() => { setName(p.display_name); setArea(p.area ?? ''); setGender(pickedGender(p.gender)); setLevel(p.level) }, [p])
+  const dirty = name.trim() !== p.display_name || area.trim() !== (p.area ?? '') || gender !== pickedGender(p.gender) || level !== p.level
 
   const photo = async (f: File | null) => {
     if (!f) return
@@ -67,32 +67,32 @@ function ProfileCard({ p }: { p: Profile }) {
   }
   const save = async () => {
     setBusy('save')
-    try { await call('POST', '/api/me/profile', { display_name: name, area: area.trim() || null, gender, level }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }); toast.show('Profile saved.') }
+    try { await call('POST', '/api/me/profile', { display_name: name, area: area.trim() || null, level, ...(gender ? { gender } : {}) }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }); toast.show('Profile saved.') }
     catch (x) { toast.show(x instanceof Error ? x.message : 'Could not save.', 'error') } finally { setBusy(null) }
   }
 
   return (
     <section className="card rise-in overflow-hidden">
       <div className="relative h-24 bg-[radial-gradient(120%_120%_at_20%_0%,rgba(210,248,117,.28),transparent_60%),linear-gradient(135deg,#14321f,#0b1a12)]" />
-      <div className="-mt-12 px-4 pb-4">
-        <div className="flex items-end gap-3">
-          <button type="button" onClick={() => file.current?.click()} className="group relative rounded-full ring-4 ring-surf" aria-label="Change your photo">
+      <div className="px-4 pb-4">
+        <div className="-mt-12 flex items-end justify-between gap-3">
+          <button type="button" onClick={() => file.current?.click()} className="group relative shrink-0 rounded-full ring-4 ring-surf" aria-label="Change your photo">
             <Avatar name={p.display_name} photo={p.photo_key} size={92} />
             <span className="absolute bottom-0 right-0 flex size-8 items-center justify-center rounded-full bg-lime text-[#0B1A06] shadow-lg transition group-hover:scale-110">{busy === 'photo' ? <span className="size-3 animate-spin rounded-full border-2 border-[#0B1A06] border-t-transparent" /> : <Camera size={16} aria-hidden />}</span>
           </button>
-          <div className="min-w-0 pb-1">
-            <h1 className="display truncate text-[30px] leading-none">{p.display_name}</h1>
-            <p className="mt-1 text-sm text-mute">@{p.username}</p>
-          </div>
-          {p.photo_key && <button type="button" onClick={removePhoto} className="ml-auto flex min-h-11 items-center gap-1 text-xs text-mute hover:text-err"><Trash2 size={14} aria-hidden />Remove photo</button>}
+          {p.photo_key && <button type="button" onClick={removePhoto} className="flex min-h-11 items-center gap-1 text-xs text-mute hover:text-err"><Trash2 size={14} aria-hidden />Remove photo</button>}
+        </div>
+        <div className="mt-3 min-w-0">
+          <h1 className="display break-words text-[30px] leading-tight">{p.display_name}</h1>
+          <p className="text-sm text-mute">@{p.username}{p.area && <> · <MapPin size={12} aria-hidden className="inline align-[-1px]" /> {p.area}</>}</p>
         </div>
         <input ref={file} type="file" accept="image/*" className="hidden" onChange={e => void photo(e.target.files?.[0] ?? null)} />
 
         <div className="mt-5 space-y-4">
           <Field label="Name"><Input value={name} onChange={e => setName(e.target.value)} maxLength={40} /></Field>
           <Field label="Area" hint="City or area, like Makati or BGC. Optional."><Input value={area} onChange={e => setArea(e.target.value)} maxLength={80} placeholder="Your city or area" /></Field>
-          <Field label="Gender" hint="Used for mixed and men's or women's games. LGBT and Prefer not to say play in open games.">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Field label="Gender" hint={gender ? "Used for mixed and men's or women's games." : "Pick one for mixed and men's or women's games. Until then you play in open games."}>
+            <div className="grid grid-cols-2 gap-2">
               {GENDER_OPTIONS.map(o => (
                 <button key={o.value} type="button" onClick={() => setGender(o.value)} aria-pressed={gender === o.value}
                   className={`min-h-11 rounded-[6px] border px-2 text-sm font-medium transition ${gender === o.value ? 'border-lime bg-lime/10 text-lime' : 'border-line text-sub hover:text-ink'}`}>{o.label}</button>

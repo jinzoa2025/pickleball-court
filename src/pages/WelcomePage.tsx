@@ -36,9 +36,17 @@ export function WelcomePage() {
     <div className="relative min-h-dvh overflow-hidden">
       <CourtScene className="absolute inset-x-0 top-0 h-[46dvh] w-full lg:left-auto lg:right-0 lg:h-full lg:w-[62%]" imgClass="object-[70%_center]" />
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[46dvh] bg-gradient-to-b from-bg/20 via-bg/30 to-bg lg:h-full lg:bg-gradient-to-r lg:from-bg lg:via-bg/80 lg:to-bg/0" />
+      <header className="safe-t fixed inset-x-0 top-0 z-40 border-b border-line/70 bg-bg/75 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2.5 px-5 lg:px-[8vw]">
+          <Link to="/" className="flex items-center gap-2.5" aria-label="PickleHub home"><Logo size={34} /><span className="display text-[22px]">PickleHub</span></Link>
+          <span className="flex-1" />
+          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink"><Search size={17} aria-hidden /><span className="hidden sm:inline">Find clubs</span></Link>
+          <Link to="/me" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink" aria-label={member ? 'My profile' : 'Player sign in'}><UserRound size={17} aria-hidden /><span className="hidden sm:inline">{member ? 'Me' : 'Sign in'}</span></Link>
+        </div>
+      </header>
       <main className="safe-t relative mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 lg:ml-[8vw] lg:max-w-[440px] lg:justify-center">
-        <div className="flex items-center gap-2.5 pt-5"><Logo size={36} /><span className="display text-[24px]">PickleHub</span></div>
-        <div className="rise-in mt-[22dvh] lg:mt-10">
+        <div className="h-16" aria-hidden />
+        <div className="rise-in mt-[18dvh] lg:mt-10">
           <div className="flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="eyebrow">Ranked arena · Live</span></div>
           <h1 className="display mt-2 text-[64px] lg:text-[84px]">Game on.</h1>
           <p className="mt-1 text-[17px] text-sub">Every point counts. Fair queues, live scores and rankings for your club.</p>
