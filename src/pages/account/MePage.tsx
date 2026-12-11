@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Calendar, Camera, Check, KeyRound, LogOut, MapPin, Search, Trash2 } from 'lucide-react'
+import { Calendar, CalendarDays, Camera, Check, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
+import { CourtScene } from '@/components/Court3DLazy'
 import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
 import { useAuth } from '@/lib/session'
 import type { Level, MemberGender } from '@/lib/model'
@@ -25,6 +26,7 @@ export function MePage() {
       <h1 className="display mt-1 text-[44px]">Your profile</h1>
       <p className="mb-5 mt-1 text-sub">One account for every club. Join clubs, check in with a QR code and see your games.</p>
       <AccountForm />
+      <PlayerPerks />
     </AccountShell>
   )
   if (me.isLoading || !me.data) return <AccountShell><Spinner /></AccountShell>
@@ -219,5 +221,39 @@ function AccountActions() {
         </div>
       </Sheet>
     </section>
+  )
+}
+
+const PERKS = [
+  { icon: Search, title: 'Join any club', body: 'Find clubs near you and ask to join.' },
+  { icon: QrCode, title: 'QR check-in', body: 'Scan at the courts and you are in the queue.' },
+  { icon: CalendarDays, title: 'Your games', body: 'See dates and times, and say you are coming.' },
+  { icon: Trophy, title: 'Your rating', body: 'Every ranked game moves your rating.' },
+]
+
+/** What a player account gives, with the 3D court below it, for people who are not signed in. */
+function PlayerPerks() {
+  return (
+    <div className="mt-6 space-y-4">
+      <ul className="grid grid-cols-2 gap-2">
+        {PERKS.map(({ icon: Icon, title, body }, i) => (
+          <li key={title} className="card rise-in relative overflow-hidden p-3.5" style={{ animationDelay: `${120 + i * 70}ms` }}>
+            <span aria-hidden className="pointer-events-none absolute -right-6 -top-6 size-20 rounded-full bg-lime/10 blur-xl" />
+            <span className="flex size-9 items-center justify-center rounded-[8px] bg-lime/15 text-lime"><Icon size={18} aria-hidden /></span>
+            <p className="mt-2.5 text-sm font-semibold">{title}</p>
+            <p className="mt-0.5 text-xs text-mute">{body}</p>
+          </li>
+        ))}
+      </ul>
+      <div className="card rise-in-3 relative h-48 overflow-hidden">
+        <CourtScene className="absolute inset-0" imgClass="object-[70%_center]" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg via-bg/60 to-bg/0" />
+        <div className="relative flex h-full flex-col justify-end p-4">
+          <p className="eyebrow flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" />See you on court</p>
+          <p className="display mt-1 text-[30px] leading-none">Ready to play?</p>
+          <p className="mt-1 max-w-[16rem] text-xs text-sub">Make your account, then scan the club's QR code at the courts.</p>
+        </div>
+      </div>
+    </div>
   )
 }

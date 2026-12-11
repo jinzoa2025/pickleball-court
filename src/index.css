@@ -70,3 +70,14 @@
 .hero-shade { background: linear-gradient(90deg, rgba(6,12,9,.96) 0%, rgba(6,12,9,.78) 42%, rgba(6,12,9,.15) 100%), linear-gradient(0deg, rgba(6,12,9,.9) 0%, rgba(6,12,9,0) 55%); }
 .score-pop { transition: transform .12s ease; }
 .score-pop:active { transform: scale(.94); }
+
+/* a ball rallying over the court drawing in the page footer */
+@keyframes court-rally {
+  0% { transform: translate(120px, 88px); }
+  25% { transform: translate(200px, 20px); }
+  50% { transform: translate(285px, 44px); }
+  75% { transform: translate(200px, 14px); }
+  100% { transform: translate(120px, 88px); }
+}
+.court-ball { animation: court-rally 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .court-ball { animation: none; transform: translate(200px, 20px); } }
