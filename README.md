@@ -12,13 +12,13 @@ A pickleball open-play manager for clubs: check players in, draw fair teams, kee
 ```bash
 npm install
 npm run dev            # front end only, demo mode works
-npm test               # 39 unit tests (domain rules, API, demo seed)
+npm test               # 41 unit tests (domain rules, API, demo seed)
 ```
 
 To run the real API and a local D1 together:
 
 ```bash
-cp .dev.vars.example .dev.vars      # then set a long SETUP_KEY
+cp .dev.vars.example .dev.vars      # optional
 npx wrangler d1 migrations apply picklehub --local
 npm run dev:api                     # builds, then serves on http://localhost:8788
 ```
@@ -29,11 +29,21 @@ npm run dev:api                     # builds, then serves on http://localhost:87
 2. For a new database of your own: `npx wrangler d1 create picklehub`, paste the `database_id` it prints into `wrangler.toml`, then make the tables with `npx wrangler d1 migrations apply picklehub --remote`.
 3. Run `npm install` once.
 4. Make the Pages project and upload: `npm run deploy`
-5. Set the setup key (at least 24 characters): `npx wrangler pages secret put SETUP_KEY`
-6. Open the site, choose **New club**, enter the setup key, and save the owner code it shows. It is shown once.
-7. After your club exists you can remove `SETUP_KEY` so nobody else can make a club.
+5. Open the site, choose **New club**, and save the owner code it shows. It is shown once.
 
-If the site is connected to GitHub instead, set the build command to `npm run build` and add `SETUP_KEY` as a secret. `wrangler.toml` sets the output folder and the `DB` database link.
+If the site is connected to GitHub instead, set the build command to `npm run build`. `wrangler.toml` sets the output folder and the `DB` database link.
+
+## Anyone can start a club
+
+**New club** is open to everyone. Each club gets its own owner code, and its data is kept apart from other clubs. To stop abuse, the API:
+
+- allows 3 new clubs per address each day, and 30 new clubs across everyone each hour
+- turns away club links that are taken or that the app uses itself, like `admin`, `api` or `settings`
+- turns away forms that fill in a hidden field only bots see
+
+The address is stored only as a hash, and signup records are removed after 7 days. The limits are in `SIGNUP_LIMITS` in `src/server/api.ts`.
+
+`SETUP_KEY` is optional. If you set one (at least 24 characters) as a secret, a request that sends it skips the limits, which helps when you make many clubs yourself. Leave it unset and everyone follows the same limits.
 
 ## Moving from the first version
 
@@ -42,7 +52,7 @@ The first version of this repo served the `site/` folder with no build step and 
 `wrangler.toml` now sets the build output folder (`dist`) and the database link (`DB`), and Cloudflare Pages reads both from the file on each deploy. Two settings stay in the Pages dashboard:
 
 - **Build command:** `npm run build` (Settings, then Build)
-- **Secret:** `SETUP_KEY`, at least 24 characters (Settings, then Variables and secrets). The old `CLUB_KEY` and `CLUB_DB` are no longer used.
+- **Secret (optional):** `SETUP_KEY`, only if you want to skip the signup limits yourself. The old `CLUB_KEY` and `CLUB_DB` are no longer used.
 
 If a build says the `name` in `wrangler.toml` must match the project, change it to your Pages project's name.
 

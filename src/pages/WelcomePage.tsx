@@ -63,7 +63,7 @@ export function WelcomePage() {
 function SetupSheet({ open, onClose, onSignedIn }: { open: boolean; onClose: () => void; onSignedIn: () => void }) {
   const { signIn } = useAuth()
   const toast = useToast()
-  const [key, setKey] = useState('')
+  const [website, setWebsite] = useState('')
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [owner, setOwner] = useState('')
@@ -75,7 +75,7 @@ function SetupSheet({ open, onClose, onSignedIn }: { open: boolean; onClose: () 
   const create = async () => {
     setBusy(true); setErr(null)
     try {
-      const r = await api<{ owner_code: string }>('cloud', 'POST', '/api/setup', { setup_key: key, name: name.trim(), slug, owner_label: owner.trim() || 'Owner', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+      const r = await api<{ owner_code: string }>('cloud', 'POST', '/api/setup', { website, name: name.trim(), slug, owner_label: owner.trim() || 'Owner', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
       setMade(r.owner_code)
     } catch (x) { setErr(x instanceof Error ? x.message : 'Could not create the club.') } finally { setBusy(false) }
   }
@@ -89,10 +89,12 @@ function SetupSheet({ open, onClose, onSignedIn }: { open: boolean; onClose: () 
     </Sheet>
   )
   return (
-    <Sheet open={open} onClose={onClose} title="New club" footer={<Button className="flex-1" busy={busy} disabled={!key || name.trim().length < 2 || slug.length < 3} onClick={create}>Create club</Button>}>
+    <Sheet open={open} onClose={onClose} title="New club" footer={<Button className="flex-1" busy={busy} disabled={name.trim().length < 2 || slug.length < 3} onClick={create}>Create club</Button>}>
       <div className="space-y-4">
-        <p className="text-sm text-sub">Creating a club needs the setup key set by whoever runs this PickleHub server.</p>
-        <Field label="Setup key"><Input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="off" /></Field>
+        <p className="text-sm text-sub">Anyone can start a club. You get an owner code to sign in, then you make codes for your admins, scorers and players.</p>
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label>Leave this empty<input tabIndex={-1} autoComplete="off" value={website} onChange={e => setWebsite(e.target.value)} /></label>
+        </div>
         <Field label="Club name"><Input value={name} onChange={e => { setName(e.target.value); setSlug(slugOf(e.target.value)) }} maxLength={80} placeholder="Sunset Smash Club" /></Field>
         <Field label="Club link" hint={`Public board address: ${location.host}/c/${slug || 'your-club'}`}><Input value={slug} onChange={e => setSlug(slugOf(e.target.value))} maxLength={48} /></Field>
         <Field label="Your name" hint="Shown in the club log."><Input value={owner} onChange={e => setOwner(e.target.value)} maxLength={60} /></Field>

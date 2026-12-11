@@ -2,7 +2,7 @@
  * PickleHub HTTP API. Runs as a Cloudflare Pages Function (functions/api/[[path]].ts) with D1 bound as DB,
  * and the same code runs inside the browser for the on-device demo (sql.js).
  *
- *   POST /api/setup            { setup_key, name, slug, timezone, owner_label }  -> owner access code (needs SETUP_KEY)
+ *   POST /api/setup            { name, slug, timezone, owner_label }  -> owner access code (open to anyone, with limits)
  *   POST /api/auth/redeem      { code }                     -> { token, role, club }
  *   POST /api/auth/signout
  *   GET  /api/sync                                           -> { seq } (cheap poll for changes)
@@ -20,9 +20,15 @@ import { err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from 
 
 export interface Env { DB: DB; SETUP_KEY?: string }
 const TOKEN_DAYS = 60
+/** Club sign-up limits. A request that sends the server's SETUP_KEY (if one is set) skips them. */
+export const SIGNUP_LIMITS = { perAddressPerDay: 3, allPerHour: 30 }
+const DAY = 864e5
+// Club links that would read like part of the app, so nobody can take them.
+const RESERVED_SLUGS = new Set(['api', 'app', 'admin', 'administrator', 'assets', 'auth', 'c', 'club', 'clubs', 'demo', 'help', 'history', 'login', 'new', 'official',
+  'picklehub', 'pickle-hub', 'play', 'players', 'rankings', 'root', 'settings', 'setup', 'signin', 'signup', 'static', 'support', 'system', 'test', 'www'])
 const STATUS: Record<PHError['code'], number> = {
   PH_AUTH: 401, PH_FORBIDDEN: 403, PH_NOT_FOUND: 404, PH_INVALID: 400, PH_CONFLICT: 409, PH_STALE: 409, PH_DUPLICATE_NAME: 409,
-  PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503,
+  PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503, PH_LIMIT: 429,
 }
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status, headers: HEADERS })
@@ -54,9 +60,24 @@ export async function handle(req: Request, env: Env): Promise<Response> {
 
     if (req.method === 'POST' && path === '/api/setup') {
       const a = await body(req)
-      if (!env.SETUP_KEY || env.SETUP_KEY.length < 24) throw err('PH_FORBIDDEN', 'Club setup is turned off on this server.')
-      if (typeof a.setup_key !== 'string' || !safeEqual(await sha256(a.setup_key), await sha256(env.SETUP_KEY))) throw err('PH_FORBIDDEN', 'That setup key is wrong.')
-      return ok(await createClub(env.DB, now, { name: a.name, slug: a.slug, timezone: a.timezone, owner_label: a.owner_label }), 201)
+      // A hidden form field that people never fill in. Simple bots fill every field.
+      if (typeof a.website === 'string' && a.website.trim()) throw err('PH_INVALID', 'Could not create the club.')
+      const slug = typeof a.slug === 'string' ? a.slug.trim().toLowerCase() : ''
+      if (RESERVED_SLUGS.has(slug)) throw err('PH_CONFLICT', 'That club link is taken. Pick another.')
+      const trusted = !!env.SETUP_KEY && env.SETUP_KEY.length >= 24 && typeof a.setup_key === 'string' && safeEqual(await sha256(a.setup_key), await sha256(env.SETUP_KEY))
+      const ipHash = await sha256('picklehub-signup:' + (req.headers.get('CF-Connecting-IP') ?? 'unknown'))
+      if (!trusted) {
+        const mine = await row<{ n: number }>(env.DB, 'SELECT count(*) AS n FROM club_signups WHERE ip_hash = ? AND created_at > ?', ipHash, now - DAY)
+        if ((mine?.n ?? 0) >= SIGNUP_LIMITS.perAddressPerDay) throw err('PH_LIMIT', 'You have made the most clubs allowed for today. Try again tomorrow.')
+        const all = await row<{ n: number }>(env.DB, 'SELECT count(*) AS n FROM club_signups WHERE created_at > ?', now - 3_600_000)
+        if ((all?.n ?? 0) >= SIGNUP_LIMITS.allPerHour) throw err('PH_LIMIT', 'Lots of clubs were made in the last hour. Try again in a little while.')
+      }
+      const made = await createClub(env.DB, now, { name: a.name, slug, timezone: a.timezone, owner_label: a.owner_label })
+      await env.DB.batch([
+        st(env.DB, 'INSERT INTO club_signups (ip_hash, club_id, created_at) VALUES (?, ?, ?)', ipHash, made.club_id, now),
+        st(env.DB, 'DELETE FROM club_signups WHERE created_at < ?', now - 7 * DAY),
+      ])
+      return ok(made, 201)
     }
 
     if (req.method === 'POST' && path === '/api/auth/redeem') {

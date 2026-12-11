@@ -77,7 +77,7 @@ export const MODE_LABEL: Record<CompetitionMode, string> = {
 
 /** Error raised by either backend. code mirrors the SQL message prefix. */
 export class PHError extends Error {
-  constructor(public code: 'PH_FORBIDDEN' | 'PH_NOT_FOUND' | 'PH_INVALID' | 'PH_CONFLICT' | 'PH_STALE' | 'PH_DUPLICATE_NAME' | 'PH_UNAVAILABLE' | 'PH_REQUEST_REUSED' | 'PH_AUTH' | 'PH_NETWORK',
+  constructor(public code: 'PH_FORBIDDEN' | 'PH_NOT_FOUND' | 'PH_INVALID' | 'PH_CONFLICT' | 'PH_STALE' | 'PH_DUPLICATE_NAME' | 'PH_UNAVAILABLE' | 'PH_REQUEST_REUSED' | 'PH_AUTH' | 'PH_NETWORK' | 'PH_LIMIT',
               message: string) { super(message); this.name = 'PHError' }
 }
 export function phErrorFromMessage(msg: string): PHError {

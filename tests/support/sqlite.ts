@@ -5,7 +5,7 @@ import { adaptSqlite, type DB } from '@/server/db'
 /** A fresh in-memory D1 stand-in with the PickleHub migrations applied. */
 export function testDb(): DB & { raw: DatabaseSync } {
   const d = new DatabaseSync(':memory:')
-  d.exec(readFileSync(new URL('../../migrations/0001_init.sql', import.meta.url), 'utf8'))
+  for (const f of ['0001_init.sql', '0002_club_signups.sql']) d.exec(readFileSync(new URL(`../../migrations/${f}`, import.meta.url), 'utf8'))
   const db = adaptSqlite({
     query: (sql, p) => d.prepare(sql).all(...(p as never[])) as Record<string, unknown>[],
     run: (sql, p) => Number(d.prepare(sql).run(...(p as never[])).changes),

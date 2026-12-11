@@ -5,6 +5,7 @@
 import initSqlJs, { type Database } from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url'
 import migration from '../../migrations/0001_init.sql?raw'
+import signups from '../../migrations/0002_club_signups.sql?raw'
 import { handle } from '@/server/api'
 import { seedDemo } from './seed'
 import { sqljsDb } from './sqljs'
@@ -35,6 +36,7 @@ export function demoBackend() {
     const bytes = await load()
     const db = bytes ? new SQL.Database(bytes) : new SQL.Database()
     if (!bytes) db.exec(migration)
+    db.exec(signups)
     db.run('CREATE TABLE IF NOT EXISTS demo_meta (key TEXT PRIMARY KEY, value TEXT)')
     const DB = sqljsDb(db)
     const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => void save(db.export()), 250) }

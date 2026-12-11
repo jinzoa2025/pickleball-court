@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { handle, type Env } from '@/server/api'
+import { handle, SIGNUP_LIMITS, type Env } from '@/server/api'
 import { jitterDb, raceDb, testDb } from '../support/sqlite'
 
 type Res = { status: number; ok: boolean; data?: any; error?: { code: string; message: string } }
 let env: Env & { DB: ReturnType<typeof testDb> }
 const SETUP = 'test-setup-key-0123456789abcdef'
 
-async function call(method: string, path: string, body?: unknown, token?: string): Promise<Res> {
+async function call(method: string, path: string, body?: unknown, token?: string, ip = '203.0.113.7'): Promise<Res> {
   const r = await handle(new Request(`https://club.test${path}`, {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   }), env)
   return { status: r.status, ...(await r.json()) as { ok: boolean } }
 }
@@ -17,7 +17,7 @@ const op = (token: string, name: string, args: unknown) => call('POST', `/api/op
 async function signIn(code: string) { const r = await call('POST', '/api/auth/redeem', { code }); expect(r.ok).toBe(true); return r.data.token as string }
 
 async function newClub() {
-  const s = await call('POST', '/api/setup', { setup_key: SETUP, name: 'Sunset Smash', slug: 'sunset-smash', owner_label: 'Christian' })
+  const s = await call('POST', '/api/setup', { name: 'Sunset Smash', slug: 'sunset-smash', owner_label: 'Christian' })
   expect(s.status).toBe(201)
   const owner = await signIn(s.data.owner_code)
   return { owner, ownerCode: s.data.owner_code as string }
@@ -32,17 +32,37 @@ const state = (t: string) => call('GET', '/api/state', undefined, t).then(r => r
 beforeEach(() => { env = { DB: testDb(), SETUP_KEY: SETUP } })
 
 describe('setup and sign-in', () => {
-  it('needs the setup key, and gives a working owner code', async () => {
-    expect((await call('POST', '/api/setup', { setup_key: 'nope', name: 'X club', slug: 'x-club' })).status).toBe(403)
+  it('lets anyone make a club without a key, and gives a working owner code', async () => {
+    env.SETUP_KEY = undefined
     const { owner } = await newClub()
-    expect((await call('POST', '/api/setup', { setup_key: SETUP, name: 'Other', slug: 'sunset-smash' })).error?.code).toBe('PH_CONFLICT')
+    expect((await call('POST', '/api/setup', { name: 'Other', slug: 'sunset-smash' }, undefined, '198.51.100.1')).error?.code).toBe('PH_CONFLICT')
     const st = await state(owner)
     expect(st.club.name).toBe('Sunset Smash')
     expect(st.me.role).toBe('owner')
   })
-  it('turns setup off when no key is configured', async () => {
-    env.SETUP_KEY = undefined
-    expect((await call('POST', '/api/setup', { setup_key: SETUP, name: 'X club', slug: 'x-club' })).status).toBe(403)
+  it('keeps app words and bad links out, and turns away a filled hidden field', async () => {
+    expect((await call('POST', '/api/setup', { name: 'Admin club', slug: 'admin' })).error?.code).toBe('PH_CONFLICT')
+    expect((await call('POST', '/api/setup', { name: 'Bad link', slug: '-x' })).error?.code).toBe('PH_INVALID')
+    expect((await call('POST', '/api/setup', { name: 'Bot club', slug: 'bot-club', website: 'http://spam.example' })).status).toBe(400)
+    expect((await call('POST', '/api/setup', { name: 'Real club', slug: 'real-club' })).status).toBe(201)
+  })
+  it('limits clubs per address each day, and the setup key skips the limit', async () => {
+    for (let i = 1; i <= SIGNUP_LIMITS.perAddressPerDay; i++) expect((await call('POST', '/api/setup', { name: `Club ${i}`, slug: `club-${i}` })).status).toBe(201)
+    const over = await call('POST', '/api/setup', { name: 'One more', slug: 'one-more' })
+    expect(over.status).toBe(429)
+    expect(over.error?.code).toBe('PH_LIMIT')
+    expect((await call('POST', '/api/setup', { name: 'Next door', slug: 'next-door' }, undefined, '198.51.100.9')).status).toBe(201)
+    expect((await call('POST', '/api/setup', { setup_key: SETUP, name: 'Owner extra', slug: 'owner-extra' })).status).toBe(201)
+    expect((await call('POST', '/api/setup', { setup_key: 'wrong-key-0123456789abcdef', name: 'Nope', slug: 'nope-club' })).status).toBe(429)
+  })
+  it('limits clubs across everyone each hour', async () => {
+    const was = SIGNUP_LIMITS.allPerHour
+    SIGNUP_LIMITS.allPerHour = 2
+    try {
+      expect((await call('POST', '/api/setup', { name: 'A club', slug: 'a-club' }, undefined, '192.0.2.1')).status).toBe(201)
+      expect((await call('POST', '/api/setup', { name: 'B club', slug: 'b-club' }, undefined, '192.0.2.2')).status).toBe(201)
+      expect((await call('POST', '/api/setup', { name: 'C club', slug: 'c-club' }, undefined, '192.0.2.3')).status).toBe(429)
+    } finally { SIGNUP_LIMITS.allPerHour = was }
   })
   it('rejects wrong codes, missing tokens and turned-off codes', async () => {
     const { owner } = await newClub()
