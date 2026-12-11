@@ -26,8 +26,8 @@ npm run dev:api                     # builds, then serves on http://localhost:87
 ## Put it on Cloudflare (free tier)
 
 1. Sign in: `npx wrangler login`
-2. Make the database: `npx wrangler d1 create picklehub`, then paste the `database_id` it prints into `wrangler.toml`.
-3. Make the tables: `npx wrangler d1 migrations apply picklehub --remote`
+2. For a new database of your own: `npx wrangler d1 create picklehub`, paste the `database_id` it prints into `wrangler.toml`, then make the tables with `npx wrangler d1 migrations apply picklehub --remote`.
+3. Run `npm install` once.
 4. Make the Pages project and upload: `npm run deploy`
 5. Set the setup key (at least 24 characters): `npx wrangler pages secret put SETUP_KEY`
 6. Open the site, choose **New club**, enter the setup key, and save the owner code it shows. It is shown once.
@@ -37,14 +37,16 @@ If the site is connected to GitHub instead, set the build command to `npm run bu
 
 ## Moving from the first version
 
-The first version of this repo served the `site/` folder with no build step and kept one club as a JSON snapshot in the `picklehub-club` database. This version is a new app with its own tables, so when this branch reaches `main`, change the Pages project once:
+The first version of this repo served the `site/` folder with no build step and kept one club as a JSON snapshot in the `picklehub-club` database. This version is a new app with its own database, `picklehub`, whose tables are already made.
 
-- **Build command:** `npm run build`
-- **Build output directory:** `dist`
-- **D1 binding:** `DB`, pointing to a new database made from `migrations/0001_init.sql` (not `picklehub-club`)
-- **Secret:** `SETUP_KEY` (the old `CLUB_KEY` is no longer used)
+`wrangler.toml` now sets the build output folder (`dist`) and the database link (`DB`), and Cloudflare Pages reads both from the file on each deploy. Two settings stay in the Pages dashboard:
 
-The old database is left untouched, so its roster and history stay where they are. They do not move into the new app by themselves.
+- **Build command:** `npm run build` (Settings, then Build)
+- **Secret:** `SETUP_KEY`, at least 24 characters (Settings, then Variables and secrets). The old `CLUB_KEY` and `CLUB_DB` are no longer used.
+
+If a build says the `name` in `wrangler.toml` must match the project, change it to your Pages project's name.
+
+The old `picklehub-club` database is left untouched, so its roster and history stay where they are. They do not move into the new app by themselves.
 
 ## Sign in and roles
 
