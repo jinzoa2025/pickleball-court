@@ -30,7 +30,7 @@ export function PlayersPage() {
   return (
     <div>
       <div className="flex items-end justify-between gap-3">
-        <div><div className="eyebrow">Roster</div><h1 className="display text-[2.375rem]">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
+        <div><div className="eyebrow">Roster</div><h1 className="display text-[1.75rem] leading-tight">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
         <div className="flex gap-2">
           {can(auth?.role, 'admin') && <Button variant="secondary" onClick={() => setPaste(true)}><ClipboardList size={18} />Paste a list</Button>}
           {scorer && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add</Button>}

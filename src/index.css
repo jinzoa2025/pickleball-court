@@ -216,7 +216,7 @@ html[data-theme="light"] .bottom-nav { background: rgba(255, 255, 255, .94); bor
 html[data-theme="light"] .play-hero { border-color: rgba(18, 26, 22, .06); box-shadow: 0 10px 30px rgba(18, 26, 22, .08); }
 
 /* ---- Bigger text: everything sized in rem grows, and headings use plain letters instead of tall capitals. ---- */
-html[data-size="large"] { font-size: 112.5%; }
+html[data-size="large"] { font-size: 106.25%; }
 html[data-size="large"] .display { font-family: var(--font-sans); font-weight: 700; text-transform: none; letter-spacing: -.01em; line-height: 1.1; }
 html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing: .04em; font-size: .8rem; }
 

@@ -193,9 +193,9 @@ export function Empty({ title, body, image, children }: { title: string; body?: 
 
 export function Stat({ label, value, accent }: { label: string; value: ReactNode; accent?: boolean }) {
   return (
-    <div className="card px-3 py-2.5">
-      <div className={`display tnum text-[1.75rem] ${accent ? 'text-lime' : ''}`}>{value}</div>
-      <div className="mt-0.5 text-[0.6875rem] font-medium uppercase tracking-[.08em] text-sub">{label}</div>
+    <div className="card px-3 py-2">
+      <div className={`display tnum text-[1.375rem] leading-tight ${accent ? 'text-lime' : ''}`}>{value}</div>
+      <div className="mt-0.5 text-[0.625rem] font-medium uppercase tracking-[.08em] text-sub">{label}</div>
     </div>
   )
 }

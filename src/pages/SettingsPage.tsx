@@ -30,7 +30,7 @@ export function SettingsPage() {
   return (
     <div>
       <div className="eyebrow">{s.club.name}</div>
-      <h1 className="display text-[2.375rem]">Settings</h1>
+      <h1 className="display text-[1.75rem] leading-tight">Settings</h1>
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <Card title="This device" sub={`Signed in as ${auth.label} (${auth.role}).`}>
           <div className="space-y-4">

@@ -152,7 +152,7 @@ export function ClubPage() {
           {c.live && <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-[4px] bg-black/60 px-2 py-1 text-xs font-bold uppercase tracking-wider text-[#D2F875]"><span className="live-dot size-1.5 rounded-full bg-[#D2F875]" />Playing now</span>}
         </div>
         <div className="p-4">
-          <h1 className="display text-[2.375rem] leading-none">{c.name}</h1>
+          <h1 className="display text-[1.75rem] leading-none">{c.name}</h1>
           {c.area && <p className="mt-2 flex items-center gap-1.5 text-base text-sub"><MapPin size={17} aria-hidden />{c.area}</p>}
           {c.about && <p className="mt-3 whitespace-pre-line text-base text-sub">{c.about}</p>}
           {c.board && <div className="mt-4"><Link to={`/c/${c.slug}/board`}><Button variant="secondary" size="sm"><Monitor size={15} />Live board</Button></Link></div>}

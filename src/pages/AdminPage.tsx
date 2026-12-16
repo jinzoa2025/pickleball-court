@@ -26,7 +26,7 @@ export function AdminPage() {
   return (
     <div>
       <div className="eyebrow flex items-center gap-1.5"><ShieldCheck size={13} aria-hidden />{s.club.name}</div>
-      <h1 className="display text-[2.375rem]">Club admin</h1>
+      <h1 className="display text-[1.75rem] leading-tight">Club admin</h1>
       <p className="text-sm text-sub">Signed in as {auth.label} ({auth.role}).</p>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {stats.map(x => (

@@ -1,19 +1,21 @@
 import { useMemo, useState } from 'react'
-import { Download } from 'lucide-react'
+import { ChevronRight, Download, Trophy } from 'lucide-react'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { clubSummary } from '@/domain/stats'
 import { downloadCsv, toCsv } from '@/domain/csv'
 import { FORMAT_LABEL } from '@/domain/types'
 import { useClub, useResults } from '@/lib/session'
 import { toPlayer, toResults } from '@/lib/model'
-import { dayKey, dayLabel, shortName, signed } from '@/lib/format'
-import { Button, Empty, Select, Spinner, Stat } from '@/components/ui'
+import { dayKey, dayLabel, minutes, shortName, signed, when } from '@/lib/format'
+import { Avatar, Button, Empty, Select, Sheet, Spinner, Stat } from '@/components/ui'
+import type { MatchRow, PlayerRow } from '@/lib/model'
 
 export function HistoryPage() {
   const club = useClub()
   const res = useResults()
   const [player, setPlayer] = useState('all')
   const [showCancelled, setShowCancelled] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
   const s = club.data
   const tz = s?.club.timezone
   const results = useMemo(() => (res.data ? toResults(res.data) : []), [res.data])
@@ -41,8 +43,8 @@ export function HistoryPage() {
   return (
     <div>
       <div className="flex items-end justify-between gap-3">
-        <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[2.375rem]">History</h1></div>
-        <Button variant="secondary" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button>
+        <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[1.75rem] leading-tight">History</h1></div>
+        <Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Games" value={summary.games} accent />
@@ -76,27 +78,79 @@ export function HistoryPage() {
             <h2 className="mb-2 text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{dayLabel(ms[0].ended_at ?? ms[0].assigned_at, tz)} · {ms.length} games</h2>
             <ul className="card divide-y divide-line">
               {ms.map(m => (
-                <li key={m.id} className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2.5 ${m.status === 'cancelled' ? 'opacity-55' : ''}`}>
+                <li key={m.id}><button type="button" onClick={() => setOpen(m.id)} aria-label={`Open game: ${mps(m.id, 'A').map(x => name(x.player_id)).join(' and ')} against ${mps(m.id, 'B').map(x => name(x.player_id)).join(' and ')}`}
+                  className={`group grid w-full grid-cols-[1fr_auto_1fr_14px] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-lime/5 active:bg-lime/10 ${m.status === 'cancelled' ? 'opacity-55' : ''}`}>
                   {(['A', 'B'] as const).map((t, i) => {
                     const ps = mps(m.id, t), won = m.winning_team === t, d = ps[0]?.rating_delta
                     return (
                       <div key={t} className={`min-w-0 ${i ? 'order-3 text-right' : ''}`}>
-                        <div className={`truncate text-sm ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => shortName(name(x.player_id))).join(' & ')}</div>
+                        <div className={`truncate text-[0.8125rem] ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => shortName(name(x.player_id))).join(' & ')}</div>
                         <div className="text-[0.6875rem] text-mute">{m.ranked && d != null ? <span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span> : m.ranked ? '' : 'casual'}</div>
                       </div>
                     )
                   })}
                   <div className="order-2 text-center">
                     {m.status === 'cancelled' ? <span className="text-xs text-err">Cancelled</span>
-                      : <span className="display tnum text-[1.375rem]"><span className={m.winning_team === 'A' ? 'text-lime' : ''}>{m.score_a}</span><span className="text-mute">–</span><span className={m.winning_team === 'B' ? 'text-lime' : ''}>{m.score_b}</span></span>}
+                      : <span className="display tnum text-[1.1875rem]"><span className={m.winning_team === 'A' ? 'text-lime' : ''}>{m.score_a}</span><span className="text-mute">–</span><span className={m.winning_team === 'B' ? 'text-lime' : ''}>{m.score_b}</span></span>}
                     <div className="text-[0.625rem] uppercase tracking-wider text-mute">{m.court_name}</div>
                   </div>
-                </li>
+                  <ChevronRight size={14} aria-hidden className="order-4 text-mute transition-transform group-hover:translate-x-0.5" />
+                </button></li>
               ))}
             </ul>
           </section>
         ))
       )}
+      {open && (() => {
+        const m = res.data!.matches.find(x => x.id === open)
+        return m ? <GameSheet m={m} players={res.data!.match_players.filter(x => x.match_id === m.id)} byId={new Map(s.players.map(p => [p.id, p]))} tz={tz} onClose={() => setOpen(null)} /> : null
+      })()}
     </div>
+  )
+}
+
+/** One finished game: full names, the score, and each player's rating change. */
+function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
+  byId: Map<string, PlayerRow>; tz?: string; onClose: () => void }) {
+  const cancelled = m.status === 'cancelled'
+  const took = m.ended_at && (m.started_at ?? m.assigned_at) ? minutes(m.ended_at - (m.started_at ?? m.assigned_at)) : null
+  return (
+    <Sheet open onClose={onClose} title={cancelled ? 'Cancelled game' : 'Game result'}>
+      <p className="text-xs text-sub">{when(m.ended_at ?? m.assigned_at, tz)}{m.court_name ? ` · ${m.court_name}` : ''}{took ? ` · ${took}` : ''}</p>
+      <p className="mb-3 text-xs text-mute">{FORMAT_LABEL[m.format]} · {m.ranked ? 'Ranked' : 'Casual'} · To {m.target_points}{m.session_title ? ` · ${m.session_title}` : ''}</p>
+      <div className="space-y-2">
+        {(['A', 'B'] as const).map(t => {
+          const won = m.winning_team === t
+          return (
+            <section key={t} className={`rounded-[var(--radius-btn)] border px-3 py-2 ${t === 'A' ? 'border-team-a-line bg-team-a/60' : 'border-team-b-line bg-team-b/60'} ${won ? 'ring-1 ring-lime/50' : ''}`}>
+              <div className="mb-1 flex items-center gap-2">
+                <span className={`flex-1 text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
+                {won && <span className="flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><Trophy size={12} />Won</span>}
+                {!cancelled && <span className={`display tnum text-[1.5rem] leading-none ${won ? 'text-lime' : ''}`}>{t === 'A' ? m.score_a : m.score_b}</span>}
+              </div>
+              <ul>
+                {players.filter(x => x.team === t).map(x => {
+                  const p = byId.get(x.player_id)
+                  return (
+                    <li key={x.player_id} className="flex items-center gap-2 py-1">
+                      <Avatar name={p?.display_name ?? '?'} photo={p?.photo_key} team={t} size={28} />
+                      <span className="min-w-0 flex-1 text-sm font-medium">{p?.display_name ?? 'Former player'}</span>
+                      {m.ranked && x.rating_delta != null && (
+                        <span className="tnum text-right text-xs">
+                          <span className={`font-semibold ${x.rating_delta >= 0 ? 'text-lime' : 'text-err'}`}>{signed(x.rating_delta)}</span>
+                          <span className="ml-1.5 text-mute">{Math.round(x.rating_before)} → {Math.round(x.rating_after ?? x.rating_before)}</span>
+                        </span>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
+      {cancelled && m.cancel_reason && <p className="mt-3 text-sm text-sub">Reason: {m.cancel_reason}</p>}
+      {!m.ranked && !cancelled && <p className="mt-3 text-xs text-mute">Casual games do not change ratings.</p>}
+    </Sheet>
   )
 }
