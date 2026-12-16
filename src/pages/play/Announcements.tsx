@@ -7,15 +7,25 @@ import { Button, Field, IconButton, Input, Sheet, Toggle } from '@/components/ui
 
 const seenKey = (clubId: string) => `picklehub.news-seen.${clubId}`
 const OPEN_EVENT = 'ph:open-news'
+const SEEN_EVENT = 'ph:news-seen'
 
 /** How many notes came in since this person last opened the list. */
 function useUnseen(s: ClubState) {
   const list = s.announcements ?? []
-  const [seen, setSeen] = useState(() => Number(localStorage.getItem(seenKey(s.club.id)) ?? 0))
+  const read = () => Number(localStorage.getItem(seenKey(s.club.id)) ?? 0)
+  const [seen, setSeen] = useState(read)
+  // Every badge on the screen follows the same "seen" mark, so opening the list clears them all.
+  useEffect(() => {
+    const sync = () => setSeen(read())
+    addEventListener(SEEN_EVENT, sync)
+    return () => removeEventListener(SEEN_EVENT, sync)
+  }, [s.club.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const unseen = list.filter(a => a.at > seen).length
   const markSeen = () => {
     const top = Math.max(0, ...list.map(a => a.at))
+    if (top <= read()) return
     localStorage.setItem(seenKey(s.club.id), String(top)); setSeen(top)
+    dispatchEvent(new Event(SEEN_EVENT))
   }
   return { list, unseen, markSeen }
 }
