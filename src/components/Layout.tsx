@@ -32,6 +32,10 @@ export function Layout() {
   const name = club.data?.club.name ?? auth?.club.name ?? 'PickleHub'
   // owners and admins get a Club admin tab next to Settings
   const nav = can(auth?.role, 'admin') ? [...NAV.slice(0, 4), ADMIN, NAV[4]] : NAV
+  // people waiting for a yes show as a number on the Admin tab, so nobody is left waiting
+  const asking = can(auth?.role, 'admin') ? club.data?.join_requests.length ?? 0 : 0
+  const badge = (to: string) => to === '/admin' && asking > 0
+    ? <span className="tnum ml-auto rounded-full bg-lime px-1.5 text-[0.75rem] font-bold leading-5 text-on-lime" aria-label={`${asking} want to join`}>{asking}</span> : null
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
@@ -39,7 +43,7 @@ export function Layout() {
         <nav aria-label="Main" className="flex flex-col gap-1">
           {nav.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-ink/5 hover:text-ink'}`}>
-              <I size={19} aria-hidden />{label}
+              <I size={19} aria-hidden />{label}{badge(to)}
             </NavLink>
           ))}
         </nav>
@@ -78,7 +82,8 @@ export function Layout() {
           {nav.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
               {({ isActive }) => (<>
-                <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden /></span>{label}
+                <span className={`relative flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden />
+                  {to === '/admin' && asking > 0 && <span className="tnum absolute -right-0.5 -top-1 min-w-5 rounded-full bg-lime px-1 text-center text-[0.6875rem] font-bold leading-5 text-on-lime">{asking}</span>}</span>{label}
               </>)}
             </NavLink>
           ))}

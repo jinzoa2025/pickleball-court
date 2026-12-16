@@ -18,8 +18,13 @@ interface ClubInfo {
 }
 
 /** The three steps, in plain words, for someone who opened the club's link for the first time. */
-function HowToJoin({ step }: { step: 1 | 2 | 3 }) {
-  const steps = ['Make your account. Type your name and a password.', 'Tap the green "I\'m going" button on the game.', 'On the day, scan the QR code at the courts with your phone camera.']
+function HowToJoin({ step, needsYes }: { step: 1 | 2 | 3 | 4; needsYes: boolean }) {
+  const steps = [
+    'Make your account. Type your name and a password.',
+    ...(needsYes ? ['Wait for the club to say yes. This is so the club knows who is coming.'] : []),
+    'Tap the green "I\'m going" button on the game.',
+    'On the day, scan the QR code at the courts with your phone camera.',
+  ]
   return (
     <section className="card p-4" aria-label="How to join">
       <h2 className="text-xl font-bold">How to join a game</h2>
@@ -63,7 +68,7 @@ export function ClubPage() {
       toast.show(r.status === 'approved' ? `Welcome to ${c.name}.` : 'Request sent. The club will answer soon.')
     } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not send the request.', 'error') } finally { setBusy(null) }
   }
-  // someone who made their account from the club's invite link joins straight away, with no second button to find
+  // someone who made their account from the club's invite link sends the join request straight away, with no second button to find
   const joined = useRef(false)
   useEffect(() => {
     if (joinAfterSignIn && member && c && !q.isFetching && !joined.current) {
@@ -85,8 +90,14 @@ export function ClubPage() {
   }
   const games: MyGame[] = c.upcoming.map(g => ({ ...g, slug: c.slug, club_id: '', club_name: c.name }))
   const isMember = c.my_status === 'approved'
-  const easyJoin = !!c.invited || c.join_policy === 'open'
-  const step: 1 | 2 | 3 = !member || !isMember ? 1 : games.some(g => g.i_am_going) ? 3 : 2
+  // an open club lets people in at once; every other club says yes to each new player first
+  const easyJoin = c.join_policy === 'open'
+  const autoAsk = easyJoin || !!c.invited
+  const needsYes = !easyJoin
+  const asked = c.my_status === 'pending'
+  const going = games.some(g => g.i_am_going)
+  const step = (!member ? 1 : !isMember ? (needsYes && asked ? 2 : 1) : going ? (needsYes ? 4 : 3) : (needsYes ? 3 : 2)) as 1 | 2 | 3 | 4
+  const lastStep = needsYes ? 4 : 3
   return (
     <AccountShell>
       <section className="card rise-in overflow-hidden">
@@ -102,20 +113,20 @@ export function ClubPage() {
         </div>
       </section>
 
-      {(easyJoin || !member) && step < 3 && <div className="rise-in-2 mt-5"><HowToJoin step={step} /></div>}
+      {(autoAsk || !member || asked) && step < lastStep && <div className="rise-in-2 mt-5"><HowToJoin step={step} needsYes={needsYes} /></div>}
 
       <section className="rise-in-2 mt-5">
-        {!member ? <AccountForm intro={easyJoin ? `Make your account to join ${c.name}. If you already have one, tap "I have an account".` : `Sign in or make a player account to join ${c.name}.`} onDone={() => { if (easyJoin) setJoinAfterSignIn(true) }} />
+        {!member ? <AccountForm intro={autoAsk ? `Make your account to join ${c.name}. If you already have one, tap "I have an account".` : `Sign in or make a player account to join ${c.name}.`} onDone={() => { if (autoAsk) setJoinAfterSignIn(true) }} />
           : isMember ? (
             <div className="card flex flex-wrap items-center gap-3 p-4">
               <div className="min-w-40 flex-1"><p className="text-lg font-semibold">You are a member</p><p className="text-base text-sub">See the courts and the line of players waiting.</p></div>
               <Button variant="secondary" busy={busy === 'open'} onClick={open}>Open club<ArrowRight size={17} /></Button>
             </div>
-          ) : c.my_status === 'pending' && !easyJoin ? (
-            <div className="card flex items-start gap-3 p-4"><Clock size={22} className="mt-0.5 shrink-0 text-lime" aria-hidden /><p className="text-base text-sub">You asked to join. The club will answer soon. You can also scan the check-in code at the courts to join on the day.</p></div>
+          ) : asked ? (
+            <div className="card flex items-start gap-3 p-4"><Clock size={22} className="mt-0.5 shrink-0 text-lime" aria-hidden /><div className="text-base text-sub"><p className="text-lg font-semibold text-ink">You asked to join</p><p>The club will check and say yes. Then you can tap "I'm going" on a game. Open this page again to see.</p><p className="mt-1">At the courts, you can also scan the check-in QR code. That lets you in right away.</p></div></div>
           ) : (
             <div className="card space-y-3 p-4">
-              <p className="text-base text-sub">{easyJoin ? 'Tap the button to join. Then you can say you are going to a game.' : 'The club organizer says yes to new players.'} The club sees your name, photo, area, gender and level.</p>
+              <p className="text-base text-sub">{easyJoin ? 'Tap the button to join. Then you can say you are going to a game.' : 'The club says yes to each new player.'} The club sees your name, photo, area, gender and level.</p>
               {!easyJoin && <Field label="Message to the club" hint="Optional."><Input value={msg} onChange={e => setMsg(e.target.value)} maxLength={300} placeholder="Hi! I play on weekends." /></Field>}
               <Button size="lg" className="w-full text-lg" busy={busy === 'join'} onClick={join}><UserPlus size={20} />{easyJoin ? `Join ${c.name}` : 'Ask to join'}</Button>
             </div>
@@ -132,7 +143,7 @@ export function ClubPage() {
               <div className="text-sm text-mute">{g.going_count} going</div>
             </li>
           ))}</ul>
-          <p className="mt-2 text-base text-mute">Join the club first. Then you can tap "I'm going".</p>
+          <p className="mt-2 text-base text-mute">{asked ? 'When the club says yes, you can tap "I\'m going".' : 'Join the club first. Then you can tap "I\'m going".'}</p>
         </section>
       ))}
     </AccountShell>

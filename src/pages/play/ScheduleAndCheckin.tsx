@@ -124,8 +124,8 @@ export function InviteSheet({ s, game, onClose }: { s: ClubState; game: Schedule
   useEffect(() => { if (!asked.current) { asked.current = true; void make(false) } })
   const url = key ? `${location.origin}/c/${s.club.slug}?i=${key}${game ? `&g=${game.id}` : ''}` : ''
   const text = game
-    ? `Join us for ${game.title} with ${s.club.name}.\n${fmt(game.scheduled_at)}${game.planned_end ? ` to ${clock(game.planned_end)}` : ''}${game.location ? `\n${game.location}` : ''}\n\nOpen the link, make your account, then tap "I'm going":`
-    : `Join ${s.club.name} on PickleHub.\nOpen the link, make your account, then tap "I'm going" on a game:`
+    ? `Join us for ${game.title} with ${s.club.name}.\n${fmt(game.scheduled_at)}${game.planned_end ? ` to ${clock(game.planned_end)}` : ''}${game.location ? `\n${game.location}` : ''}\n\nOpen the link and make your account. When the club says yes, tap "I'm going":`
+    : `Join ${s.club.name} on PickleHub.\nOpen the link and make your account. When the club says yes, tap "I'm going" on a game:`
   const svg = useMemo(() => (url ? renderSVG(url, { ecc: 'L', boostEcc: true, border: 4, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#000000' }) : ''), [url])
   const share = async () => {
     if (navigator.share) { try { await navigator.share({ title: s.club.name, text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
@@ -133,7 +133,7 @@ export function InviteSheet({ s, game, onClose }: { s: ClubState; game: Schedule
   }
   return (
     <Sheet open onClose={onClose} title={game ? 'Share this game' : 'Invite players'} wide footer={<Button className="flex-1" size="lg" disabled={!url} onClick={share}><Share2 size={18} />Send to a group chat</Button>}>
-      <p className="text-base text-sub">Send this link in Messenger, Viber or any group chat. People who open it make an account, join {s.club.name} right away and tap "I'm going". You don't need to say yes to each one.</p>
+      <p className="text-base text-sub">Send this link in Messenger, Viber or any group chat. People who open it make an account and ask to join {s.club.name}. You say yes to each one in Admin. Then they can tap "I'm going".</p>
       <div className="mt-4 rounded-[8px] border border-line bg-bg p-3">
         <p className="whitespace-pre-line text-base">{text}</p>
         <p className="mt-1 break-all text-base font-semibold text-lime">{url || 'Making the link'}</p>
@@ -148,7 +148,7 @@ export function InviteSheet({ s, game, onClose }: { s: ClubState; game: Schedule
       </div>
       <div className="mt-4 border-t border-line pt-3">
         <Button variant="ghost" size="sm" busy={pending} onClick={() => make(true)}><RefreshCw size={14} />Make a new link</Button>
-        <p className="mt-1 text-sm text-mute">Do this if the link reached people who should not join. The old link stops working. People who already joined stay in the club.</p>
+        <p className="mt-1 text-sm text-mute">Do this if the link reached people who should not see your club. The old link stops working. People who already joined stay in the club.</p>
       </div>
     </Sheet>
   )

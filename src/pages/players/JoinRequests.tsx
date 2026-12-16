@@ -1,4 +1,5 @@
-import { Check, MapPin, X } from 'lucide-react'
+import { ArrowRight, Check, MapPin, UserPlus, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import type { ClubState } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { Avatar, Button } from '@/components/ui'
@@ -31,5 +32,22 @@ export function JoinRequests({ s }: { s: ClubState }) {
         ))}
       </ul>
     </section>
+  )
+}
+
+/** A plain note at the top of Play when players are waiting for a yes, with one button to see them. */
+export function JoinRequestsNote({ s }: { s: ClubState }) {
+  const n = s.join_requests.length
+  if (!n) return null
+  const names = s.join_requests.slice(0, 3).map(r => r.display_name).join(', ') + (n > 3 ? ` and ${n - 3} more` : '')
+  return (
+    <Link to="/admin" className="card rise-in mb-4 flex items-center gap-3 border-lime/50 p-4 hover:bg-elev">
+      <UserPlus size={24} className="shrink-0 text-lime" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-lg font-semibold">{n === 1 ? '1 player wants to join' : `${n} players want to join`}</p>
+        <p className="truncate text-base text-sub">{names}</p>
+      </div>
+      <span className="flex shrink-0 items-center gap-1 font-semibold text-lime">Check<ArrowRight size={18} aria-hidden /></span>
+    </Link>
   )
 }

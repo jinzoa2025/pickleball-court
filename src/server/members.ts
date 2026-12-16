@@ -14,7 +14,7 @@
  *   GET  /api/checkin/:key                                      -> the club whose live game uses this check-in code (short QR link)
  *   GET  /api/clubs?q=                                          -> clubs that turned on club search
  *   GET  /api/clubs/:slug?i=invite                              -> club profile and upcoming games (the invite key shows an unlisted club)
- *   POST /api/clubs/:slug/join     { message, invite }          -> pending, or approved when the club is open or the invite key is right
+ *   POST /api/clubs/:slug/join     { message, invite }          -> pending, or approved when the club is open
  *   POST /api/clubs/:slug/checkin  { key }                      -> joins the club and the queue; returns a club sign-in
  *   POST /api/clubs/:slug/enter                                 -> club sign-in for an approved player
  *   POST /api/clubs/:slug/rsvp     { session_id, going }
@@ -317,8 +317,8 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
 
   if (action === 'join') {
     if (await countRecent(db, 'join', m.id, now - DAY) >= MEMBER_LIMITS.joinRequestsPerDay) throw err('PH_LIMIT', 'You have asked to join many clubs today. Try again tomorrow.')
-    // the club's own invite link lets people in right away, like scanning the code at the courts
-    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message, atCourts: invitedBy(club, a.invite) })
+    // the invite link shows the club and its games, but the club still says yes to each new player
+    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message })
     await note(db, 'join', m.id, now)
     return { data: { status: r.status } }
   }

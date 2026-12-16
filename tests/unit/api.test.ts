@@ -477,7 +477,7 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('GET', '/api/clubs/no-such-club')).status).toBe(404)
   })
 
-  it('lets people with the invite link see an unlisted club and join without waiting, and a new link stops the old one', async () => {
+  it('lets people with the invite link see an unlisted club and ask to join, and the owner says yes first', async () => {
     const { owner } = await newClub()
     const at = Date.now() + 3 * 864e5
     const g = await op(owner, 'scheduleSession', { title: 'Open play', scheduled_at: at, location: 'Ladgaron Gym', capacity: 40, court_count: 2 })
@@ -498,17 +498,20 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect(shown.data.upcoming.map((u: { title: string }) => u.title)).toEqual(['Open play'])
     expect((await call('GET', '/api/clubs/sunset-smash?i=wrongkey00000')).data).toMatchObject({ invited: false, upcoming: [] })
 
-    // a wrong key still waits for the club, the right key lets them straight in and they can say they are going
-    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: 'wrongkey00000' }, t0)).data.status).toBe('pending')
-    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key }, t0)).data.status).toBe('approved')
+    // the link only shows the club: joining still waits for the owner's yes, and nobody can say they are going before it
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key, message: 'I will play on Sunday' }, t0)).data.status).toBe('pending')
+    expect((await call('POST', '/api/clubs/sunset-smash/rsvp', { session_id: g.data.id, going: true }, t0)).ok).toBe(false)
+    const st1 = await state(owner)
+    expect(st1.join_requests).toHaveLength(1)
+    expect(st1.join_requests[0]).toMatchObject({ message: 'I will play on Sunday' })
+    expect((await op(owner, 'decideJoin', { id: st1.join_requests[0].id, approve: true })).ok).toBe(true)
     expect((await call('POST', '/api/clubs/sunset-smash/rsvp', { session_id: g.data.id, going: true }, t0)).ok).toBe(true)
 
+    // a new link stops the old one from showing the club; the player who joined stays in
     const renewed = (await op(owner, 'inviteLink', { renew: true })).data.key as string
     expect(renewed).not.toBe(key)
-    const t1 = await account('late_comer', {}, '192.0.2.91')
-    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key }, t1)).data.status).toBe('pending')
-    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: renewed }, t1)).data.status).toBe('approved')
-    // the player who joined with the old link stays in
+    expect((await call('GET', `/api/clubs/sunset-smash?i=${key}`)).data).toMatchObject({ invited: false, upcoming: [] })
+    expect((await call('GET', `/api/clubs/sunset-smash?i=${renewed}`)).data).toMatchObject({ invited: true })
     expect((await call('GET', '/api/clubs/sunset-smash', undefined, t0)).data.my_status).toBe('approved')
   })
 

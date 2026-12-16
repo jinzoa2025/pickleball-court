@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { JoinRequestsNote } from '@/pages/players/JoinRequests'
 import { Play as PlayIcon, Square } from 'lucide-react'
 import { FORMAT_LABEL, MODE_LABEL } from '@/domain/types'
 import type { PlayerRow } from '@/lib/model'
@@ -38,6 +39,7 @@ export function PlayPage() {
   if (!live) {
     return (
       <div className="space-y-5">
+        {admin && <JoinRequestsNote s={s} />}
         <Hero scene eyebrow="No session running" title="Game on." sub={admin ? 'Start a session now, or put games on the calendar for players to join.' : s.schedule.length ? 'Here are the next games on the calendar.' : 'An organizer starts the session when play begins.'} />
         <Empty title="Courts are quiet" body="When a session starts you’ll see live courts, the queue and fair teams here." image={asset('images/paddle.webp')}>
           {admin && <Button size="lg" onClick={() => setStart(true)}><PlayIcon size={18} />Start a session</Button>}
@@ -63,6 +65,7 @@ export function PlayPage() {
 
   return (
     <div>
+      {admin && <JoinRequestsNote s={s} />}
       <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
         sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
         action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
