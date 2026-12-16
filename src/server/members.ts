@@ -24,7 +24,7 @@
 import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
-import { CHECKIN_KEY, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
+import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
 type Out = { data: unknown; status?: number } | Response
@@ -41,7 +41,7 @@ const PHOTO_TYPES: Record<string, string> = { '/9j/': 'image/jpeg', iVBOR: 'imag
 
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('')
 const unhex = (s: string) => new Uint8Array(s.match(/../g)!.map(h => parseInt(h, 16)))
-async function hashPassword(password: string, saltHex = hex(crypto.getRandomValues(new Uint8Array(16)))) {
+export async function hashPassword(password: string, saltHex = hex(crypto.getRandomValues(new Uint8Array(16)))) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(saltHex), iterations: ITERATIONS }, key, 256)
   return { hash: hex(bits), salt: saltHex }
@@ -52,16 +52,16 @@ function sameText(a: string, b: string) {
   return d === 0
 }
 
-function username(v: unknown) {
+export function username(v: unknown) {
   const u = typeof v === 'string' ? v.trim().toLowerCase() : ''
   if (!/^[a-z0-9][a-z0-9_.]{2,23}$/.test(u)) throw err('PH_INVALID', 'Username must be 3 to 24 letters, digits, dots or underscores.')
   return u
 }
-function password(v: unknown, field = 'Password') {
+export function password(v: unknown, field = 'Password') {
   if (typeof v !== 'string' || v.length < 8 || v.length > 128) throw err('PH_INVALID', `${field} must be 8 to 128 characters.`)
   return v
 }
-function displayName(v: unknown) {
+export function displayName(v: unknown) {
   if (typeof v !== 'string' || cleanName(v).length < 1 || cleanName(v).length > 40) throw err('PH_INVALID', 'Name must be 1 to 40 characters.')
   return cleanName(v)
 }
@@ -86,9 +86,9 @@ async function newMemberToken(db: DB, memberId: string, now: number) {
   return { token, expires_at: now + TOKEN_DAYS * DAY }
 }
 
-async function signedIn(req: Request, db: DB, now: number, required: true): Promise<Member>
-async function signedIn(req: Request, db: DB, now: number, required: false): Promise<Member | null>
-async function signedIn(req: Request, db: DB, now: number, required: boolean): Promise<Member | null> {
+export async function signedIn(req: Request, db: DB, now: number, required: true): Promise<Member>
+export async function signedIn(req: Request, db: DB, now: number, required: false): Promise<Member | null>
+export async function signedIn(req: Request, db: DB, now: number, required: boolean): Promise<Member | null> {
   const h = req.headers.get('Authorization') ?? ''
   if (!h.startsWith('Bearer ') || h.length > 200) { if (required) throw err('PH_AUTH', 'Sign in to your player account.'); return null }
   const m = await row<Member & { expires_at: number }>(db,
@@ -111,11 +111,11 @@ const clubCtx = (db: DB, clubId: string, m: Member, extra: Partial<Ctx> = {}): C
   ({ db, clubId, role: 'player', actor: `member:${m.id}`, actorLabel: m.display_name, now: () => Date.now(), ...extra })
 
 /** Signs an approved player into the club itself, the same way an access code does. */
-async function clubSignIn(db: DB, club: { id: string; name: string; slug: string }, codeId: string, label: string, now: number) {
+export async function clubSignIn(db: DB, club: { id: string; name: string; slug: string }, codeId: string, label: string, now: number, role = 'player') {
   const token = newToken()
   await db.batch([st(db, 'INSERT INTO auth_sessions (token_hash, club_id, code_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', await sha256(token), club.id, codeId, now, now + CLUB_TOKEN_DAYS * DAY),
     st(db, 'UPDATE access_codes SET last_used_at = ? WHERE id = ?', now, codeId)])
-  return { token, role: 'player', label, club: { id: club.id, name: club.name, slug: club.slug }, expires_at: now + CLUB_TOKEN_DAYS * DAY }
+  return { token, role, label, club: { id: club.id, name: club.name, slug: club.slug }, expires_at: now + CLUB_TOKEN_DAYS * DAY }
 }
 
 export async function handleMember(req: Request, env: MemberEnv, path: string, url: URL, now: number, readBody: ReadBody): Promise<Out | null> {
@@ -218,26 +218,7 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
       const a = await readBody()
       const cur = await hashPassword(typeof a.password === 'string' ? a.password : '', m.pass_salt)
       if (!sameText(cur.hash, m.pass_hash)) throw err('PH_INVALID', 'Your password is not right.')
-      // Scores and ratings stay in each club's history so other players' records stay true,
-      // but the club's player row loses the name and contact details and is archived.
-      const links = await rows<{ club_id: string; player_id: string | null; access_code_id: string | null }>(db,
-        'SELECT club_id, player_id, access_code_id FROM club_members WHERE member_id = ?', m.id)
-      const stmts = []
-      for (const l of links) {
-        if (l.player_id) stmts.push(
-          st(db, "UPDATE players SET display_name = 'Former player', name_key = ?, email = NULL, phone = NULL, archived_at = coalesce(archived_at, ?), updated_at = ? WHERE id = ? AND club_id = ?",
-            `former player ${l.player_id.slice(0, 8)}`, now, now, l.player_id, l.club_id),
-          st(db, "UPDATE queue_entries SET state = 'left' WHERE player_id = ? AND state IN ('waiting', 'resting')", l.player_id),
-          st(db, "UPDATE match_proposals SET status = 'stale' WHERE club_id = ? AND status = 'open'", l.club_id))
-        if (l.access_code_id) stmts.push(
-          st(db, "UPDATE access_codes SET label = 'Former player', revoked_at = coalesce(revoked_at, ?) WHERE id = ?", now, l.access_code_id),
-          st(db, 'DELETE FROM auth_sessions WHERE code_id = ?', l.access_code_id))
-        stmts.push(st(db, 'UPDATE clubs SET write_seq = write_seq + 1 WHERE id = ?', l.club_id))
-      }
-      // the photo, sign-ins, club links and game replies go with the account
-      for (const t of ['member_photos', 'member_sessions', 'club_members', 'session_rsvps']) stmts.push(st(db, `DELETE FROM ${t} WHERE member_id = ?`, m.id))
-      stmts.push(st(db, 'DELETE FROM members WHERE id = ?', m.id))
-      await db.batch(stmts)
+      await deleteMember(db, m.id, now)
       return { data: {} }
     }
     throw err('PH_NOT_FOUND', 'Unknown API route.')
@@ -360,6 +341,31 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
   throw err('PH_NOT_FOUND', 'Unknown API route.')
 }
 
+/** Deletes a player account. Scores and ratings stay in each club's history so other players' records stay true,
+ * but the club's player row loses the name and contact details and is archived. */
+export async function deleteMember(db: DB, memberId: string, now: number) {
+  // Scores and ratings stay in each club's history so other players' records stay true,
+  // but the club's player row loses the name and contact details and is archived.
+  const links = await rows<{ club_id: string; player_id: string | null; access_code_id: string | null }>(db,
+    'SELECT club_id, player_id, access_code_id FROM club_members WHERE member_id = ?', memberId)
+  const stmts = []
+  for (const l of links) {
+    if (l.player_id) stmts.push(
+      st(db, "UPDATE players SET display_name = 'Former player', name_key = ?, email = NULL, phone = NULL, archived_at = coalesce(archived_at, ?), updated_at = ? WHERE id = ? AND club_id = ?",
+        `former player ${l.player_id.slice(0, 8)}`, now, now, l.player_id, l.club_id),
+      st(db, "UPDATE queue_entries SET state = 'left' WHERE player_id = ? AND state IN ('waiting', 'resting')", l.player_id),
+      st(db, "UPDATE match_proposals SET status = 'stale' WHERE club_id = ? AND status = 'open'", l.club_id))
+    if (l.access_code_id) stmts.push(
+      st(db, "UPDATE access_codes SET label = 'Former player', revoked_at = coalesce(revoked_at, ?) WHERE id = ?", now, l.access_code_id),
+      st(db, 'DELETE FROM auth_sessions WHERE code_id = ?', l.access_code_id))
+    stmts.push(st(db, 'UPDATE clubs SET write_seq = write_seq + 1 WHERE id = ?', l.club_id))
+  }
+  // the photo, sign-ins, club links and game replies go with the account
+  for (const t of ['member_photos', 'member_sessions', 'club_members', 'session_rsvps']) stmts.push(st(db, `DELETE FROM ${t} WHERE member_id = ?`, memberId))
+  stmts.push(st(db, 'DELETE FROM members WHERE id = ?', memberId))
+  await db.batch(stmts)
+}
+
 /** A new photo shows in every club this player is in. */
 async function bumpClubs(db: DB, memberId: string) {
   return [st(db, "UPDATE clubs SET write_seq = write_seq + 1 WHERE id IN (SELECT club_id FROM club_members WHERE member_id = ? AND status = 'approved')", memberId)]
@@ -379,5 +385,5 @@ async function mySummary(db: DB, m: Member, now: number) {
         EXISTS (SELECT 1 FROM session_rsvps r WHERE r.session_id = s.id AND r.member_id = ?) AS i_am_going
       FROM sessions s JOIN clubs c ON c.id = s.club_id WHERE s.club_id IN (${ids.map(() => '?').join(',')}) AND s.state = 'draft' AND s.scheduled_at > ?
      ORDER BY s.scheduled_at LIMIT 40`, m.id, ...ids, now - 12 * 3_600_000) : []
-  return { member: await profileOf(db, m.id), clubs: mine, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })) }
+  return { member: await profileOf(db, m.id), site_admin: SITE_ADMINS.has(m.id), clubs: mine, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })) }
 }

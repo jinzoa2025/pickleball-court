@@ -16,6 +16,7 @@ const HistoryPage = lazy(() => import('@/pages/HistoryPage').then(m => ({ defaul
 const MePage = lazy(() => import('@/pages/account/MePage').then(m => ({ default: m.MePage })))
 const FindClubs = lazy(() => import('@/pages/account/FindClubs').then(m => ({ default: m.FindClubs })))
 const ClubPage = lazy(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
+const SitePage = lazy(() => import('@/pages/account/SitePage').then(m => ({ default: m.SitePage })))
 const AdminPage = lazy(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
@@ -30,6 +31,7 @@ export function App() {
         <Route path="/q/:key" element={<ShortCheckin />} />
         <Route path="/find" element={<FindClubs />} />
         <Route path="/me" element={<MePage />} />
+        <Route path="/site" element={<SitePage />} />
         {!auth ? (
           <>
             <Route path="/" element={<WelcomePage />} />

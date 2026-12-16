@@ -827,3 +827,55 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await op(scorer, 'inviteLink', {})).error?.code).toBe('PH_FORBIDDEN')
   })
 })
+
+describe('site admin', () => {
+  it('lets only the site owner see, change, open and delete clubs and accounts', async () => {
+    const { SITE_ADMINS } = await import('@/server/util')
+    const mk = async (u: string, ip: string) => (await call('POST', '/api/me/signup', { username: u, password: 'pickle-pass-1', display_name: u }, undefined, ip)).data.token as string
+    const boss = await mk('boss_acct', '192.0.2.40'), joe = await mk('joe_acct', '192.0.2.41')
+    const bossId = (await call('GET', '/api/me', undefined, boss)).data.member.id as string
+    expect((await call('GET', '/api/site', undefined, joe)).error?.code).toBe('PH_FORBIDDEN')
+    expect((await call('GET', '/api/site', undefined, boss)).error?.code).toBe('PH_FORBIDDEN')
+    SITE_ADMINS.add(bossId)
+    try {
+      expect((await call('GET', '/api/me', undefined, boss)).data.site_admin).toBe(true)
+      expect((await call('GET', '/api/me', undefined, joe)).data.site_admin).toBe(false)
+      await newClub()
+      const made = await call('POST', '/api/site/clubs', { name: 'Beach Club', slug: 'beach-club' }, boss)
+      expect(made.status, JSON.stringify(made)).toBe(201)
+      let all = (await call('GET', '/api/site', undefined, boss)).data
+      expect(all.clubs.map((c: any) => c.slug)).toEqual(['beach-club', 'sunset-smash'])
+      expect(all.members.find((m: any) => m.username === 'boss_acct').me).toBe(true)
+      const sunset = all.clubs.find((c: any) => c.slug === 'sunset-smash')
+
+      // open a club as its owner and work in it
+      const entered = await call('POST', `/api/site/clubs/${sunset.id}/enter`, {}, boss)
+      expect(entered.data.role).toBe('owner')
+      expect((await op(entered.data.token, 'registerPlayer', { display_name: 'Lia', gender: 'female', rating: 1200 })).ok).toBe(true)
+      const again = await call('POST', `/api/site/clubs/${sunset.id}/enter`, {}, boss)
+      expect(again.ok).toBe(true)
+      const codes = (await call('GET', '/api/codes', undefined, again.data.token)).data as any[]
+      expect(codes.filter(c => c.label === 'Site admin')).toHaveLength(1)
+
+      // edit
+      expect((await call('POST', `/api/site/clubs/${sunset.id}`, { name: 'Sunset Smash PH', slug: 'beach-club' }, boss)).error?.code).toBe('PH_CONFLICT')
+      expect((await call('POST', `/api/site/clubs/${sunset.id}`, { name: 'Sunset Smash PH', area: 'Claver', listed: true }, boss)).ok).toBe(true)
+      expect((await call('POST', '/api/site/members', { username: 'new_one', display_name: 'New One', password: 'new-pass-123' }, boss)).status).toBe(201)
+      const joeId = all.members.find((m: any) => m.username === 'joe_acct').id
+      expect((await call('POST', `/api/site/members/${joeId}`, { display_name: 'Joseph', password: 'reset-pass-9' }, boss)).ok).toBe(true)
+      expect((await call('GET', '/api/me', undefined, joe)).error?.code).toBe('PH_AUTH')
+      expect((await call('POST', '/api/me/signin', { username: 'joe_acct', password: 'reset-pass-9' })).ok).toBe(true)
+
+      // deletes need the name typed out
+      expect((await call('POST', `/api/site/members/${joeId}/delete`, { confirm: 'joe' }, boss)).status).toBe(400)
+      expect((await call('POST', `/api/site/members/${joeId}/delete`, { confirm: 'joe_acct' }, boss)).ok).toBe(true)
+      expect((await call('POST', `/api/site/members/${bossId}/delete`, { confirm: 'boss_acct' }, boss)).error?.code).toBe('PH_FORBIDDEN')
+      expect((await call('POST', `/api/site/clubs/${sunset.id}/delete`, { confirm: 'nope' }, boss)).status).toBe(400)
+      expect((await call('POST', `/api/site/clubs/${sunset.id}/delete`, { confirm: 'sunset-smash' }, boss)).ok).toBe(true)
+      expect((await call('GET', '/api/state', undefined, again.data.token)).error?.code).toBe('PH_AUTH')
+      all = (await call('GET', '/api/site', undefined, boss)).data
+      expect(all.clubs.map((c: any) => c.slug)).toEqual(['beach-club'])
+      expect(all.members.map((m: any) => m.username).sort()).toEqual(['boss_acct', 'new_one'])
+    } finally { SITE_ADMINS.delete(bossId) }
+  })
+})

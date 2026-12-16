@@ -17,16 +17,14 @@ import type { DB } from './db'
 import { OPS, createClub, type Ctx, type OpName } from './ops'
 import { accessCodes, auditLog, clubState, publicBoard, results } from './reads'
 import { handleMember } from './members'
-import { err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
+import { handleSite } from './site'
+import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
 const TOKEN_DAYS = 60
 /** Club sign-up limits. A request that sends the server's SETUP_KEY (if one is set) skips them. */
 export const SIGNUP_LIMITS = { perAddressPerDay: 3, allPerHour: 30 }
 const DAY = 864e5
-// Club links that would read like part of the app, so nobody can take them.
-const RESERVED_SLUGS = new Set(['api', 'app', 'admin', 'administrator', 'assets', 'auth', 'c', 'club', 'clubs', 'demo', 'help', 'history', 'login', 'new', 'official',
-  'picklehub', 'pickle-hub', 'play', 'players', 'rankings', 'root', 'settings', 'setup', 'signin', 'signup', 'static', 'support', 'system', 'test', 'www'])
 const STATUS: Record<PHError['code'], number> = {
   PH_AUTH: 401, PH_FORBIDDEN: 403, PH_NOT_FOUND: 404, PH_INVALID: 400, PH_CONFLICT: 409, PH_STALE: 409, PH_DUPLICATE_NAME: 409,
   PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503, PH_LIMIT: 429,
@@ -104,6 +102,11 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const board = await publicBoard(env.DB, pub[1], now, since && /^\d{1,12}$/.test(since) ? Number(since) : undefined)
       if (!board) throw err('PH_NOT_FOUND', 'This club has no public board.')
       return ok(board)
+    }
+
+    if (path === '/api/site' || path.startsWith('/api/site/')) {
+      const out = await handleSite(req, env.DB, path, now, (limit?: number) => body(req, limit))
+      return ok(out.data, out.status)
     }
 
     if (path.startsWith('/api/me') || path.startsWith('/api/clubs') || path === '/api/games' || path.startsWith('/api/checkin/') || path.startsWith('/api/photos/')) {

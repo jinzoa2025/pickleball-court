@@ -84,3 +84,10 @@ export async function row<T = Record<string, unknown>>(db: DB, sql: string, ...p
   return db.prepare(sql).bind(...params).first<T>()
 }
 export const st = (db: DB, sql: string, ...params: unknown[]): Stmt => db.prepare(sql).bind(...params)
+
+/** Player accounts that can see and change every club and account on the site. Only @christianb. */
+export const SITE_ADMINS = new Set(['16d0132e9e7ea4c9db172f6c1de3ccb6'])
+
+// Club links that would read like part of the app, so nobody can take them.
+export const RESERVED_SLUGS = new Set(['api', 'app', 'admin', 'administrator', 'me', 'find', 'q', 'site', 'assets', 'auth', 'c', 'club', 'clubs', 'demo', 'help', 'history', 'login', 'new', 'official',
+  'picklehub', 'pickle-hub', 'play', 'players', 'rankings', 'root', 'settings', 'setup', 'signin', 'signup', 'static', 'support', 'system', 'test', 'www'])

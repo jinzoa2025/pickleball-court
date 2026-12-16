@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Calendar, CalendarDays, Camera, Check, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
+import { Calendar, CalendarDays, Camera, Check, ChevronRight, ShieldCheck, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
 import { CourtScene } from '@/components/Court3DLazy'
 import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
 import { useAuth } from '@/lib/session'
@@ -35,6 +35,13 @@ export function MePage() {
   return (
     <AccountShell>
       <ProfileCard p={me.data.member} />
+      {me.data.site_admin && (
+        <Link to="/site" className="card mt-4 flex items-center gap-3 p-4 transition hover:border-lime/50">
+          <span className="flex size-10 items-center justify-center rounded-[var(--radius-card)] bg-lime/15 text-lime"><ShieldCheck size={20} aria-hidden /></span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold">Site admin</span><span className="block text-sm text-sub">Every club and account on PickleHub</span></span>
+          <ChevronRight size={18} className="text-mute" aria-hidden />
+        </Link>
+      )}
       <MyClubs />
       <Upcoming games={me.data.upcoming} />
       <h2 className="display mb-2 mt-6 text-2xl">Text and colours</h2>

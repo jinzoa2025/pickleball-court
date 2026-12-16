@@ -9,7 +9,7 @@ export interface MemberAuth { backend: Backend; token: string; expires_at: numbe
 export interface Profile { id: string; username: string; display_name: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null }
 export interface MyClub { club_id: string; slug: string; name: string; area: string | null; status: 'approved' | 'pending'; player_id: string | null; live_title: string | null; queue_state: string | null }
 export interface MyGame { id: string; club_id: string; slug: string; club_name: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null; going_count: number; i_am_going: boolean }
-export interface Me { member: Profile; clubs: MyClub[]; upcoming: MyGame[] }
+export interface Me { member: Profile; site_admin?: boolean; clubs: MyClub[]; upcoming: MyGame[] }
 
 const KEY = 'picklehub.member.v1'
 function load(): MemberAuth | null {
