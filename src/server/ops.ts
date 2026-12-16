@@ -331,6 +331,40 @@ export async function adjustRating(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** The words the admin's button sends, so a stray call can never wipe a club. */
+export const START_FRESH_CONFIRM = 'START FRESH'
+
+/**
+ * Start fresh: every player goes back to their starting rating, and every game, score and
+ * rating change in the club is cleared. Players, check-ins, photos, members and announcements stay.
+ * Anyone on a court goes back to the queue.
+ */
+export async function startFresh(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  if (a.confirm !== START_FRESH_CONFIRM) throw err('PH_INVALID', 'Please confirm before starting fresh.')
+  return mutate(ctx, 'startFresh', null, async club => {
+    const n = await row<{ games: number; changed: number }>(ctx.db,
+      'SELECT (SELECT COUNT(*) FROM matches WHERE club_id = ?) AS games, (SELECT COUNT(*) FROM players WHERE club_id = ? AND current_rating <> initial_rating) AS changed',
+      club.id, club.id)
+    const now = ctx.now()
+    const id = club.id
+    return {
+      stmts: [
+        st(ctx.db, 'DELETE FROM score_events WHERE club_id = ?', id),
+        st(ctx.db, 'DELETE FROM match_players WHERE club_id = ?', id),
+        st(ctx.db, 'DELETE FROM matches WHERE club_id = ?', id),
+        st(ctx.db, 'DELETE FROM match_proposals WHERE club_id = ?', id),
+        st(ctx.db, "DELETE FROM rating_history WHERE club_id = ? AND reason <> 'initial'", id),
+        st(ctx.db, 'UPDATE players SET current_rating = initial_rating, updated_at = ? WHERE club_id = ? AND current_rating <> initial_rating', now, id),
+        st(ctx.db, "UPDATE queue_entries SET state = CASE WHEN state IN ('reserved', 'playing') THEN 'waiting' ELSE state END, eligible_since = CASE WHEN state IN ('reserved', 'playing') THEN ? ELSE eligible_since END, games_played = 0, bypass_count = 0, total_wait_seconds = 0, reserved_match_id = NULL WHERE club_id = ?", now, id),
+        st(ctx.db, 'UPDATE sessions SET queue_revision = queue_revision + 1 WHERE club_id = ?', id),
+        audit(ctx, 'club.start_fresh', id, { games: n?.games ?? 0, ratings_reset: n?.changed ?? 0 }),
+      ],
+      result: { games_cleared: n?.games ?? 0, ratings_reset: n?.changed ?? 0 },
+    }
+  })
+}
+
 export async function archivePlayer(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'admin')
   const id = idArg(a.id, 'Player'), archived = bool(a.archived, 'Archived')
@@ -1006,7 +1040,7 @@ export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
 
 export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
-  registerPlayer, addPlayers, updatePlayer, adjustRating, archivePlayer, removePlayerPhoto, postAnnouncement, updateAnnouncement,
+  registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, archivePlayer, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember,
   checkIn, checkOut, setResting,

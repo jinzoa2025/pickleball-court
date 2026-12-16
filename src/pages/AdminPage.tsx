@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { MapPin, Pencil, Search, ShieldCheck, UserMinus } from 'lucide-react'
+import { MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus } from 'lucide-react'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
 import { Avatar, Button, Input, Segmented, Sheet, Spinner } from '@/components/ui'
@@ -45,7 +45,47 @@ export function AdminPage() {
         <DirectoryCard />
         <CodesCard role={auth.role} />
       </div>
+      <StartFresh players={active.length} />
     </div>
+  )
+}
+
+/** After testing, put every rating back to the start and clear the games. Players and their photos stay. */
+function StartFresh({ players }: { players: number }) {
+  const { run, pending } = useOp()
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="card mt-8 p-4">
+      <h2 className="display text-[1.25rem]">Start fresh</h2>
+      <p className="mt-1 text-sm text-sub">Done testing? Put every rating back to where it started and clear all games.</p>
+      <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}><RotateCcw size={16} />Start fresh</Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Start fresh?"
+        footer={<>
+          <Button variant="ghost" className="flex-1" onClick={() => setOpen(false)}>Keep everything</Button>
+          <Button variant="danger" className="flex-1" busy={pending} onClick={async () => {
+            if (await run('startFresh', { confirm: 'START FRESH' }, { success: 'Fresh start. Every rating is back to the start.' })) setOpen(false)
+          }}><RotateCcw size={16} />Yes, start fresh</Button>
+        </>}>
+        <div className="space-y-3 text-sm">
+          <div>
+            <div className="font-semibold">This clears</div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sub">
+              <li>Every rating goes back to its starting number.</li>
+              <li>All games, scores and history are removed.</li>
+              <li>Games on court now stop, and those players go back to the queue.</li>
+            </ul>
+          </div>
+          <div>
+            <div className="font-semibold">This stays</div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sub">
+              <li>All {players} players, their photos and who is checked in.</li>
+              <li>Members, announcements and club settings.</li>
+            </ul>
+          </div>
+          <p className="rounded-lg bg-err/10 px-3 py-2 font-medium text-err">You can't undo this.</p>
+        </div>
+      </Sheet>
+    </section>
   )
 }
 

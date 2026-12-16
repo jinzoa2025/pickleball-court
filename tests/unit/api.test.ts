@@ -317,6 +317,44 @@ describe('formats and ratings', () => {
   })
 })
 
+describe('start fresh', () => {
+  it('puts ratings back, clears every game, and sends players on court back to the queue', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['L1', 'male', 1500], ['L2', 'male', 1500], ['H1', 'male', 1700], ['H2', 'male', 1700]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of Object.values(ids)) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const p = await op(owner, 'manualProposal', { session_id: sid, team_a: [ids.L1, ids.L2], team_b: [ids.H1, ids.H2], reason: 'Test' })
+    const m = await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })
+    let v = 0
+    for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
+    expect((await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })).ok).toBe(true)
+    await op(owner, 'adjustRating', { player_id: ids.H1, rating: 1900, reason: 'Testing the app' })
+    // a second game still on court
+    const p2 = await op(owner, 'generateProposal', { session_id: sid })
+    const m2 = await op(owner, 'assignMatch', { proposal_id: p2.data.id, session_court_id: court })
+    expect(m2.ok, JSON.stringify(m2)).toBe(true)
+
+    const no = await op(owner, 'startFresh', {})
+    expect(no.ok).toBe(false)
+    const yes = await op(owner, 'startFresh', { confirm: 'START FRESH' })
+    expect(yes.ok, JSON.stringify(yes)).toBe(true)
+    expect(yes.data).toEqual({ games_cleared: 2, ratings_reset: 4 })
+
+    const s = await state(owner)
+    expect(Object.fromEntries(s.players.map((x: any) => [x.display_name, x.current_rating]))).toEqual({ L1: 1500, L2: 1500, H1: 1700, H2: 1700 })
+    expect(s.live.matches).toEqual([])
+    expect(s.live.match_players).toEqual([])
+    expect(s.live.queue.map((q: any) => q.state).sort()).toEqual(['waiting', 'waiting', 'waiting', 'waiting'])
+    expect(s.live.queue.every((q: any) => q.games_played === 0)).toBe(true)
+    const r = await call('GET', `/api/results?player=${ids.H1}`, undefined, owner)
+    expect(r.data.rating_history.map((h: any) => h.reason)).toEqual(['initial'])
+    // the club can play again straight away
+    const p3 = await op(owner, 'generateProposal', { session_id: sid })
+    expect((await op(owner, 'assignMatch', { proposal_id: p3.data.id, session_court_id: court })).ok).toBe(true)
+  })
+})
+
 describe('club announcements', () => {
   it('posts, pins, removes, keeps other settings, and players can read them', async () => {
     const { owner } = await newClub()
