@@ -118,7 +118,10 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
   return (
     <article ref={ref} key={arrive} className={`card relative overflow-hidden ${arrive ? 'court-arrive' : ''} ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-1.5 sm:px-3.5 sm:py-2">
-        <h3 className="display flex-1 text-[1.1875rem]">{court.name}</h3>
+        <h3 className="display text-[1.1875rem]">{court.name}</h3>
+        <span className="flex-1">{match && tracking && !done && (
+          <span key={scoreCall(serve!, sa, sb)} className="serve-in tnum inline-flex items-center rounded-[6px] border border-lime/40 bg-lime/10 px-2 py-0.5 text-[0.9375rem] font-extrabold leading-none tracking-wide text-lime" title="Score call: server score, receiver score, serve number" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}>{scoreCall(serve!, sa, sb).split('-').join(' - ')}</span>
+        )}</span>
         {match ? (
           <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-wider text-lime">
             <span className="live-dot size-1.5 rounded-full bg-lime" />{match.status === 'assigned' ? 'Starting' : 'Live'} · {minutes(now - (match.started_at ?? match.assigned_at))}
@@ -139,17 +142,13 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
-                    {tracking && serve!.team === t && <span key={`${serve!.team}${serve!.num}`} className="serve-in flex items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.5625rem] font-bold uppercase tracking-wider text-lime"><PickleBall size={10} />Serving · {serve!.num === 1 ? '1st' : '2nd'} server</span>}
+                    {tracking && serve!.team === t && <span key={`${serve!.team}${serve!.num}`} className="serve-in flex items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.5625rem] font-bold uppercase tracking-wider text-lime"><PickleBall size={10} />{serve!.num === 1 ? '1st' : '2nd'} serve</span>}
                   </div>
-                  {teams[t].map(p => {
-                    const serving = tracking && serve!.player === p.id
-                    return (
-                      <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
-                        <span title={p.display_name} className={`min-w-0 truncate text-[0.8125rem] leading-tight sm:text-[0.875rem] ${serving ? 'font-bold' : 'font-medium'}`}>{p.display_name}</span>
-                        {serving && <span key={`${serve!.team}${serve!.num}${p.id}`} className="serve-in flex shrink-0 items-center text-lime" title="Serving now" aria-label="Serving now"><PickleBall size={13} /></span>}
-                      </div>
-                    )
-                  })}
+                  {teams[t].map(p => (
+                    <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
+                      <span title={p.display_name} className="min-w-0 truncate text-[0.8125rem] font-medium leading-tight sm:text-[0.875rem]">{p.display_name}</span>
+                    </div>
+                  ))}
                 </div>
                 {canScore && (
                   <button aria-label={`Take a point from Team ${t}`} disabled={busy === 'save' || score === 0} onClick={() => point(t, -1)}
@@ -157,7 +156,7 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                 )}
                 <output aria-label={`Team ${t} score`} className="display tnum w-11 shrink-0 text-center text-[2.25rem] leading-none sm:w-[52px] sm:text-[2.5rem]"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
                 {canScore && (tracking && serve!.team !== t ? (
-                  <button aria-label={`Team ${t} won the rally. ${serve!.num === 1 ? 'Second server.' : 'Side out.'}`} title={serve!.num === 1 ? 'Won the rally: second server' : 'Won the rally: side out'}
+                  <button aria-label={`Team ${t} won the rally. ${serve!.num === 1 ? '2nd serve.' : 'Side out.'}`} title={serve!.num === 1 ? 'Won the rally: 2nd serve' : 'Won the rally: side out'}
                     disabled={busy === 'save' || done} onClick={() => rally(t)}
                     className="tap-press relative flex size-11 shrink-0 sm:size-12 touch-manipulation flex-col items-center justify-center overflow-hidden rounded-[var(--radius-btn)] border-2 border-lime/60 bg-surf text-lime disabled:opacity-30">
                     {tap[t] > 0 && <span key={tap[t]} aria-hidden className="tap-ring absolute inset-0 rounded-[inherit]" />}
@@ -177,7 +176,6 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
           )}
           <div className="flex items-center gap-2 pt-1">
             <p className={`flex-1 text-[0.8125rem] ${done ? 'font-semibold text-lime' : 'text-sub'}`}>
-              {tracking && !done && <span className="tnum mr-1.5 rounded-[4px] bg-ink/6 px-1.5 py-0.5 font-bold text-ink" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}>{scoreCall(serve!, sa, sb)}</span>}
               {scoreStatus(sa, sb, match.target_points)}</p>
             {canScore && done && <Button size="sm" busy={busy === 'save' || saving} onClick={finish}><Check size={16} />Save result</Button>}
           </div>
@@ -253,7 +251,7 @@ function ServeChooser({ serve, teams, busy, onSet }: { serve: Serve; teams: { A:
   return (
     <div className="card mb-2 p-3">
       <div className="mb-2 flex items-center justify-between gap-2"><span className="text-sm font-semibold">Who is serving?</span>
-        <div className="w-40"><Segmented label="Server number" value={num} onChange={setNum} options={[{ value: '1', label: 'Server 1' }, { value: '2', label: 'Server 2' }]} /></div></div>
+        <div className="w-40"><Segmented label="Serve number" value={num} onChange={setNum} options={[{ value: '1', label: '1st serve' }, { value: '2', label: '2nd serve' }]} /></div></div>
       <div className="grid grid-cols-2 gap-1.5">
         {(['A', 'B'] as const).flatMap(t => teams[t].map(p => {
           const on = serve.player === p.id && serve.num === Number(num)
