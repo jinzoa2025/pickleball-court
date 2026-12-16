@@ -98,7 +98,7 @@ export function PlayPage() {
             <span className="flex items-center gap-1" title="Players here" aria-label={`${present} players here`}><Users size={13} />{present}</span>
             <span className="flex items-center gap-1 font-semibold text-lime" title="Waiting" aria-label={`${waiting} waiting`}><Hourglass size={13} />{waiting}</span>
             <span className="flex items-center gap-1" title="Courts in use" aria-label={`${liveMatches.length} of ${openCourts.length} courts in use`}><LayoutGrid size={13} />{liveMatches.length}/{openCourts.length}</span>
-            <span className="flex items-center gap-1" title="Games played" aria-label={`${doneHere} games played`}><Trophy size={13} />{doneHere}</span>
+            <span className="flex items-center gap-1" title="Games played" aria-label={`${doneHere} ${doneHere === 1 ? "game" : "games"} played`}><Trophy size={13} />{doneHere}</span>
           </div>
         </div>
         <NewsButton s={s} />
