@@ -176,6 +176,7 @@ html[data-theme="light"] .side-nav {
   --color-lime: #F1D58A;
   --color-on-lime: #123F2B;
   --shadow-glow: inset 3px 0 0 #E2BE62;
+  color: var(--color-ink);
   background: linear-gradient(180deg, #164B33 0%, #0F3424 100%);
   border-right: 0;
 }
