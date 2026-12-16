@@ -173,17 +173,17 @@ function MergeTwice({ players, members }: { players: PlayerRow[]; members: ClubM
   })()
   const byId = new Map(players.map(p => [p.id, p]))
   const accountOf = (id: string) => members.find(m => m.player_id === id)
-  const start = (a = '', b = '') => {
+  const choose = (a: string, b: string) => {
     setPair([a, b])
     const pa = byId.get(a), pb = byId.get(b)
-    const best = pa && pb ? (pb.ranked_games > pa.ranked_games ? pb : pa) : undefined
+    const best = pa && pb && a !== b ? (pb.ranked_games > pa.ranked_games ? pb : pa) : undefined
     setKeep(best?.id ?? '')
     setAccount('')
-    setOpen(true)
   }
+  const start = (a = '', b = '') => { choose(a, b); setOpen(true) }
   const [a, b] = pair.map(id => byId.get(id))
   const both = a && b && a.id !== b.id ? [a, b] : null
-  const drop = both?.find(p => p.id !== keep)
+  const drop = keep ? both?.find(p => p.id !== keep) : undefined
   const accts = both ? both.map(p => accountOf(p.id)).filter((m): m is ClubMember => !!m) : []
   const stay = account || (keep ? accountOf(keep)?.id : '') || accts[0]?.id || ''
   const save = async () => {
@@ -211,7 +211,7 @@ function MergeTwice({ players, members }: { players: PlayerRow[]; members: ClubM
           <div className="grid grid-cols-2 gap-2">
             {[0, 1].map(i => (
               <label key={i}><span className="text-xs text-sub">Entry {i + 1}</span>
-                <Select value={pair[i]} onChange={e => { const n: [string, string] = [...pair]; n[i] = e.target.value; setPair(n); setKeep(''); setAccount('') }}>
+                <Select value={pair[i]} onChange={e => { const n: [string, string] = [...pair]; n[i] = e.target.value; choose(n[0], n[1]) }}>
                   <option value="">Choose…</option>
                   {players.map(p => <option key={p.id} value={p.id}>{p.display_name} · {p.current_rating}</option>)}
                 </Select>
