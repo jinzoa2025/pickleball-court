@@ -93,7 +93,7 @@ export function GamesBoard() {
                       <Link to={`/c/${g.slug}`} className="card flex items-center gap-3 p-3 transition hover:border-lime/50">
                         <span className="tnum w-16 shrink-0 text-center">
                           <span className="block text-sm font-semibold">{endTime(g.scheduled_at)}</span>
-                          {g.planned_end && <span className="block text-[11px] text-mute">to {endTime(g.planned_end)}</span>}
+                          {g.planned_end && <span className="block text-[0.6875rem] text-mute">to {endTime(g.planned_end)}</span>}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-semibold">{g.title}</span>

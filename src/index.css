@@ -24,6 +24,12 @@
   --color-team-b-ink: #A9CBF2;
   --color-err: #FFB29E;
   --color-warn: #F5D27A;
+  --color-on-lime: #0B1A06;
+  --color-err-bg: #2a1712;
+  --color-warn-bg: #2a2410;
+  --color-info-bg: #14200f;
+  --color-team-a-line: #2f6146;
+  --color-team-b-line: #33547a;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Saira Condensed", "Inter", ui-sans-serif, sans-serif;
   --radius-card: 8px;
@@ -39,12 +45,12 @@
   :focus-visible { outline: 2px solid var(--color-lime); outline-offset: 2px; }
   button, [role="button"] { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
-  input, select, textarea { font-size: 16px; }
+  input, select, textarea { font-size: max(16px, 1rem); }
 }
 
 @utility tnum { font-variant-numeric: tabular-nums; }
 @utility display { font-family: var(--font-display); font-weight: 800; letter-spacing: .01em; text-transform: uppercase; line-height: .95; }
-@utility eyebrow { font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-lime); }
+@utility eyebrow { font-family: var(--font-display); font-weight: 700; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--color-lime); }
 @utility card { background: var(--color-surf); border: 1px solid var(--color-line); border-radius: var(--radius-card); }
 @utility safe-b { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
 @utility safe-t { padding-top: max(env(safe-area-inset-top), 0px); }
@@ -67,7 +73,7 @@
 .draw-check { stroke-dasharray: 48; animation: ph-check .5s .2s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .live-dot, .sheet-in, .fade-in, .score-pop, .rise-in, .rise-in-2, .rise-in-3, .glow-pulse, .draw-check { animation: none; } }
 
-.hero-shade { background: linear-gradient(90deg, rgba(6,12,9,.96) 0%, rgba(6,12,9,.78) 42%, rgba(6,12,9,.15) 100%), linear-gradient(0deg, rgba(6,12,9,.9) 0%, rgba(6,12,9,0) 55%); }
+.hero-shade { background: linear-gradient(90deg, color-mix(in srgb, var(--color-bg) 96%, transparent) 0%, color-mix(in srgb, var(--color-bg) 78%, transparent) 42%, color-mix(in srgb, var(--color-bg) 15%, transparent) 100%), linear-gradient(0deg, color-mix(in srgb, var(--color-bg) 90%, transparent) 0%, transparent 55%); }
 .score-pop { transition: transform .12s ease; }
 .score-pop:active { transform: scale(.94); }
 
@@ -81,3 +87,38 @@
 }
 .court-ball { animation: court-rally 3.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .court-ball { animation: none; transform: translate(200px, 20px); } }
+
+/* ---- Light look: light background, dark text, deep green accent. The default on new phones. ---- */
+html[data-theme="light"] {
+  color-scheme: light;
+  --color-bg: #F4F6F1;
+  --color-nav: #FFFFFF;
+  --color-surf: #FFFFFF;
+  --color-elev: #EAF0E5;
+  --color-line: #C3CEBF;
+  --color-lime: #2A6410;
+  --color-lime-dim: #4C7D2C;
+  --color-on-lime: #FFFFFF;
+  --color-ink: #0F1A13;
+  --color-sub: #33443A;
+  --color-mute: #4F5F55;
+  --color-team-a: #DDF0E3;
+  --color-team-b: #DCE8F7;
+  --color-team-a-ink: #175230;
+  --color-team-b-ink: #1A4A82;
+  --color-team-a-line: #8FC4A3;
+  --color-team-b-line: #94B4DE;
+  --color-err: #A8231B;
+  --color-warn: #7A4F00;
+  --color-err-bg: #FDECEA;
+  --color-warn-bg: #FFF3D1;
+  --color-info-bg: #ECF5E2;
+  --shadow-glow: 0 0 0 2px rgba(42, 100, 16, .28);
+  --shadow-sheet: 0 -10px 30px rgba(15, 26, 19, .18);
+}
+html[data-theme="light"] .card { box-shadow: 0 1px 2px rgba(15, 26, 19, .06); }
+
+/* ---- Bigger text: everything sized in rem grows, and headings use plain letters instead of tall capitals. ---- */
+html[data-size="large"] { font-size: 112.5%; }
+html[data-size="large"] .display { font-family: var(--font-sans); font-weight: 700; text-transform: none; letter-spacing: -.01em; line-height: 1.1; }
+html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing: .04em; font-size: .8rem; }

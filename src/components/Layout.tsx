@@ -35,17 +35,17 @@ export function Layout() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
-        <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[22px]">PickleHub</span></div>
+        <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[1.375rem]">PickleHub</span></div>
         <nav aria-label="Main" className="flex flex-col gap-1">
           {nav.map(({ to, label, icon: I }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-white/5 hover:text-ink'}`}>
+            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-ink/5 hover:text-ink'}`}>
               <I size={19} aria-hidden />{label}
             </NavLink>
           ))}
         </nav>
         <div className="mt-6 flex flex-col gap-1 border-t border-line pt-4">
-          <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium text-sub hover:bg-white/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
-          <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[15px] font-medium text-sub hover:bg-white/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
+          <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
+          <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
         </div>
         <div className="mt-auto px-2 text-xs text-mute">
           <div className="truncate text-sub">{name}</div>
@@ -57,16 +57,16 @@ export function Layout() {
         <header className="safe-t sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md lg:hidden">
           <div className="flex h-14 items-center gap-2.5 px-4">
             <Logo size={28} />
-            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{name}</span>
-            {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
+            <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{name}</span>
+            {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
             <Link to="/me" aria-label="My profile" className="-mr-2 flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><UserRound size={21} /></Link>
           </div>
         </header>
         {auth?.backend === 'demo' && (
-          <div className="flex items-center gap-2 border-b border-line bg-[#14200f] px-4 py-2 text-xs text-[#d8eeb0]"><FlaskConical size={14} aria-hidden />Demo data on this device. Nothing is sent to a server.</div>
+          <div className="flex items-center gap-2 border-b border-line bg-info-bg px-4 py-2 text-xs text-ink"><FlaskConical size={14} aria-hidden />Demo data on this device. Nothing is sent to a server.</div>
         )}
         {!online && (
-          <div role="status" className="flex items-center gap-2 border-b border-warn/30 bg-[#2a2410] px-4 py-2 text-xs text-warn"><WifiOff size={14} aria-hidden />You are offline. You can look around, and changes wait until you reconnect.</div>
+          <div role="status" className="flex items-center gap-2 border-b border-warn/30 bg-warn-bg px-4 py-2 text-xs text-warn"><WifiOff size={14} aria-hidden />You are offline. You can look around, and changes wait until you reconnect.</div>
         )}
         <main className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 lg:px-8 lg:pb-12 lg:pt-7">
           <Outlet />
@@ -76,7 +76,7 @@ export function Layout() {
       <nav aria-label="Main" className="safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
         <div className={`mx-auto grid max-w-md ${nav.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
           {nav.map(({ to, label, icon: I }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
+            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
               {({ isActive }) => (<>
                 <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden /></span>{label}
               </>)}

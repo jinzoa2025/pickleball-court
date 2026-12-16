@@ -62,7 +62,7 @@ export function CheckinPage() {
       {done ? (
         <div className="text-center">
           <p className="eyebrow rise-in">{done.session}</p>
-          <h1 className="display rise-in mt-1 text-[48px] leading-none">{done.state === 'waiting' ? "You're in the queue" : done.state === 'resting' ? 'You are resting' : "You're checked in"}</h1>
+          <h1 className="display rise-in mt-1 text-[3rem] leading-none">{done.state === 'waiting' ? "You're in the queue" : done.state === 'resting' ? 'You are resting' : "You're checked in"}</h1>
           <p className="rise-in-2 mt-3 text-lg text-sub">
             {done.state !== 'waiting' ? 'You were already here.' : done.ahead === 0 ? 'You are first in line. Get your paddle ready.' : `${done.ahead} ${done.ahead === 1 ? 'player is' : 'players are'} ahead of you.`}
           </p>
@@ -70,7 +70,7 @@ export function CheckinPage() {
         </div>
       ) : !member ? (
         <>
-          <div className="mb-4 flex items-center gap-3"><QrCode size={28} className="text-lime" aria-hidden /><div><h1 className="display text-[32px] leading-none">Check in to play</h1><p className="mt-1 text-sm text-sub">Sign in once, then you go straight into the queue.</p></div></div>
+          <div className="mb-4 flex items-center gap-3"><QrCode size={28} className="text-lime" aria-hidden /><div><h1 className="display text-[2rem] leading-none">Check in to play</h1><p className="mt-1 text-sm text-sub">Sign in once, then you go straight into the queue.</p></div></div>
           <AccountForm />
         </>
       ) : busy ? <Spinner label="Checking you in" /> : err ? (

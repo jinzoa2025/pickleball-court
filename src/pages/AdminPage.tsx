@@ -26,20 +26,20 @@ export function AdminPage() {
   return (
     <div>
       <div className="eyebrow flex items-center gap-1.5"><ShieldCheck size={13} aria-hidden />{s.club.name}</div>
-      <h1 className="display text-[38px]">Club admin</h1>
+      <h1 className="display text-[2.375rem]">Club admin</h1>
       <p className="text-sm text-sub">Signed in as {auth.label} ({auth.role}).</p>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {stats.map(x => (
           <div key={x.label} className="card px-3 py-2.5">
-            <div className={`display tnum text-[28px] leading-none ${x.hot ? 'text-lime' : ''}`}>{x.n}</div>
-            <div className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-sub">{x.label}</div>
+            <div className={`display tnum text-[1.75rem] leading-none ${x.hot ? 'text-lime' : ''}`}>{x.n}</div>
+            <div className="mt-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-sub">{x.label}</div>
           </div>
         ))}
       </div>
       <JoinRequests s={s} />
       <AppMembers members={s.members} />
       <Roster players={s.players} />
-      <h2 className="display mt-8 text-[24px]">Club details</h2>
+      <h2 className="display mt-8 text-[1.5rem]">Club details</h2>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <ClubCard />
         <DirectoryCard />
@@ -54,7 +54,7 @@ function AppMembers({ members }: { members: ClubMember[] }) {
   const [gone, setGone] = useState<ClubMember | null>(null)
   return (
     <section className="card mt-4 p-3">
-      <h2 className="display px-1 text-[20px]">Players with the app <span className="tnum text-lime">{members.length}</span></h2>
+      <h2 className="display px-1 text-[1.25rem]">Players with the app <span className="tnum text-lime">{members.length}</span></h2>
       <p className="px-1 text-xs text-sub">They joined with their own player account. Removing someone takes them out of the club and signs them out here. Their games stay in history.</p>
       {!members.length ? <p className="px-1 py-4 text-sm text-mute">Nobody has joined with the app yet. Turn on club search or show the check-in QR code at the courts.</p> : (
         <ul className="mt-2 divide-y divide-line">
@@ -86,7 +86,7 @@ function Roster({ players }: { players: PlayerRow[] }) {
   const list = players.filter(p => (show === 'active' ? !p.archived_at : !!p.archived_at) && p.display_name.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <section className="card mt-4 p-3">
-      <h2 className="display px-1 text-[20px]">Roster</h2>
+      <h2 className="display px-1 text-[1.25rem]">Roster</h2>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" aria-hidden />
@@ -99,7 +99,7 @@ function Roster({ players }: { players: PlayerRow[] }) {
           {list.map(p => (
             <li key={p.id} className="flex items-center gap-2 py-2">
               <Avatar name={p.display_name} photo={p.photo_key} size={36} />
-              <Link to={`/players/${p.id}`} className="min-w-0 flex-1 truncate text-[15px] font-medium hover:text-lime">{p.display_name}</Link>
+              <Link to={`/players/${p.id}`} className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium hover:text-lime">{p.display_name}</Link>
               <span className="tnum w-12 text-right text-sm text-sub">{p.current_rating}</span>
               <Button size="sm" variant="ghost" aria-label={`Edit ${p.display_name}`} onClick={() => setEdit(p)}><Pencil size={15} /></Button>
               <ArchiveButton player={p} />

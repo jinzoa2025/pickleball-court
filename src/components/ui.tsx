@@ -8,14 +8,14 @@ import { asset } from '@/lib/format'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-lime text-[#0B1A06] font-semibold hover:brightness-105 shadow-[0_0_18px_rgba(210,248,117,.18)]',
+  primary: 'bg-lime text-on-lime font-semibold hover:brightness-105 shadow-[0_0_18px_rgba(210,248,117,.18)]',
   secondary: 'bg-elev text-ink border border-line hover:border-lime/50',
-  ghost: 'text-sub hover:text-ink hover:bg-white/5',
-  danger: 'bg-[#3a1d16] text-err border border-err/30 hover:border-err/60',
+  ghost: 'text-sub hover:text-ink hover:bg-ink/5',
+  danger: 'bg-err-bg text-err border border-err/30 hover:border-err/60',
 }
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; size?: 'md' | 'sm' | 'lg' }>(
   function Button({ variant = 'primary', busy, size = 'md', className = '', children, disabled, ...rest }, ref) {
-    const sz = size === 'sm' ? 'min-h-9 px-3 text-sm' : size === 'lg' ? 'min-h-13 px-5 text-base' : 'min-h-11 px-4 text-[15px]'
+    const sz = size === 'sm' ? 'min-h-9 px-3 text-sm' : size === 'lg' ? 'min-h-13 px-5 text-base' : 'min-h-11 px-4 text-[0.9375rem]'
     return (
       <button ref={ref} {...rest} disabled={disabled || busy}
         className={`inline-flex select-none items-center justify-center gap-2 rounded-[6px] transition disabled:opacity-45 ${sz} ${VARIANT[variant]} ${className}`}>
@@ -28,7 +28,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 export function IconButton({ label, children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button aria-label={label} title={label} {...rest}
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[6px] text-sub transition hover:bg-white/5 hover:text-ink disabled:opacity-40 ${className}`}>
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[6px] text-sub transition hover:bg-ink/5 hover:text-ink disabled:opacity-40 ${className}`}>
       {children}
     </button>
   )
@@ -53,7 +53,7 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
       <div ref={box} className={`sheet-in relative flex max-h-[92dvh] w-full flex-col rounded-t-[14px] border border-line bg-surf shadow-[var(--shadow-sheet)] lg:rounded-[12px] ${wide ? 'lg:max-w-2xl' : 'lg:max-w-lg'}`}>
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line lg:hidden" aria-hidden />
         <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-3">
-          <h2 id={id} className="display text-[22px]">{title}</h2>
+          <h2 id={id} className="display text-[1.375rem]">{title}</h2>
           <IconButton label="Close" data-close onClick={onClose}><X size={20} /></IconButton>
         </div>
         <div className="flex-1 overflow-y-auto px-5 pb-5">{children}</div>
@@ -65,14 +65,14 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13px] font-medium text-sub">{label}</span>
+      <span className="mb-1.5 block text-[0.9375rem] font-semibold text-ink">{label}</span>
       {children}
-      {hint && !error && <span className="mt-1 block text-xs text-mute">{hint}</span>}
-      {error && <span className="mt-1 block text-xs text-err">{error}</span>}
+      {hint && !error && <span className="mt-1 block text-sm text-mute">{hint}</span>}
+      {error && <span className="mt-1 block text-sm text-err">{error}</span>}
     </label>
   )
 }
-const inputCls = 'w-full min-h-11 rounded-[6px] border border-line bg-bg px-3 text-ink placeholder:text-mute focus:border-lime/70 focus:outline-none'
+const inputCls = 'w-full min-h-12 rounded-[6px] border border-line bg-bg px-3 text-ink placeholder:text-mute focus:border-lime/70 focus:outline-none'
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className = '', ...p }, ref) {
   return <input ref={ref} {...p} className={`${inputCls} ${className}`} />
 })
@@ -86,7 +86,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
     <div role="radiogroup" aria-label={label} className="flex rounded-[6px] border border-line bg-bg p-1">
       {options.map(o => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={`min-h-9 flex-1 rounded-[4px] px-2 text-[13px] font-medium transition ${value === o.value ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:text-ink'}`}>
+          className={`min-h-9 flex-1 rounded-[4px] px-2 text-[0.8125rem] font-medium transition ${value === o.value ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:text-ink'}`}>
           {o.label}
         </button>
       ))}
@@ -98,7 +98,7 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
   return (
     <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
       className="flex min-h-11 w-full items-center justify-between gap-4 text-left disabled:opacity-50">
-      <span><span className="block text-[15px] text-ink">{label}</span>{hint && <span className="block text-xs text-mute">{hint}</span>}</span>
+      <span><span className="block text-[0.9375rem] text-ink">{label}</span>{hint && <span className="block text-xs text-mute">{hint}</span>}</span>
       <span className={`relative h-7 w-12 shrink-0 rounded-full border transition ${checked ? 'border-lime/60 bg-lime/25' : 'border-line bg-bg'}`}>
         <span className={`absolute top-0.5 size-[22px] rounded-full transition-all ${checked ? 'left-[22px] bg-lime' : 'left-0.5 bg-sub'}`} />
       </span>
@@ -170,8 +170,8 @@ export function Empty({ title, body, image, children }: { title: string; body?: 
 export function Stat({ label, value, accent }: { label: string; value: ReactNode; accent?: boolean }) {
   return (
     <div className="card px-3 py-2.5">
-      <div className={`display tnum text-[28px] ${accent ? 'text-lime' : ''}`}>{value}</div>
-      <div className="mt-0.5 text-[11px] font-medium uppercase tracking-[.08em] text-sub">{label}</div>
+      <div className={`display tnum text-[1.75rem] ${accent ? 'text-lime' : ''}`}>{value}</div>
+      <div className="mt-0.5 text-[0.6875rem] font-medium uppercase tracking-[.08em] text-sub">{label}</div>
     </div>
   )
 }
@@ -179,7 +179,7 @@ export function Stat({ label, value, accent }: { label: string; value: ReactNode
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-2.5 mt-7 flex min-h-9 items-center justify-between gap-3">
-      <h2 className="display text-[20px] text-ink">{children}</h2>
+      <h2 className="display text-[1.25rem] text-ink">{children}</h2>
       {action}
     </div>
   )

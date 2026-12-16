@@ -40,7 +40,14 @@ export function requireRole(ctx: Ctx, min: Role) {
 }
 
 export function clubSettings(club: { settings: string }): Omit<Settings, 'club_id'> {
-  return { ...DEFAULT_SETTINGS, ...parse<Partial<Settings>>(club.settings, {}) }
+  // the invite key lives in the same JSON, but only admins ever see it
+  const { invite_key: _k, ...rest } = parse<Partial<Settings> & { invite_key?: unknown }>(club.settings, {})
+  return { ...DEFAULT_SETTINGS, ...rest }
+}
+/** The secret in the club's invite link. Anyone who opens that link can see the club's games and join without waiting. */
+export function inviteKeyOf(club: { settings: string }): string | null {
+  const k = parse<{ invite_key?: unknown }>(club.settings, {}).invite_key
+  return typeof k === 'string' && /^[a-z0-9]{12}$/.test(k) ? k : null
 }
 export function sessionCfg(club: { settings: string }, s: { config: string }): MatchConfig & { k_factor: number; min_rank_games: number } {
   return { ...clubSettings(club), ...parse<Partial<MatchConfig>>(s.config, {}) }
@@ -175,7 +182,8 @@ export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
       next[k] = v
     }
     const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => cur[k] !== v))
-    return { stmts: [st(ctx.db, 'UPDATE clubs SET settings = ? WHERE id = ?', JSON.stringify(next), club.id), audit(ctx, 'settings.update', club.id, changed)], result: next }
+    const invite = inviteKeyOf(club)
+    return { stmts: [st(ctx.db, 'UPDATE clubs SET settings = ? WHERE id = ?', JSON.stringify(invite ? { ...next, invite_key: invite } : next), club.id), audit(ctx, 'settings.update', club.id, changed)], result: next }
   })
 }
 
@@ -392,6 +400,18 @@ export async function startScheduled(ctx: Ctx, a: Record<string, unknown>) {
         ...await courtStmts(ctx, club, id, courtCount), audit(ctx, 'session.start', id, { title: s.title })],
       result: { id },
     }
+  })
+}
+
+/** The club's invite link for group chats. A new one stops the old link from working. */
+export async function inviteLink(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const renew = a.renew === true
+  return mutate(ctx, 'inviteLink', null, async club => {
+    const cur = inviteKeyOf(club)
+    if (cur && !renew) return { stmts: [], result: { key: cur } }
+    const key = newCheckinKey()
+    return { stmts: [st(ctx.db, "UPDATE clubs SET settings = json_set(settings, '$.invite_key', ?) WHERE id = ?", key, club.id), audit(ctx, cur ? 'invite.renew' : 'invite.create', club.id, {})], result: { key } }
   })
 }
 
@@ -882,7 +902,7 @@ export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
   registerPlayer, updatePlayer, adjustRating, archivePlayer,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
-  scheduleSession, cancelScheduled, startScheduled, checkinLink, decideJoin, removeMember,
+  scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember,
   checkIn, checkOut, setResting,
   generateProposal, manualProposal, assignMatch, recordScore, finalizeMatch, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>

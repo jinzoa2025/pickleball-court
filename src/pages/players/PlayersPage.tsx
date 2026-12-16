@@ -28,7 +28,7 @@ export function PlayersPage() {
   return (
     <div>
       <div className="flex items-end justify-between gap-3">
-        <div><div className="eyebrow">Roster</div><h1 className="display text-[38px]">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
+        <div><div className="eyebrow">Roster</div><h1 className="display text-[2.375rem]">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
         {scorer && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add</Button>}
       </div>
       {can(auth?.role, 'admin') && <JoinRequests s={s} />}
@@ -47,14 +47,14 @@ export function PlayersPage() {
         <ul className="card mt-4 divide-y divide-line">
           {list.map(p => (
             <li key={p.id}>
-              <Link to={`/players/${p.id}`} className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-white/[.03]">
+              <Link to={`/players/${p.id}`} className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-ink/[.04]">
                 <Avatar name={p.display_name} photo={p.photo_key} size={38} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 truncate text-[15px] font-medium">{p.display_name}{p.has_account && <span title="Has a player account" className="rounded-[4px] bg-lime/10 px-1 text-[10px] font-bold uppercase text-lime">App</span>}</div>
+                  <div className="flex items-center gap-1.5 truncate text-[0.9375rem] font-medium">{p.display_name}{p.has_account && <span title="Has a player account" className="rounded-[4px] bg-lime/10 px-1 text-[0.625rem] font-bold uppercase text-lime">App</span>}</div>
                   <div className="tnum text-xs text-sub">{p.ranked_wins}–{p.ranked_games - p.ranked_wins} ranked · {p.ranked_games < minGames ? `${minGames - p.ranked_games} to ranking` : `${pct(p.ranked_games ? (p.ranked_wins / p.ranked_games) * 100 : null)} wins`}</div>
                 </div>
                 <div className="text-right">
-                  <div className="display tnum text-[22px]">{p.current_rating}</div>
+                  <div className="display tnum text-[1.375rem]">{p.current_rating}</div>
                   <DivisionBadge rating={p.current_rating} size="sm" />
                 </div>
               </Link>
@@ -96,14 +96,14 @@ export function PlayerProfile() {
         <div className="relative flex items-center gap-4">
           <Avatar name={p.display_name} photo={p.photo_key} size={64} />
           <div className="min-w-0 flex-1">
-            <h1 className="display truncate text-[32px]">{p.display_name}</h1>
+            <h1 className="display truncate text-[2rem]">{p.display_name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-sub">
               <DivisionBadge rating={p.current_rating} provisional={provisional} />
               <span>{genderLabel[p.gender]}</span>
               {p.archived_at && <span className="text-warn">Archived</span>}
             </div>
           </div>
-          <div className="text-right"><div className="display tnum text-[46px] text-lime">{p.current_rating}</div><div className="text-[11px] uppercase tracking-wider text-sub">Rating</div></div>
+          <div className="text-right"><div className="display tnum text-[2.875rem] text-lime">{p.current_rating}</div><div className="text-[0.6875rem] uppercase tracking-wider text-sub">Rating</div></div>
         </div>
         {provisional && <p className="relative mt-3 text-xs text-mute">Provisional. Ranked after {s.settings.min_rank_games} ranked games ({p.ranked_games} so far).</p>}
         {admin && (
@@ -125,7 +125,7 @@ export function PlayerProfile() {
       {res.isLoading ? <Spinner /> : (
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <section className="card p-3" aria-label="Rating over time">
-            <h2 className="display mb-2 px-1 text-[18px]">Rating</h2>
+            <h2 className="display mb-2 px-1 text-[1.125rem]">Rating</h2>
             {chart.length > 1 ? (
               <div className="h-56">
                 <ResponsiveContainer>
@@ -147,19 +147,19 @@ export function PlayerProfile() {
         </div>
       )}
 
-      <h2 className="display mb-2.5 mt-6 text-[20px]">Recent games</h2>
+      <h2 className="display mb-2.5 mt-6 text-[1.25rem]">Recent games</h2>
       {stats.recent.length ? (
         <ul className="card divide-y divide-line">
           {stats.recent.map(r => {
             const mine = r.team === 'A' ? r.match.score_a : r.match.score_b, theirs = r.team === 'A' ? r.match.score_b : r.match.score_a
             return (
               <li key={r.match.id} className="flex items-center gap-3 px-3 py-2.5">
-                <span className={`display w-7 text-center text-[20px] ${r.won ? 'text-lime' : 'text-err'}`}>{r.won ? 'W' : 'L'}</span>
+                <span className={`display w-7 text-center text-[1.25rem] ${r.won ? 'text-lime' : 'text-err'}`}>{r.won ? 'W' : 'L'}</span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm">with {r.partner.map(x => shortName(name(x))).join(', ')} <span className="text-sub">vs {r.opp.map(x => shortName(name(x))).join(' & ')}</span></div>
                   <div className="text-xs text-mute">{when(Date.parse(r.match.ended_at!), s.club.timezone)} · {FORMAT_LABEL[r.match.format]}{r.match.ranked ? '' : ' · casual'}</div>
                 </div>
-                <span className="display tnum text-[20px]">{mine}–{theirs}</span>
+                <span className="display tnum text-[1.25rem]">{mine}–{theirs}</span>
                 {r.delta != null && r.match.ranked && <span className={`tnum w-10 text-right text-sm font-semibold ${r.delta >= 0 ? 'text-lime' : 'text-err'}`}>{signed(r.delta)}</span>}
               </li>
             )
@@ -176,7 +176,7 @@ export function PlayerProfile() {
 function MiniTable({ title, rows }: { title: string; rows: { name: string; rec: string }[] }) {
   return (
     <div className="card p-3">
-      <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wider text-sub">{title}</h3>
+      <h3 className="mb-1 text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{title}</h3>
       {rows.length ? rows.map(r => (
         <div key={r.name} className="flex items-center justify-between py-1.5 text-sm"><span className="truncate">{r.name}</span><span className="tnum text-sub">{r.rec}</span></div>
       )) : <p className="py-2 text-sm text-mute">Nothing yet.</p>}

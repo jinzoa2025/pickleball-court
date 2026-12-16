@@ -12,7 +12,7 @@ export function JoinRequests({ s }: { s: ClubState }) {
   if (!s.join_requests.length) return null
   return (
     <section aria-label="Join requests" className="card rise-in mt-4 border-lime/40 p-3">
-      <h2 className="display px-1 text-[20px]">Want to join <span className="tnum text-lime">{s.join_requests.length}</span></h2>
+      <h2 className="display px-1 text-[1.25rem]">Want to join <span className="tnum text-lime">{s.join_requests.length}</span></h2>
       <ul className="mt-2 divide-y divide-line">
         {s.join_requests.map(r => (
           <li key={r.id} className="flex items-center gap-3 py-2.5">

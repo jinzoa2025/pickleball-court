@@ -81,7 +81,7 @@ export function PlayPage() {
           <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
             defaultFormat={session.default_format} canScore={scorer} onManual={() => setManual(true)} />
           <section aria-label="Courts">
-            <h2 className="display mb-2.5 text-[20px]">Courts</h2>
+            <h2 className="display mb-2.5 text-[1.25rem]">Courts</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {live.courts.map(c => {
                 const m = liveMatches.find(x => x.session_court_id === c.id) ?? null
@@ -117,8 +117,8 @@ export function Hero({ eyebrow, title, sub, action, scene }: { eyebrow: string; 
       <div className="hero-shade absolute inset-0" />
       <div className="relative flex h-full flex-col justify-end p-4 lg:p-6">
         <div className="flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="eyebrow">{eyebrow}</span></div>
-        <h1 className="display mt-1 line-clamp-2 text-[34px] lg:text-[46px]">{title}</h1>
-        {sub && <p className="mt-1 text-[13px] text-sub">{sub}</p>}
+        <h1 className="display mt-1 line-clamp-2 text-[2.125rem] lg:text-[2.875rem]">{title}</h1>
+        {sub && <p className="mt-1 text-[0.8125rem] text-sub">{sub}</p>}
       </div>
       {action && <div className="absolute right-2 top-2">{action}</div>}
     </section>

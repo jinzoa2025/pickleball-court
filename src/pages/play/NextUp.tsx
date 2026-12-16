@@ -26,7 +26,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
       <section className="card relative overflow-hidden p-4" aria-label="Next match">
         <img src={asset('images/paddle.webp')} alt="" className="pointer-events-none absolute -right-10 -top-8 h-44 w-44 rotate-12 opacity-25" />
         <div className="eyebrow">Next up</div>
-        <h2 className="display mt-1 text-[26px]">{waiting >= 4 ? 'Ready to draw' : 'Need more players'}</h2>
+        <h2 className="display mt-1 text-[1.625rem]">{waiting >= 4 ? 'Ready to draw' : 'Need more players'}</h2>
         <p className="mt-1 max-w-sm text-sm text-sub">
           {waiting >= 4 ? `${waiting} players are waiting. PickleHub picks the four who have waited longest, then splits them into fair teams.`
             : `${waiting} waiting. Check in at least ${4 - waiting} more to start a match.`}
@@ -52,24 +52,24 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="eyebrow">Next up · {FORMAT_LABEL[proposal.format]}</div>
-          <h2 className="display mt-1 text-[26px]">{proposal.override_reason ? 'Teams picked by hand' : 'Fair teams drawn'}</h2>
+          <h2 className="display mt-1 text-[1.625rem]">{proposal.override_reason ? 'Teams picked by hand' : 'Fair teams drawn'}</h2>
         </div>
         <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why these teams?</Button>
       </div>
       <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
         {(['A', 'B'] as const).map((t, i) => (
-          <div key={t} className={`rounded-[6px] border p-2.5 ${t === 'A' ? 'border-[#2f6146] bg-team-a/70' : 'border-[#33547a] bg-team-b/70'}`} style={{ order: i * 2 }}>
-            <div className={`text-[10px] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
+          <div key={t} className={`rounded-[6px] border p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
+            <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
             {team(t === 'A' ? proposal.team_a : proposal.team_b).map(p => (
               <div key={p.id} className="flex items-center gap-2 py-1">
                 <Avatar name={p.display_name} photo={p.photo_key} team={t} size={26} />
-                <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{p.display_name}</span>
+                <span className="min-w-0 flex-1 truncate text-[0.875rem] font-medium">{p.display_name}</span>
                 <DivisionBadge rating={p.current_rating} size="sm" />
               </div>
             ))}
           </div>
         ))}
-        <div className="display flex items-center text-[18px] text-mute" style={{ order: 1 }}>VS</div>
+        <div className="display flex items-center text-[1.125rem] text-mute" style={{ order: 1 }}>VS</div>
       </div>
       <div className="mt-3 flex items-center gap-2 text-xs text-sub">
         <span className="tnum w-9 text-right">{winA}%</span>
@@ -92,7 +92,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
             {(ex.players ?? []).map(p => (
               <div key={p.id} className="flex items-center gap-3 px-3 py-2">
                 <Avatar name={p.name} size={28} />
-                <span className="min-w-0 flex-1 truncate">{p.name}{p.mandatory && <span className="ml-2 rounded-[4px] bg-lime/15 px-1.5 py-0.5 text-[11px] font-semibold text-lime">Must play</span>}</span>
+                <span className="min-w-0 flex-1 truncate">{p.name}{p.mandatory && <span className="ml-2 rounded-[4px] bg-lime/15 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-lime">Must play</span>}</span>
                 <span className="tnum text-xs text-sub">waited {minutes(p.waited_seconds * 1000)} · {p.games_played} games · {p.rating}</span>
               </div>
             ))}

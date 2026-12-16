@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderSVG } from 'uqr'
-import { CalendarPlus, Check, Copy, MapPin, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Trash2, Users } from 'lucide-react'
+import { CalendarPlus, Check, Copy, MapPin, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Trash2, UserPlus, Users } from 'lucide-react'
 import type { ClubState, PlayerRow, ScheduledGame } from '@/lib/model'
 import { useMember } from '@/lib/member'
 import { can, useAuth, useOp } from '@/lib/session'
@@ -21,6 +21,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
   const toast = useToast()
   const admin = can(auth?.role, 'admin')
   const [adding, setAdding] = useState(false)
+  const [inviting, setInviting] = useState<ScheduledGame | 'club' | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   if (!admin && !s.schedule.length) return null
   const rsvp = async (g: ScheduledGame) => {
@@ -31,8 +32,11 @@ export function ScheduleSection({ s }: { s: ClubState }) {
   return (
     <section aria-label="Upcoming games" className="mt-6">
       <div className="mb-2.5 flex items-center justify-between">
-        <h2 className="display text-[20px]">Upcoming games</h2>
-        {admin && <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><CalendarPlus size={15} />Schedule a game</Button>}
+        <h2 className="display text-[1.25rem]">Upcoming games</h2>
+        {admin && <div className="flex flex-wrap justify-end gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setInviting('club')}><UserPlus size={15} />Invite players</Button>
+          <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><CalendarPlus size={15} />Schedule a game</Button>
+        </div>}
       </div>
       {!s.schedule.length ? <p className="card p-4 text-sm text-sub">Put games on the calendar with a date and time. Players see them in club search and on their profile, and say they are coming.</p> : (
         <ul className="grid gap-2 sm:grid-cols-2">
@@ -42,7 +46,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
               <li key={g.id} className="card p-3.5">
                 <div className="flex items-start gap-3">
                   <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] bg-elev leading-none">
-                    <span className="text-[10px] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
+                    <span className="text-[0.625rem] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
                     <span className="display text-xl">{new Date(g.scheduled_at).getDate()}</span>
                   </div>
                   <div className="min-w-0 flex-1">
@@ -55,6 +59,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                 {admin && g.going.length > 0 && <p className="mt-2 line-clamp-2 text-xs text-mute">{g.going.map(x => x.name).join(', ')}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
+                  {admin && <Button size="sm" variant="secondary" onClick={() => setInviting(g)}><Share2 size={14} />Share</Button>}
                   {admin && !s.live && <Button size="sm" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
                   {admin && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={14} />Cancel</Button>}
                 </div>
@@ -64,6 +69,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
         </ul>
       )}
       {adding && <ScheduleSheet onClose={() => setAdding(false)} s={s} />}
+      {inviting && <InviteSheet s={s} game={inviting === 'club' ? null : inviting} onClose={() => setInviting(null)} />}
     </section>
   )
 }
@@ -103,6 +109,46 @@ function ScheduleSheet({ onClose, s }: { onClose: () => void; s: ClubState }) {
         </div>
         <Segmented label="Teams" value={mode} onChange={setMode} options={(['pure_random', 'balanced', 'competitive'] as const).map(m => ({ value: m, label: MODE_LABEL[m] }))} />
         <Field label="Format"><Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{(['open', 'mixed', 'mens', 'womens', 'gender_separated'] as const).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select></Field>
+      </div>
+    </Sheet>
+  )
+}
+
+/** The club's invite link, ready to send to a group chat. People who open it see the games and join without waiting for a yes. */
+export function InviteSheet({ s, game, onClose }: { s: ClubState; game: ScheduledGame | null; onClose: () => void }) {
+  const { run, pending } = useOp()
+  const toast = useToast()
+  const [key, setKey] = useState<string | null>(null)
+  const make = async (renew: boolean) => { const r = await run<{ key: string }>('inviteLink', { renew }, renew ? { success: 'New link made. The old link no longer lets people in.' } : {}); if (r) setKey(r.key) }
+  const asked = useRef(false)
+  useEffect(() => { if (!asked.current) { asked.current = true; void make(false) } })
+  const url = key ? `${location.origin}/c/${s.club.slug}?i=${key}${game ? `&g=${game.id}` : ''}` : ''
+  const text = game
+    ? `Join us for ${game.title} with ${s.club.name}.\n${fmt(game.scheduled_at)}${game.planned_end ? ` to ${clock(game.planned_end)}` : ''}${game.location ? `\n${game.location}` : ''}\n\nOpen the link, make your account, then tap "I'm going":`
+    : `Join ${s.club.name} on PickleHub.\nOpen the link, make your account, then tap "I'm going" on a game:`
+  const svg = useMemo(() => (url ? renderSVG(url, { ecc: 'L', boostEcc: true, border: 4, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#000000' }) : ''), [url])
+  const share = async () => {
+    if (navigator.share) { try { await navigator.share({ title: s.club.name, text, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
+    await navigator.clipboard.writeText(`${text}\n${url}`); toast.show('Message and link copied. Paste them in your group chat.')
+  }
+  return (
+    <Sheet open onClose={onClose} title={game ? 'Share this game' : 'Invite players'} wide footer={<Button className="flex-1" size="lg" disabled={!url} onClick={share}><Share2 size={18} />Send to a group chat</Button>}>
+      <p className="text-base text-sub">Send this link in Messenger, Viber or any group chat. People who open it make an account, join {s.club.name} right away and tap "I'm going". You don't need to say yes to each one.</p>
+      <div className="mt-4 rounded-[8px] border border-line bg-bg p-3">
+        <p className="whitespace-pre-line text-base">{text}</p>
+        <p className="mt-1 break-all text-base font-semibold text-lime">{url || 'Making the link'}</p>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={!url} onClick={async () => { await navigator.clipboard.writeText(`${text}\n${url}`); toast.show('Message and link copied.') }}><Copy size={15} />Copy message</Button>
+        <Button variant="secondary" disabled={!url} onClick={async () => { await navigator.clipboard.writeText(url); toast.show('Link copied.') }}><Copy size={15} />Copy link only</Button>
+      </div>
+      <p className="mt-5 text-sm font-semibold">Or let people scan it from your phone</p>
+      <div className="mx-auto mt-2 w-full max-w-[260px] rounded-[10px] bg-white p-3">
+        {svg ? <div className="[&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} role="img" aria-label="Invite QR code" /> : <div className="aspect-square" />}
+      </div>
+      <div className="mt-4 border-t border-line pt-3">
+        <Button variant="ghost" size="sm" busy={pending} onClick={() => make(true)}><RefreshCw size={14} />Make a new link</Button>
+        <p className="mt-1 text-sm text-mute">Do this if the link reached people who should not join. The old link stops working. People who already joined stay in the club.</p>
       </div>
     </Sheet>
   )

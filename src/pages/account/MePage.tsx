@@ -11,6 +11,7 @@ import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner } from '@/c
 import { useToast } from '@/components/Toast'
 import { AccountForm } from './AccountForm'
 import { AccountShell, endTime, gameTime } from './Shell'
+import { DisplayChoice } from '@/lib/display'
 
 export const GENDER_OPTIONS: { value: 'male' | 'female'; label: string }[] = [{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]
 /** Older profiles may hold a value that is no longer offered; those read as not set. */
@@ -23,9 +24,10 @@ export function MePage() {
   if (!member) return (
     <AccountShell>
       <p className="eyebrow">Player account</p>
-      <h1 className="display mt-1 text-[44px]">Your profile</h1>
+      <h1 className="display mt-1 text-[2.75rem]">Your profile</h1>
       <p className="mb-5 mt-1 text-sub">One account for every club. Join clubs, check in with a QR code and see your games.</p>
       <AccountForm />
+      <DisplayChoice className="mt-5" />
       <PlayerPerks />
     </AccountShell>
   )
@@ -35,6 +37,8 @@ export function MePage() {
       <ProfileCard p={me.data.member} />
       <MyClubs />
       <Upcoming games={me.data.upcoming} />
+      <h2 className="display mb-2 mt-6 text-2xl">Text and colours</h2>
+      <DisplayChoice />
       <AccountActions />
     </AccountShell>
   )
@@ -78,12 +82,12 @@ function ProfileCard({ p }: { p: Profile }) {
         <div className="-mt-12 flex items-end justify-between gap-3">
           <button type="button" onClick={() => file.current?.click()} className="group relative shrink-0 rounded-full ring-4 ring-surf" aria-label="Change your photo">
             <Avatar name={p.display_name} photo={p.photo_key} size={92} />
-            <span className="absolute bottom-0 right-0 flex size-8 items-center justify-center rounded-full bg-lime text-[#0B1A06] shadow-lg transition group-hover:scale-110">{busy === 'photo' ? <span className="size-3 animate-spin rounded-full border-2 border-[#0B1A06] border-t-transparent" /> : <Camera size={16} aria-hidden />}</span>
+            <span className="absolute bottom-0 right-0 flex size-8 items-center justify-center rounded-full bg-lime text-on-lime shadow-lg transition group-hover:scale-110">{busy === 'photo' ? <span className="size-3 animate-spin rounded-full border-2 border-on-lime border-t-transparent" /> : <Camera size={16} aria-hidden />}</span>
           </button>
           {p.photo_key && <button type="button" onClick={removePhoto} className="flex min-h-11 items-center gap-1 text-xs text-mute hover:text-err"><Trash2 size={14} aria-hidden />Remove photo</button>}
         </div>
         <div className="mt-3 min-w-0">
-          <h1 className="display break-words text-[30px] leading-tight">{p.display_name}</h1>
+          <h1 className="display break-words text-[1.875rem] leading-tight">{p.display_name}</h1>
           <p className="text-sm text-mute">@{p.username}{p.area && <> · <MapPin size={12} aria-hidden className="inline align-[-1px]" /> {p.area}</>}</p>
         </div>
         <input ref={file} type="file" accept="image/*" className="hidden" onChange={e => void photo(e.target.files?.[0] ?? null)} />
@@ -137,7 +141,7 @@ function MyClubs() {
             <li key={c.club_id} className="card flex items-center gap-3 p-3">
               <Link to={`/c/${c.slug}`} className="min-w-0 flex-1">
                 <div className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>
-                  {c.live_title && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</div>
+                  {c.live_title && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</div>
                 <div className="mt-0.5 truncate text-xs text-mute">
                   {c.status === 'pending' ? 'Waiting for the club to say yes' : c.queue_state ? `You are ${c.queue_state === 'waiting' ? 'in the queue' : c.queue_state === 'playing' ? 'on court' : c.queue_state === 'reserved' ? 'called to a court' : c.queue_state === 'resting' ? 'resting' : 'checked out'}` : c.area ?? 'Member'}
                 </div>
@@ -151,7 +155,7 @@ function MyClubs() {
   )
 }
 
-export function Upcoming({ games, compact }: { games: MyGame[]; compact?: boolean }) {
+export function Upcoming({ games, compact, highlight }: { games: MyGame[]; compact?: boolean; highlight?: string | null }) {
   const { call } = useMember()
   const qc = useQueryClient()
   const toast = useToast()
@@ -161,34 +165,42 @@ export function Upcoming({ games, compact }: { games: MyGame[]; compact?: boolea
     try {
       await call('POST', `/api/clubs/${g.slug}/rsvp`, { session_id: g.id, going: !g.i_am_going })
       await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['club'] }), qc.invalidateQueries({ queryKey: ['state'] })])
-      if (!g.i_am_going) toast.show('See you there.')
+      toast.show(g.i_am_going ? 'Okay, you are not going.' : 'See you there.')
     } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not save.', 'error') } finally { setBusy(null) }
   }
   return (
     <section className={compact ? 'mt-5' : 'mt-6 rise-in-3'}>
       <h2 className="display mb-2 text-2xl">Upcoming games</h2>
-      {!games.length ? <p className="card p-4 text-sm text-sub">No games on the calendar yet. Clubs you join show their games here.</p> : (
-        <ul className="space-y-2">
+      {!games.length ? <p className="card p-4 text-base text-sub">No games on the calendar yet. When the club adds one, it shows here.</p> : (
+        <ul className="space-y-3">
           {games.map(g => {
             const full = !!g.capacity && g.going_count >= g.capacity && !g.i_am_going
+            const left = g.capacity ? Math.max(0, g.capacity - g.going_count) : null
             return (
-              <li key={g.id} className={`card flex items-center gap-3 p-3 ${g.i_am_going ? 'border-lime/40' : ''}`}>
-                <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] bg-elev text-center leading-none">
-                  <span className="text-[10px] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
-                  <span className="display text-xl">{new Date(g.scheduled_at).getDate()}</span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold">{g.title}</div>
-                  <div className="flex flex-wrap gap-x-2 text-xs text-mute">
-                    <span className="flex items-center gap-1"><Calendar size={12} aria-hidden />{gameTime(g.scheduled_at)}{g.planned_end ? ` to ${endTime(g.planned_end)}` : ''}</span>
-                    {!compact && <span>{g.club_name}</span>}
-                    {g.location && <span className="flex items-center gap-1"><MapPin size={12} aria-hidden />{g.location}</span>}
+              <li key={g.id} id={`game-${g.id}`} className={`card p-4 ${g.i_am_going ? 'border-lime/60' : ''} ${highlight === g.id ? 'ring-2 ring-lime' : ''}`}>
+                <div className="flex items-start gap-3">
+                  <div className="flex size-14 shrink-0 flex-col items-center justify-center rounded-[8px] bg-elev text-center leading-none">
+                    <span className="text-xs font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
+                    <span className="mt-0.5 text-2xl font-bold">{new Date(g.scheduled_at).getDate()}</span>
                   </div>
-                  <div className="mt-0.5 text-xs text-sub">{g.going_count} going{g.capacity ? ` of ${g.capacity} spots` : ''}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-lg font-semibold leading-snug">{g.title}</div>
+                    <div className="mt-1 flex items-start gap-1.5 text-base text-sub"><Calendar size={17} aria-hidden className="mt-1 shrink-0" />{gameTime(g.scheduled_at)}{g.planned_end ? ` to ${endTime(g.planned_end)}` : ''}</div>
+                    {g.location && <div className="flex items-start gap-1.5 text-base text-sub"><MapPin size={17} aria-hidden className="mt-1 shrink-0" />{g.location}</div>}
+                    {!compact && <div className="text-sm text-mute">{g.club_name}</div>}
+                    <div className="mt-1 text-sm text-mute">{g.going_count} going{left !== null ? ` · ${left} ${left === 1 ? 'spot' : 'spots'} left` : ''}</div>
+                  </div>
                 </div>
-                <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full} onClick={() => rsvp(g)}>
-                  {g.i_am_going ? <><Check size={15} />Going</> : full ? 'Full' : "I'm going"}
-                </Button>
+                {g.i_am_going ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <p className="flex flex-1 items-center gap-2 text-base font-semibold text-lime"><Check size={22} aria-hidden />You are going</p>
+                    <Button variant="ghost" busy={busy === g.id} onClick={() => rsvp(g)}>I can't go</Button>
+                  </div>
+                ) : (
+                  <Button size="lg" className="mt-3 w-full text-lg" busy={busy === g.id} disabled={full} onClick={() => rsvp(g)}>
+                    {full ? 'This game is full' : <><Check size={20} />I'm going</>}
+                  </Button>
+                )}
               </li>
             )
           })}
@@ -284,7 +296,7 @@ function PlayerPerks() {
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg via-bg/60 to-bg/0" />
         <div className="relative flex h-full flex-col justify-end p-4">
           <p className="eyebrow flex items-center gap-2"><span className="live-dot size-1.5 rounded-full bg-lime" />See you on court</p>
-          <p className="display mt-1 text-[30px] leading-none">Ready to play?</p>
+          <p className="display mt-1 text-[1.875rem] leading-none">Ready to play?</p>
           <p className="mt-1 max-w-[16rem] text-xs text-sub">Make your account, then scan the club's QR code at the courts.</p>
         </div>
       </div>

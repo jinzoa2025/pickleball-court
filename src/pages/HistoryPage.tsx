@@ -41,7 +41,7 @@ export function HistoryPage() {
   return (
     <div>
       <div className="flex items-end justify-between gap-3">
-        <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[38px]">History</h1></div>
+        <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[2.375rem]">History</h1></div>
         <Button variant="secondary" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -73,7 +73,7 @@ export function HistoryPage() {
       {!rows.length ? <div className="mt-5"><Empty title="No games yet" body="Finished games appear here with scores and rating changes." /></div> : (
         [...groups].map(([day, ms]) => (
           <section key={day} className="mt-5">
-            <h2 className="mb-2 text-[13px] font-semibold uppercase tracking-wider text-sub">{dayLabel(ms[0].ended_at ?? ms[0].assigned_at, tz)} · {ms.length} games</h2>
+            <h2 className="mb-2 text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{dayLabel(ms[0].ended_at ?? ms[0].assigned_at, tz)} · {ms.length} games</h2>
             <ul className="card divide-y divide-line">
               {ms.map(m => (
                 <li key={m.id} className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2.5 ${m.status === 'cancelled' ? 'opacity-55' : ''}`}>
@@ -82,14 +82,14 @@ export function HistoryPage() {
                     return (
                       <div key={t} className={`min-w-0 ${i ? 'order-3 text-right' : ''}`}>
                         <div className={`truncate text-sm ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => shortName(name(x.player_id))).join(' & ')}</div>
-                        <div className="text-[11px] text-mute">{m.ranked && d != null ? <span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span> : m.ranked ? '' : 'casual'}</div>
+                        <div className="text-[0.6875rem] text-mute">{m.ranked && d != null ? <span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span> : m.ranked ? '' : 'casual'}</div>
                       </div>
                     )
                   })}
                   <div className="order-2 text-center">
                     {m.status === 'cancelled' ? <span className="text-xs text-err">Cancelled</span>
-                      : <span className="display tnum text-[22px]"><span className={m.winning_team === 'A' ? 'text-lime' : ''}>{m.score_a}</span><span className="text-mute">–</span><span className={m.winning_team === 'B' ? 'text-lime' : ''}>{m.score_b}</span></span>}
-                    <div className="text-[10px] uppercase tracking-wider text-mute">{m.court_name}</div>
+                      : <span className="display tnum text-[1.375rem]"><span className={m.winning_team === 'A' ? 'text-lime' : ''}>{m.score_a}</span><span className="text-mute">–</span><span className={m.winning_team === 'B' ? 'text-lime' : ''}>{m.score_b}</span></span>}
+                    <div className="text-[0.625rem] uppercase tracking-wider text-mute">{m.court_name}</div>
                   </div>
                 </li>
               ))}

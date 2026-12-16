@@ -17,7 +17,7 @@ export function FindClubs() {
   return (
     <AccountShell>
       <p className="eyebrow">Club search</p>
-      <h1 className="display mt-1 text-[44px]">Find a club</h1>
+      <h1 className="display mt-1 text-[2.75rem]">Find a club</h1>
       <div className="relative mt-4">
         <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <Input value={text} onChange={e => setText(e.target.value)} placeholder="Club name or area" aria-label="Search clubs by name or area" className="pl-10" autoFocus />
@@ -33,7 +33,7 @@ export function FindClubs() {
                     <span className="display flex size-12 shrink-0 items-center justify-center rounded-[8px] bg-[linear-gradient(135deg,#1d5a8f,#2a7a3f)] text-xl">{c.name.slice(0, 1).toUpperCase()}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>
-                        {!!c.live && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</span>
+                        {!!c.live && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</span>
                       <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-mute">
                         {c.area && <span className="flex items-center gap-1"><MapPin size={12} aria-hidden />{c.area}</span>}
                         <span className="flex items-center gap-1"><Users size={12} aria-hidden />{c.members} {c.members === 1 ? 'member' : 'members'}</span>

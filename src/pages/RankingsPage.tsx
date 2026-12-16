@@ -34,7 +34,7 @@ export function RankingsPage() {
   return (
     <div>
       <div className="eyebrow">Ranked arena</div>
-      <h1 className="display text-[38px]">Rankings</h1>
+      <h1 className="display text-[2.375rem]">Rankings</h1>
       <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_180px_200px]">
         <Segmented label="Period" value={period} onChange={setPeriod} options={[{ value: 'all', label: 'All time' }, { value: 'month', label: '30 days' }, { value: 'week', label: '7 days' }]} />
         <Select aria-label="Gender" value={gender} onChange={e => setGender(e.target.value as Gender | 'all')}>
@@ -63,14 +63,14 @@ export function RankingsPage() {
 
       {board.provisional.length > 0 && (
         <>
-          <h2 className="display mb-2 mt-7 text-[20px]">Provisional <span className="text-sm font-medium normal-case tracking-normal text-sub">still playing in</span></h2>
+          <h2 className="display mb-2 mt-7 text-[1.25rem]">Provisional <span className="text-sm font-medium normal-case tracking-normal text-sub">still playing in</span></h2>
           <ul className="card divide-y divide-line opacity-85">
             {board.provisional.map(r => <BoardLine key={r.player.id} r={r} metric={metric} provisional />)}
           </ul>
         </>
       )}
 
-      <h2 className="display mb-2 mt-7 text-[20px]">Divisions</h2>
+      <h2 className="display mb-2 mt-7 text-[1.25rem]">Divisions</h2>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {DIVISIONS.map((d, i) => (
           <div key={d.name} className="card flex flex-col items-center gap-1 px-2 py-3 text-center">
@@ -89,10 +89,10 @@ function Podium({ r, place, metric }: { r: BoardRow; place: number; metric: 'rat
     <li className={`card relative flex flex-col items-center px-2 text-center ${h} ${place === 1 ? 'border-lime/50 shadow-[var(--shadow-glow)]' : ''}`}>
       {place === 1 && <Crown size={20} className="absolute -top-3 text-lime" aria-hidden />}
       <Link to={`/players/${r.player.id}`} className="flex flex-col items-center">
-        <span className={`display text-[15px] ${place === 1 ? 'text-lime' : 'text-sub'}`}>#{place}</span>
+        <span className={`display text-[0.9375rem] ${place === 1 ? 'text-lime' : 'text-sub'}`}>#{place}</span>
         <Avatar name={r.player.display_name} size={place === 1 ? 56 : 44} />
-        <span className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-tight">{r.player.display_name}</span>
-        <span className={`display tnum mt-1 ${place === 1 ? 'text-[30px]' : 'text-[24px]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
+        <span className="mt-1.5 line-clamp-2 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
+        <span className={`display tnum mt-1 ${place === 1 ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
         <DivisionBadge division={r.division} size="sm" />
       </Link>
     </li>
@@ -102,15 +102,15 @@ function Podium({ r, place, metric }: { r: BoardRow; place: number; metric: 'rat
 function BoardLine({ r, metric, provisional }: { r: BoardRow; metric: 'rating' | 'change'; provisional?: boolean }) {
   return (
     <li>
-      <Link to={`/players/${r.player.id}`} className="flex min-h-14 items-center gap-3 px-3 py-2 hover:bg-white/[.03]">
-        <span className="display tnum w-8 text-center text-[19px] text-sub">{provisional ? '—' : r.rank}</span>
+      <Link to={`/players/${r.player.id}`} className="flex min-h-14 items-center gap-3 px-3 py-2 hover:bg-ink/[.04]">
+        <span className="display tnum w-8 text-center text-[1.1875rem] text-sub">{provisional ? '—' : r.rank}</span>
         <Avatar name={r.player.display_name} size={34} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-medium">{r.player.display_name}</div>
+          <div className="truncate text-[0.9375rem] font-medium">{r.player.display_name}</div>
           <div className="tnum text-xs text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</div>
         </div>
         <DivisionBadge division={r.division} size="sm" />
-        <span className="display tnum w-14 text-right text-[21px]">{metric === 'rating' ? r.rating : signed(r.change)}</span>
+        <span className="display tnum w-14 text-right text-[1.3125rem]">{metric === 'rating' ? r.rating : signed(r.change)}</span>
       </Link>
     </li>
   )

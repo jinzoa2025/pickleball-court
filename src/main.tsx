@@ -7,6 +7,7 @@ import { ToastProvider } from '@/components/Toast'
 import { AuthProvider } from '@/lib/session'
 import { MemberProvider } from '@/lib/member'
 import { App } from './App'
+import { applyDisplay } from '@/lib/display'
 import './index.css'
 
 const qc = new QueryClient({
@@ -18,6 +19,9 @@ const qc = new QueryClient({
 
 // The preview build lives inside another page, so it keeps its place in memory instead of the address bar.
 const Router = import.meta.env.VITE_PREVIEW === '1' ? MemoryRouter : BrowserRouter
+
+// light or dark, and the text size, go on before the first paint
+applyDisplay()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

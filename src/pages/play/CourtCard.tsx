@@ -46,44 +46,44 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
   return (
     <article ref={ref} className={`card relative overflow-hidden ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
       <header className="flex items-center gap-2 border-b border-line px-3.5 py-2">
-        <h3 className="display flex-1 text-[19px]">{court.name}</h3>
+        <h3 className="display flex-1 text-[1.1875rem]">{court.name}</h3>
         {match ? (
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-lime">
+          <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-wider text-lime">
             <span className="live-dot size-1.5 rounded-full bg-lime" />{match.status === 'assigned' ? 'Starting' : 'Live'} · {minutes(now - (match.started_at ?? match.assigned_at))}
           </span>
-        ) : <span className="text-[11px] font-bold uppercase tracking-wider text-sub">{off ? 'Closed' : 'Open'}</span>}
+        ) : <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-sub">{off ? 'Closed' : 'Open'}</span>}
         {canScore && <IconButton label={`${court.name} options`} className="-mr-2 size-9" onClick={() => setMenu(true)}><MoreHorizontal size={18} /></IconButton>}
       </header>
 
       {match ? (
         <div className="p-3">
-          <div className="mb-2 flex flex-wrap gap-x-2 text-[11px] uppercase tracking-wider text-mute">
+          <div className="mb-2 flex flex-wrap gap-x-2 text-[0.6875rem] uppercase tracking-wider text-mute">
             <span>{FORMAT_LABEL[match.format]}</span><span>·</span><span>{match.ranked ? 'Ranked' : 'Casual'}</span><span>·</span><span>To {match.target_points}</span>
           </div>
           {(['A', 'B'] as const).map(t => {
             const score = t === 'A' ? match.score_a : match.score_b
             return (
-              <div key={t} className={`mb-2 flex items-center gap-2 rounded-[6px] border px-2.5 py-2 ${t === 'A' ? 'border-[#2f6146] bg-team-a/70' : 'border-[#33547a] bg-team-b/70'} ${lead === t ? 'ring-1 ring-lime/50' : ''}`}>
+              <div key={t} className={`mb-2 flex items-center gap-2 rounded-[6px] border px-2.5 py-2 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'} ${lead === t ? 'ring-1 ring-lime/50' : ''}`}>
                 <div className="min-w-0 flex-1">
-                  <div className={`text-[10px] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
+                  <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
                   {teams[t].map(p => (
-                    <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} /><span className="truncate text-[14px] font-medium">{shortName(p.display_name)}</span></div>
+                    <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} /><span className="truncate text-[0.875rem] font-medium">{shortName(p.display_name)}</span></div>
                   ))}
                 </div>
                 {canScore && (
                   <button aria-label={`Take a point from Team ${t}`} disabled={!!busy || score === 0} onClick={() => point(t, -1)}
-                    className="flex size-11 items-center justify-center rounded-[6px] bg-white/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
+                    className="flex size-11 items-center justify-center rounded-[6px] bg-ink/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
                 )}
-                <output aria-label={`Team ${t} score`} className="display tnum w-[58px] text-center text-[44px] leading-none"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
+                <output aria-label={`Team ${t} score`} className="display tnum w-[58px] text-center text-[2.75rem] leading-none"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
                 {canScore && (
                   <button aria-label={`Point to Team ${t}`} disabled={!!busy || done} onClick={() => point(t, 1)}
-                    className="score-pop flex size-12 items-center justify-center rounded-[6px] bg-lime text-[#0B1A06] disabled:opacity-30"><Plus size={22} strokeWidth={2.6} /></button>
+                    className="score-pop flex size-12 items-center justify-center rounded-[6px] bg-lime text-on-lime disabled:opacity-30"><Plus size={22} strokeWidth={2.6} /></button>
                 )}
               </div>
             )
           })}
           <div className="flex items-center gap-2 pt-1">
-            <p className={`flex-1 text-[13px] ${done ? 'font-semibold text-lime' : 'text-sub'}`}>{scoreStatus(match.score_a, match.score_b, match.target_points)}</p>
+            <p className={`flex-1 text-[0.8125rem] ${done ? 'font-semibold text-lime' : 'text-sub'}`}>{scoreStatus(match.score_a, match.score_b, match.target_points)}</p>
             {canScore && done && <Button size="sm" busy={busy === 'save'} onClick={finish}><Check size={16} />Save result</Button>}
           </div>
         </div>

@@ -13,8 +13,8 @@
  *   GET  /api/games                                             -> live and upcoming games of clubs in club search
  *   GET  /api/checkin/:key                                      -> the club whose live game uses this check-in code (short QR link)
  *   GET  /api/clubs?q=                                          -> clubs that turned on club search
- *   GET  /api/clubs/:slug                                       -> club profile and upcoming games
- *   POST /api/clubs/:slug/join     { message }                  -> pending, or approved when the club is open
+ *   GET  /api/clubs/:slug?i=invite                              -> club profile and upcoming games (the invite key shows an unlisted club)
+ *   POST /api/clubs/:slug/join     { message, invite }          -> pending, or approved when the club is open or the invite key is right
  *   POST /api/clubs/:slug/checkin  { key }                      -> joins the club and the queue; returns a club sign-in
  *   POST /api/clubs/:slug/enter                                 -> club sign-in for an approved player
  *   POST /api/clubs/:slug/rsvp     { session_id, going }
@@ -22,7 +22,7 @@
  */
 import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
-import { checkIn, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
+import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
 import { CHECKIN_KEY, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
@@ -97,10 +97,14 @@ async function signedIn(req: Request, db: DB, now: number, required: boolean): P
 }
 
 const clubBySlug = async (db: DB, slug: string) => {
-  const c = await row<{ id: string; name: string; slug: string; area: string | null; about: string | null; listed: number; join_policy: string; public_visibility: number; timezone: string }>(db,
-    'SELECT id, name, slug, area, about, listed, join_policy, public_visibility, timezone FROM clubs WHERE slug = ?', slug)
+  const c = await row<{ id: string; name: string; slug: string; area: string | null; about: string | null; listed: number; join_policy: string; public_visibility: number; timezone: string; settings: string }>(db,
+    'SELECT id, name, slug, area, about, listed, join_policy, public_visibility, timezone, settings FROM clubs WHERE slug = ?', slug)
   if (!c) throw err('PH_NOT_FOUND', 'Club not found.')
   return c
+}
+const invitedBy = (club: { settings: string }, key: unknown) => {
+  const k = inviteKeyOf(club)
+  return !!k && typeof key === 'string' && key.toLowerCase() === k
 }
 const clubCtx = (db: DB, clubId: string, m: Member, extra: Partial<Ctx> = {}): Ctx =>
   ({ db, clubId, role: 'player', actor: `member:${m.id}`, actorLabel: m.display_name, now: () => Date.now(), ...extra })
@@ -295,9 +299,10 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     const link = m ? await row<{ status: string; revoked_at: number | null }>(db,
       'SELECT cm.status, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', club.id, m.id) : null
     const status = link ? (link.status === 'approved' && link.revoked_at ? 'left' : link.status) : null
-    const base = { slug: club.slug, name: club.name, join_policy: club.join_policy, listed: !!club.listed, my_status: status, board: !!club.public_visibility }
-    // a club that stays out of search shows only its name to people who are not in it
-    if (!club.listed && status !== 'approved') return { data: { ...base, area: null, about: null, upcoming: [], live: false } }
+    const invited = invitedBy(club, url.searchParams.get('i'))
+    const base = { slug: club.slug, name: club.name, join_policy: club.join_policy, listed: !!club.listed, my_status: status, board: !!club.public_visibility, invited }
+    // a club that stays out of search shows only its name to people who are not in it, unless they came with its invite link
+    if (!club.listed && !invited && status !== 'approved') return { data: { ...base, area: null, about: null, upcoming: [], live: false } }
     const upcoming = await rows<{ id: string }>(db, `SELECT s.id, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,
         (SELECT count(*) FROM session_rsvps r WHERE r.session_id = s.id) AS going_count,
         EXISTS (SELECT 1 FROM session_rsvps r WHERE r.session_id = s.id AND r.member_id = ?) AS i_am_going
@@ -312,7 +317,8 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
 
   if (action === 'join') {
     if (await countRecent(db, 'join', m.id, now - DAY) >= MEMBER_LIMITS.joinRequestsPerDay) throw err('PH_LIMIT', 'You have asked to join many clubs today. Try again tomorrow.')
-    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message })
+    // the club's own invite link lets people in right away, like scanning the code at the courts
+    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message, atCourts: invitedBy(club, a.invite) })
     await note(db, 'join', m.id, now)
     return { data: { status: r.status } }
   }

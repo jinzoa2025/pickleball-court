@@ -476,4 +476,47 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect(r.data).toMatchObject({ name: 'Sunset Smash', listed: false, about: null, upcoming: [] })
     expect((await call('GET', '/api/clubs/no-such-club')).status).toBe(404)
   })
+
+  it('lets people with the invite link see an unlisted club and join without waiting, and a new link stops the old one', async () => {
+    const { owner } = await newClub()
+    const at = Date.now() + 3 * 864e5
+    const g = await op(owner, 'scheduleSession', { title: 'Open play', scheduled_at: at, location: 'Ladgaron Gym', capacity: 40, court_count: 2 })
+    expect(g.ok).toBe(true)
+    const t0 = await account('plain_player', {}, '192.0.2.90')
+    const inv = await op(owner, 'inviteLink', {})
+    expect(inv.ok, JSON.stringify(inv)).toBe(true)
+    const key = inv.data.key as string
+    expect(key).toMatch(/^[a-z0-9]{12}$/)
+    expect((await op(owner, 'inviteLink', {})).data.key).toBe(key)
+    // the key never shows in club state or settings
+    expect(JSON.stringify(await state(owner))).not.toContain(key)
+    // a settings change keeps the invite link working
+    expect((await op(owner, 'updateSettings', { settings: { lookahead: 3 } })).ok).toBe(true)
+
+    const shown = await call('GET', `/api/clubs/sunset-smash?i=${key}`)
+    expect(shown.data).toMatchObject({ invited: true, listed: false })
+    expect(shown.data.upcoming.map((u: { title: string }) => u.title)).toEqual(['Open play'])
+    expect((await call('GET', '/api/clubs/sunset-smash?i=wrongkey00000')).data).toMatchObject({ invited: false, upcoming: [] })
+
+    // a wrong key still waits for the club, the right key lets them straight in and they can say they are going
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: 'wrongkey00000' }, t0)).data.status).toBe('pending')
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key }, t0)).data.status).toBe('approved')
+    expect((await call('POST', '/api/clubs/sunset-smash/rsvp', { session_id: g.data.id, going: true }, t0)).ok).toBe(true)
+
+    const renewed = (await op(owner, 'inviteLink', { renew: true })).data.key as string
+    expect(renewed).not.toBe(key)
+    const t1 = await account('late_comer', {}, '192.0.2.91')
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key }, t1)).data.status).toBe('pending')
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: renewed }, t1)).data.status).toBe('approved')
+    // the player who joined with the old link stays in
+    expect((await call('GET', '/api/clubs/sunset-smash', undefined, t0)).data.my_status).toBe('approved')
+  })
+
+  it('only lets admins make the invite link', async () => {
+    const { owner } = await newClub()
+    const code = await op(owner, 'createAccessCode', { label: 'Scorer', role: 'scorer' })
+    expect(code.ok, JSON.stringify(code)).toBe(true)
+    const scorer = await signIn(code.data.code)
+    expect((await op(scorer, 'inviteLink', {})).error?.code).toBe('PH_FORBIDDEN')
+  })
 })
