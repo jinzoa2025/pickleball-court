@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus } from 'lucide-react'
+import { Combine, MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus } from 'lucide-react'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
-import { Avatar, Button, Input, Segmented, Sheet, Spinner } from '@/components/ui'
+import { Avatar, Button, Input, Segmented, Select, Sheet, Spinner } from '@/components/ui'
 import { JoinRequests } from './players/JoinRequests'
 import { ArchiveButton, EditPlayer } from './players/PlayersPage'
 import { ClubCard, CodesCard, DirectoryCard } from './SettingsPage'
@@ -39,6 +39,7 @@ export function AdminPage() {
       <JoinRequests s={s} />
       <AppMembers members={s.members} />
       <Roster players={s.players} />
+      <MergeTwice players={active} members={s.members} />
       <h2 className="display mt-8 text-[1.5rem]">Club details</h2>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <ClubCard />
@@ -148,6 +149,102 @@ function Roster({ players }: { players: PlayerRow[] }) {
         </ul>
       )}
       {edit && <EditPlayer player={edit} onClose={() => setEdit(null)} />}
+    </section>
+  )
+}
+
+const norm = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ')
+
+/** One person in the roster twice: move the games onto one entry and keep one app account. */
+function MergeTwice({ players, members }: { players: PlayerRow[]; members: ClubMember[] }) {
+  const { run, pending } = useOp()
+  const [open, setOpen] = useState(false)
+  const [pair, setPair] = useState<[string, string]>(['', ''])
+  const [keep, setKeep] = useState('')
+  const [account, setAccount] = useState('')
+  const twins = (() => {
+    const seen = new Map<string, PlayerRow>()
+    for (const p of players) {
+      const k = norm(p.display_name), o = seen.get(k)
+      if (o) return [o, p] as const
+      seen.set(k, p)
+    }
+    return null
+  })()
+  const byId = new Map(players.map(p => [p.id, p]))
+  const accountOf = (id: string) => members.find(m => m.player_id === id)
+  const start = (a = '', b = '') => {
+    setPair([a, b])
+    const pa = byId.get(a), pb = byId.get(b)
+    const best = pa && pb ? (pb.ranked_games > pa.ranked_games ? pb : pa) : undefined
+    setKeep(best?.id ?? '')
+    setAccount('')
+    setOpen(true)
+  }
+  const [a, b] = pair.map(id => byId.get(id))
+  const both = a && b && a.id !== b.id ? [a, b] : null
+  const drop = both?.find(p => p.id !== keep)
+  const accts = both ? both.map(p => accountOf(p.id)).filter((m): m is ClubMember => !!m) : []
+  const stay = account || (keep ? accountOf(keep)?.id : '') || accts[0]?.id || ''
+  const save = async () => {
+    if (!both || !keep || !drop) return
+    const ok = await run('mergePlayers', { keep, remove: drop.id, account: stay || undefined }, { success: `${byId.get(keep)?.display_name} is one entry now. All games kept.` })
+    if (ok) setOpen(false)
+  }
+  return (
+    <section className="card mt-4 p-3">
+      <h2 className="display px-1 text-[1.25rem]">Same person twice?</h2>
+      <p className="px-1 text-xs text-sub">Join two entries into one. Every game moves to the entry you keep, so nothing is lost.</p>
+      {twins && (
+        <div className="mt-2 flex items-center gap-2 rounded-lg bg-lime/10 px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1">There are two entries named <b>{twins[0].display_name}</b>.</span>
+          <Button size="sm" onClick={() => start(twins[0].id, twins[1].id)}><Combine size={15} />Look</Button>
+        </div>
+      )}
+      <Button size="sm" variant="secondary" className="mt-2" onClick={() => start()}><Combine size={15} />Join two entries</Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Join two entries"
+        footer={<>
+          <Button variant="ghost" className="flex-1" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button className="flex-1" busy={pending} disabled={!both || !keep} onClick={save}><Combine size={16} />Join them</Button>
+        </>}>
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-2 gap-2">
+            {[0, 1].map(i => (
+              <label key={i}><span className="text-xs text-sub">Entry {i + 1}</span>
+                <Select value={pair[i]} onChange={e => { const n: [string, string] = [...pair]; n[i] = e.target.value; setPair(n); setKeep(''); setAccount('') }}>
+                  <option value="">Choose…</option>
+                  {players.map(p => <option key={p.id} value={p.id}>{p.display_name} · {p.current_rating}</option>)}
+                </Select>
+              </label>
+            ))}
+          </div>
+          {both && <>
+            <div className="font-semibold">Which entry stays?</div>
+            <div className="grid gap-2">
+              {both.map(p => {
+                const m = accountOf(p.id)
+                return (
+                  <button key={p.id} type="button" onClick={() => setKeep(p.id)} aria-pressed={keep === p.id}
+                    className={`flex items-center gap-3 rounded-lg border p-2.5 text-left ${keep === p.id ? 'border-lime bg-lime/10' : 'border-line'}`}>
+                    <Avatar name={p.display_name} photo={p.photo_key} size={36} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{p.display_name}</span>
+                      <span className="block text-xs text-sub">{p.ranked_games} games · rating {p.current_rating}{m ? ` · @${m.username}` : ' · no app account'}</span>
+                    </span>
+                    {keep === p.id && <span className="rounded-[4px] bg-lime px-2 py-0.5 text-xs font-bold text-on-lime">Keep</span>}
+                  </button>
+                )
+              })}
+            </div>
+            {accts.length > 1 && <>
+              <div className="font-semibold">Which app account stays?</div>
+              <Segmented label="App account" value={stay} onChange={setAccount} options={accts.map(m => ({ value: m.id, label: `@${m.username}` }))} />
+              <p className="text-xs text-sub">The other account leaves this club and is signed out here. It can ask to join again later.</p>
+            </>}
+            {drop && <p className="rounded-lg bg-elev px-3 py-2 text-sub">{drop.display_name}'s {drop.ranked_games} games move to the entry you keep. The other entry is archived. The rating stays as the kept entry has it, and changes after its next game.</p>}
+          </>}
+        </div>
+      </Sheet>
     </section>
   )
 }

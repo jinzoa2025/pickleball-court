@@ -20,6 +20,9 @@ export interface MatchConfig {
   skip_weight: number
 }
 
+/** Players who joined the line this close together count as one group, so the draw may mix them. */
+export const SAME_GROUP_MS = 60_000
+
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 /** Effective queue priority: mandatory (bypassed too often) first, then longest wait, fewest games, check-in order. */
@@ -166,6 +169,9 @@ export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: st
       const passed = pool.filter((p, i) => i < last && !pick.includes(p))
       // Never pass over someone who has played fewer games than a player we pick: equal play comes first.
       if (passed.some(p => pick.some(s => s.games_played > p.games_played))) return null
+      // Never pass over someone who was already waiting when a player we pick joined the line
+      // (for example someone who just came off court, or back from a rest). Mixing only happens inside one group.
+      if (passed.some(p => pick.some(s => s.eligible_since - p.eligible_since > SAME_GROUP_MS))) return null
       return { ids: pick.map(p => p.id), skip: passed.length }
     }).filter((c): c is { ids: string[]; skip: number } => c !== null)
   })

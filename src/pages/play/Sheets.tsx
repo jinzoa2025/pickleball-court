@@ -49,10 +49,11 @@ export function StartSessionSheet({ open, onClose, state }: { open: boolean; onC
   )
 }
 
-export function ManualTeamsSheet({ open, onClose, sessionId, queue, byId, format }: { open: boolean; onClose: () => void; sessionId: string; queue: QueueRow[]; byId: Map<string, PlayerRow>; format: MatchFormat }) {
+export function ManualTeamsSheet({ open, onClose, sessionId, queue, byId, format, initialA = [], initialB = [] }: { open: boolean; onClose: () => void; sessionId: string; queue: QueueRow[]; byId: Map<string, PlayerRow>; format: MatchFormat; initialA?: string[]; initialB?: string[] }) {
   const { run, pending } = useOp()
-  const [a, setA] = useState<string[]>([])
-  const [b, setB] = useState<string[]>([])
+  const [a, setA] = useState<string[]>(initialA)
+  const [b, setB] = useState<string[]>(initialB)
+  const changing = initialA.length + initialB.length > 0
   const [reason, setReason] = useState('')
   const waiting = queue.filter(q => q.state === 'waiting').map(q => byId.get(q.player_id)).filter(Boolean) as PlayerRow[]
   const toggle = (id: string) => {
@@ -61,13 +62,13 @@ export function ManualTeamsSheet({ open, onClose, sessionId, queue, byId, format
     if (a.length < 2) setA([...a, id]); else if (b.length < 2) setB([...b, id])
   }
   const save = async () => {
-    const r = await run('manualProposal', { session_id: sessionId, team_a: a, team_b: b, reason: reason.trim(), format }, { success: 'Teams set. Start them on a free court.' })
+    const r = await run('manualProposal', { session_id: sessionId, team_a: a, team_b: b, reason: reason.trim().length >= 3 ? reason.trim() : 'Changed by hand', format }, { success: 'Teams set. Start them on a free court.' })
     if (r) { setA([]); setB([]); setReason(''); onClose() }
   }
   return (
-    <Sheet open={open} onClose={onClose} title="Pick teams by hand"
-      footer={<Button className="flex-1" busy={pending} disabled={a.length !== 2 || b.length !== 2 || reason.trim().length < 3} onClick={save}>Use these teams</Button>}>
-      <p className="mb-3 text-sm text-sub">Tap a player once for Team A, again for Team B, and once more to remove. Players you skip keep their place.</p>
+    <Sheet open={open} onClose={onClose} title={changing ? 'Change players' : 'Pick teams by hand'}
+      footer={<Button className="flex-1" busy={pending} disabled={a.length !== 2 || b.length !== 2 } onClick={save}>Use these teams</Button>}>
+      <p className="mb-3 text-sm text-sub">{changing ? 'Tap a name to take them out, then tap who should play instead. ' : ''}Tap a player once for Team A, again for Team B, and once more to remove. Players you skip keep their place.</p>
       <ul className="mb-4 divide-y divide-line">
         {waiting.map(p => {
           const t = a.includes(p.id) ? 'A' : b.includes(p.id) ? 'B' : undefined
@@ -82,7 +83,7 @@ export function ManualTeamsSheet({ open, onClose, sessionId, queue, byId, format
           )
         })}
       </ul>
-      <Field label="Reason" hint="Kept in the club log, for example: lesson pairing."><Input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} /></Field>
+      <Field label="Reason (optional)" hint="Kept in the club log, for example: lesson pairing."><Input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} /></Field>
     </Sheet>
   )
 }

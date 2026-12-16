@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { JoinRequestsNote } from '@/pages/players/JoinRequests'
 import { Hourglass, LayoutGrid, Play as PlayIcon, QrCode, Square, Trophy, Users } from 'lucide-react'
-import { FORMAT_LABEL, MODE_LABEL } from '@/domain/types'
+import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow } from '@/lib/model'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import { Button, Empty, IconButton, Sheet, Spinner, Stat } from '@/components/ui'
@@ -26,7 +26,7 @@ export function PlayPage() {
   const { run, pendingName } = useOp()
   const now = useNow()
   const [start, setStart] = useState(false)
-  const [manual, setManual] = useState(false)
+  const [manual, setManual] = useState<null | { a: string[]; b: string[]; format?: MatchFormat }>(null)
   const [close, setClose] = useState(false)
   const [qr, setQr] = useState(false)
   const s = club.data
@@ -59,6 +59,8 @@ export function PlayPage() {
   const waiting = live.queue.filter(q => q.state === 'waiting').length
   const openCourts = live.courts.filter(c => c.available)
   const freeCourts = openCourts.filter(c => !liveMatches.some(m => m.session_court_id === c.id))
+  const waitingPlayers = live.queue.filter(q => q.state === 'waiting').sort((x, y) => x.eligible_since - y.eligible_since || x.queue_order - y.queue_order)
+    .map(q => byId.get(q.player_id)).filter(Boolean) as PlayerRow[]
   const teamsOf = (mid: string) => {
     const mps = live.match_players.filter(x => x.match_id === mid)
     const pick = (t: 'A' | 'B') => mps.filter(x => x.team === t).map(x => byId.get(x.player_id)).filter(Boolean) as PlayerRow[]
@@ -102,14 +104,15 @@ export function PlayPage() {
       <div className="mt-3 sm:mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
         <div className="space-y-3 sm:space-y-5">
           <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
-            waitingPlayers={live.queue.filter(q => q.state === 'waiting').map(q => byId.get(q.player_id)).filter(Boolean) as PlayerRow[]}
-            defaultFormat={session.default_format} canScore={scorer} onManual={() => setManual(true)} />
+            waitingPlayers={waitingPlayers}
+            defaultFormat={session.default_format} canScore={scorer} onManual={(a, b) => setManual({ a: a ?? [], b: b ?? [], format: a ? live.proposal?.format : undefined })} />
           <section aria-label="Courts">
             <h2 className="display mb-2 hidden text-[1.25rem] sm:block">Courts</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {live.courts.map(c => {
                 const m = liveMatches.find(x => x.session_court_id === c.id) ?? null
                 return <CourtCard key={c.id} court={c} match={m} teams={m ? teamsOf(m.id) : { A: [], B: [] }} canScore={scorer} now={now}
+                  serveSaved={m ? session.config.serve?.[m.id] : undefined} waitingPlayers={waitingPlayers}
                   placing={pendingName === 'assignMatch'}
                   onPlaceHere={scorer && live.proposal ? () => run('assignMatch', { proposal_id: live.proposal!.id, session_court_id: c.id }, { success: 'Match is on court.' }) : undefined} />
               })}
@@ -124,7 +127,7 @@ export function PlayPage() {
 
       <ScheduleSection s={s} />
       {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
-      {manual && <ManualTeamsSheet open onClose={() => setManual(false)} sessionId={session.id} queue={live.queue} byId={byId} format={session.default_format} />}
+      {manual && <ManualTeamsSheet open onClose={() => setManual(null)} sessionId={session.id} queue={live.queue} byId={byId} format={manual.format ?? session.default_format} initialA={manual.a} initialB={manual.b} />}
       <Sheet open={close} onClose={() => setClose(false)} title="End session"
         footer={<><Button variant="ghost" className="flex-1" onClick={() => setClose(false)}>Keep going</Button>
           <Button variant="danger" className="flex-1" busy={pendingName === 'closeSession'} onClick={async () => { if (await run('closeSession', { session_id: session.id }, { success: 'Session ended. Results are saved.' })) setClose(false) }}>End session</Button></>}>

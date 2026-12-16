@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Hand, HelpCircle, Shuffle, Sparkles } from 'lucide-react'
+import { ArrowRight, Hand, HelpCircle, Shuffle, Sparkles, UserRoundCog } from 'lucide-react'
 import { BouncingBall } from '@/components/PickleBall'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
@@ -11,7 +11,7 @@ const FORMATS: MatchFormat[] = ['open', 'mixed', 'mens', 'womens', 'gender_separ
 
 interface Props {
   sessionId: string; proposal: ProposalRow | null; byId: Map<string, PlayerRow>; freeCourts: SessionCourtRow[]
-  waiting: number; waitingPlayers: PlayerRow[]; defaultFormat: MatchFormat; canScore: boolean; onManual: () => void
+  waiting: number; waitingPlayers: PlayerRow[]; defaultFormat: MatchFormat; canScore: boolean; onManual: (a?: string[], b?: string[]) => void
 }
 
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -72,8 +72,8 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
           <label className="hidden sm:block"><span className="sr-only">Format</span>
             <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
           </label>
-          <IconButton label="Pick teams by hand" disabled={!ready} onClick={onManual} className="size-10 border border-line sm:hidden"><Hand size={17} /></IconButton>
-          <span className="hidden sm:block"><Button size="sm" variant="ghost" disabled={!ready} onClick={onManual}>By hand</Button></span>
+          <IconButton label="Pick teams by hand" disabled={!ready} onClick={() => onManual()} className="size-10 border border-line sm:hidden"><Hand size={17} /></IconButton>
+          <span className="hidden sm:block"><Button size="sm" variant="ghost" disabled={!ready} onClick={() => onManual()}>By hand</Button></span>
           <Button size="sm" disabled={!ready} className={`whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button>
         </>}
       </section>
@@ -120,6 +120,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
             </Button>
           )) : <p className="flex-1 self-center text-sm text-sub">All courts are busy. These teams wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before they need a fresh draw.</p>}
           <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => draw(true)}><Shuffle size={16} />Reshuffle</Button>
+          <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => onManual(proposal.team_a, proposal.team_b)}><UserRoundCog size={16} />Change players</Button>
         </div>
       )}
 

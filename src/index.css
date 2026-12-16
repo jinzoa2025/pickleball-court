@@ -235,3 +235,8 @@ html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing
 .news-in { animation: ph-news-in .3s ease-out both; }
 .news-dot { animation: ph-dot-pop .4s cubic-bezier(.2, .8, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { .news-in, .news-dot { animation: none; } }
+
+/* the serve badge hops to the new server */
+@keyframes ph-serve { 0% { opacity: 0; transform: translateX(-8px) scale(.6) rotate(-90deg) } 70% { opacity: 1; transform: translateX(1px) scale(1.1) } 100% { transform: none } }
+.serve-in { animation: ph-serve .38s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .serve-in { animation: none; } }

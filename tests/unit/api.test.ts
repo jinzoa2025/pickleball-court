@@ -355,6 +355,94 @@ describe('start fresh', () => {
   })
 })
 
+describe('who serves', () => {
+  it('starts at 0-0-2, goes to the second server, then side out, and points keep the server', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['A1', 'male', 1500], ['A2', 'male', 1500], ['B1', 'male', 1500], ['B2', 'male', 1500]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of Object.values(ids)) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const p = await op(owner, 'manualProposal', { session_id: sid, team_a: [ids.A1, ids.A2], team_b: [ids.B1, ids.B2], reason: 'Test' })
+    const m = (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })).data
+    const [a1, a2] = [ids.A1, ids.A2].sort(), [b1, b2] = [ids.B1, ids.B2].sort()
+    const lost = async (v: number) => { const r = await op(owner, 'setServe', { match_id: m.id, action: 'lost', expected_version: v }); expect(r.ok, JSON.stringify(r)).toBe(true); return r.data }
+    // 0-0-2: Team A has one server at the start, so losing the rally is a side out
+    let r = await lost(0)
+    expect(r.serve).toMatchObject({ team: 'B', num: 1, player: b1 })
+    r = await lost(r.version)
+    expect(r.serve).toMatchObject({ team: 'B', num: 2, player: b2 })
+    r = await lost(r.version)
+    expect(r.serve).toMatchObject({ team: 'A', num: 1, player: a1 })
+    // Team A scores: same server keeps serving
+    const pt = await op(owner, 'recordScore', { match_id: m.id, team: 'A', delta: 1, expected_version: r.version })
+    r = await lost(pt.data.version)
+    expect(r.serve).toMatchObject({ team: 'A', num: 2, player: a2 })
+    r = await lost(r.version)
+    // Team B at 0 points: the player who started on the right serves first
+    expect(r.serve).toMatchObject({ team: 'B', num: 1, player: b1 })
+    expect((await state(owner)).live.session.config.serve[m.id]).toMatchObject({ team: 'B', num: 1 })
+    // pick the server by hand, and turn it off for rally scoring
+    const set = await op(owner, 'setServe', { match_id: m.id, action: 'set', team: 'A', player_id: a2, num: 1, expected_version: r.version })
+    expect(set.data.serve).toMatchObject({ team: 'A', num: 1, player: a2 })
+    const off = await op(owner, 'setServe', { match_id: m.id, action: 'off', expected_version: set.data.version })
+    expect(off.data.serve.off).toBe(true)
+    expect((await op(owner, 'setServe', { match_id: m.id, action: 'lost', expected_version: off.data.version })).ok).toBe(false)
+    // an old version is refused, so two phones never fight
+    expect((await op(owner, 'setServe', { match_id: m.id, action: 'on', expected_version: 0 })).error?.code).toBe('PH_STALE')
+  })
+})
+
+describe('change a player on court', () => {
+  it('swaps before the first point, and the player who comes off keeps their place', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['A1', 'male', 1500], ['A2', 'male', 1500], ['B1', 'male', 1500], ['B2', 'male', 1500], ['W5', 'male', 1400]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of Object.values(ids)) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const before = (await state(owner)).live.queue.find((q: any) => q.player_id === ids.A1).eligible_since
+    const p = await op(owner, 'manualProposal', { session_id: sid, team_a: [ids.A1, ids.A2], team_b: [ids.B1, ids.B2], reason: 'Test' })
+    const m = (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })).data
+    const sw = await op(owner, 'swapPlayer', { match_id: m.id, out_id: ids.A1, in_id: ids.W5 })
+    expect(sw.ok, JSON.stringify(sw)).toBe(true)
+    const s = await state(owner)
+    expect(s.live.match_players.filter((x: any) => x.team === 'A' && x.active).map((x: any) => x.player_id).sort()).toEqual([ids.A2, ids.W5].sort())
+    const a1 = s.live.queue.find((q: any) => q.player_id === ids.A1)
+    expect(a1).toMatchObject({ state: 'waiting', reserved_match_id: null, eligible_since: before })
+    expect(s.live.queue.find((q: any) => q.player_id === ids.W5)).toMatchObject({ state: 'reserved', reserved_match_id: m.id })
+    // after the first point the teams are locked
+    const v = (await op(owner, 'recordScore', { match_id: m.id, team: 'A', delta: 1, expected_version: (s.live.matches[0].version) })).data.version
+    expect(v).toBeGreaterThan(0)
+    expect((await op(owner, 'swapPlayer', { match_id: m.id, out_id: ids.A2, in_id: ids.A1 })).ok).toBe(false)
+  })
+})
+
+describe('merge a player who is in the roster twice', () => {
+  it('moves the games and history onto the player we keep and archives the other', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Christian', 'male', 1500], ['Christian B', 'male', 1200], ['B1', 'male', 1500], ['B2', 'male', 1500], ['A2', 'male', 1500]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of [ids['Christian B'], ids.A2, ids.B1, ids.B2]) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const p = await op(owner, 'manualProposal', { session_id: sid, team_a: [ids['Christian B'], ids.A2], team_b: [ids.B1, ids.B2], reason: 'Test' })
+    const m = (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })).data
+    // not while on court
+    expect((await op(owner, 'mergePlayers', { keep: ids.Christian, remove: ids['Christian B'] })).ok).toBe(false)
+    let v = 0
+    for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.id, team: 'A', delta: 1, expected_version: v })).data.version
+    await op(owner, 'finalizeMatch', { match_id: m.id, expected_version: v })
+    const r = await op(owner, 'mergePlayers', { keep: ids.Christian, remove: ids['Christian B'] })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    const s = await state(owner)
+    const kept = s.players.find((x: any) => x.id === ids.Christian)
+    expect(kept).toMatchObject({ archived_at: null, ranked_games: 1, ranked_wins: 1, current_rating: 1500 })
+    expect(s.players.find((x: any) => x.id === ids['Christian B']).archived_at).not.toBeNull()
+    expect(s.live.queue.find((q: any) => q.player_id === ids.Christian)?.state).toBe('waiting')
+    expect(s.live.queue.some((q: any) => q.player_id === ids['Christian B'])).toBe(false)
+    const res = await call('GET', `/api/results?player=${ids.Christian}`, undefined, owner)
+    expect(res.data.match_players.some((x: any) => x.player_id === ids.Christian)).toBe(true)
+  })
+})
+
 describe('club announcements', () => {
   it('posts, pins, removes, keeps other settings, and players can read them', async () => {
     const { owner } = await newClub()

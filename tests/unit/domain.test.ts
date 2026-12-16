@@ -220,3 +220,30 @@ describe('scoreboard court state', () => {
     expect(courtState(m(3, 2), 11)).toEqual({ winner: null, point: null })
   })
 })
+
+describe('fair order after a rest or a game', () => {
+  it('never lets someone who just came off court jump ahead of a player who was already waiting', () => {
+    const t0 = 5_000_000, later = t0 + 12 * 60_000
+    // the replay of a real night: Christian waited, Shiela had just finished and had played fewer games
+    const players: QueueCandidate[] = [
+      { id: 'nikki', name: 'nikki', gender: 'female', rating: 1260, eligible_since: t0, games_played: 3, queue_order: 1, bypass_count: 0 },
+      { id: 'andrew', name: 'andrew', gender: 'male', rating: 1180, eligible_since: t0, games_played: 2, queue_order: 2, bypass_count: 0 },
+      { id: 'christian', name: 'christian', gender: 'male', rating: 1190, eligible_since: t0, games_played: 3, queue_order: 3, bypass_count: 0 },
+      { id: 'jess', name: 'jess', gender: 'female', rating: 1230, eligible_since: later, games_played: 4, queue_order: 4, bypass_count: 0 },
+      { id: 'junnil', name: 'junnil', gender: 'male', rating: 1200, eligible_since: later, games_played: 4, queue_order: 5, bypass_count: 0 },
+      { id: 'ivy', name: 'ivy', gender: 'female', rating: 1170, eligible_since: later, games_played: 3, queue_order: 6, bypass_count: 0 },
+      { id: 'shiela', name: 'shiela', gender: 'female', rating: 1185, eligible_since: later, games_played: 2, queue_order: 7, bypass_count: 0 },
+    ]
+    const history: HistoryMatch[] = [
+      { id: 'h1', ended_at: later, players: [{ player_id: 'christian', team: 'A' }, { player_id: 'nikki', team: 'A' }, { player_id: 'andrew', team: 'B' }, { player_id: 'shiela', team: 'B' }] },
+    ]
+    for (let seed = 1; seed < 60; seed++) {
+      const r = propose({ players, format: 'open', mode: 'balanced', cfg: { ...cfg, lookahead: 4 }, history, seed })
+      expect(r.ok).toBe(true)
+      if (!r.ok) continue
+      const ids = [...r.chosen.team_a, ...r.chosen.team_b]
+      // the three who were waiting always play
+      expect(ids).toEqual(expect.arrayContaining(['nikki', 'andrew', 'christian']))
+    }
+  })
+})
