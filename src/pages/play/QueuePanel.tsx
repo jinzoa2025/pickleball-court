@@ -40,11 +40,11 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
             const p = byId.get(c.id)!
             const must = c.bypass_count >= maxBypasses
             return (
-              <li key={c.id} className="flex items-center gap-2.5 px-2.5 py-2 sm:gap-3 sm:px-3">
+              <li key={c.id} className="flex items-center gap-2.5 px-2.5 py-2 sm:gap-3 sm:px-3 lg:gap-2 lg:py-1.5">
                 <span className={`display tnum w-5 shrink-0 text-center text-[1.125rem] sm:w-6 sm:text-[1.25rem] ${i < 4 ? 'text-lime' : 'text-mute'}`}>{i + 1}</span>
                 <span className="sm:hidden"><Avatar name={p.display_name} photo={p.photo_key} size={28} /></span><span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="line-clamp-2 break-words text-[0.9375rem] font-medium leading-tight">{p.display_name}{must && <span className="ml-1.5 rounded-[4px] bg-lime/15 px-1.5 py-0.5 align-middle text-[0.5625rem] font-bold uppercase text-lime">Next</span>}</div>
+                  <div className="line-clamp-2 break-words text-[0.9375rem] font-medium leading-tight lg:text-[0.875rem]">{p.display_name}{must && <span className="ml-1.5 rounded-[4px] bg-lime/15 px-1.5 py-0.5 align-middle text-[0.5625rem] font-bold uppercase text-lime">Next</span>}</div>
                   <div className="tnum mt-0.5 flex items-center gap-2.5 whitespace-nowrap text-[0.75rem] text-sub">
                     <span className="flex items-center gap-1" aria-label={`${c.games_played} ${c.games_played === 1 ? 'game' : 'games'} played`}><PickleBall size={12} />{c.games_played}</span>
                     <span className="flex items-center gap-1" aria-label={`waiting ${minutes(now - c.eligible_since)}`}><Clock size={12} />{minutes(now - c.eligible_since)}</span>
@@ -52,8 +52,8 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
                   </div>
                 </div>
                 {canScore && <>
-                  <IconButton label={`Rest ${p.display_name}`} className="size-10" onClick={() => run('setResting', { session_id: sessionId, player_id: p.id, resting: true }, { success: `${p.display_name} is resting.` })}><Coffee size={18} /></IconButton>
-                  <span className="hidden sm:contents"><IconButton label={`Check out ${p.display_name}`} onClick={() => run('checkOut', { session_id: sessionId, player_id: p.id }, { success: `${p.display_name} checked out.` })}><LogOut size={18} /></IconButton></span>
+                  <IconButton label={`Rest ${p.display_name}`} className="size-10 lg:size-8" onClick={() => run('setResting', { session_id: sessionId, player_id: p.id, resting: true }, { success: `${p.display_name} is resting.` })}><Coffee size={18} /></IconButton>
+                  <span className="hidden sm:contents"><IconButton label={`Check out ${p.display_name}`} className="size-10 lg:size-8" onClick={() => run('checkOut', { session_id: sessionId, player_id: p.id }, { success: `${p.display_name} checked out.` })}><LogOut size={18} /></IconButton></span>
                 </>}
               </li>
             )

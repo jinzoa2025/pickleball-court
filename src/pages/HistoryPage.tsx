@@ -75,7 +75,7 @@ export function HistoryPage() {
       {!rows.length ? <div className="mt-5"><Empty title="No games yet" body="Finished games appear here with scores and rating changes." /></div> : (
         [...groups].map(([day, ms]) => (
           <section key={day} className="mt-5">
-            <h2 className="mb-2 text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{dayLabel(ms[0].ended_at ?? ms[0].assigned_at, tz)} · {ms.length} games</h2>
+            <h2 className="mb-2 text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{dayLabel(ms[0].ended_at ?? ms[0].assigned_at, tz)} · {ms.length} {ms.length === 1 ? 'game' : 'games'}</h2>
             <ul className="card divide-y divide-line">
               {ms.map(m => (
                 <li key={m.id}><button type="button" onClick={() => setOpen(m.id)} aria-label={`Open game: ${mps(m.id, 'A').map(x => name(x.player_id)).join(' and ')} against ${mps(m.id, 'B').map(x => name(x.player_id)).join(' and ')}`}
@@ -113,7 +113,7 @@ export function HistoryPage() {
 function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
   byId: Map<string, PlayerRow>; tz?: string; onClose: () => void }) {
   const cancelled = m.status === 'cancelled'
-  const took = m.ended_at && (m.started_at ?? m.assigned_at) ? minutes(m.ended_at - (m.started_at ?? m.assigned_at)) : null
+  const took = m.ended_at && m.ended_at - (m.started_at ?? m.assigned_at) >= 60_000 ? minutes(m.ended_at - (m.started_at ?? m.assigned_at)) : null
   return (
     <Sheet open onClose={onClose} title={cancelled ? 'Cancelled game' : 'Game result'}>
       <p className="text-xs text-sub">{when(m.ended_at ?? m.assigned_at, tz)}{m.court_name ? ` · ${m.court_name}` : ''}{took ? ` · ${took}` : ''}</p>
