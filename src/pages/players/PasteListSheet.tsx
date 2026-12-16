@@ -35,7 +35,7 @@ export function PasteListSheet({ open, onClose, players }: { open: boolean; onCl
     <Sheet open={open} onClose={close} title="Players added" footer={<Button className="flex-1" onClick={close}>Done</Button>}>
       <p className="text-lg font-semibold">{done.added.length === 1 ? '1 player added.' : `${done.added.length} players added.`}</p>
       {done.skipped.length > 0 && <p className="mt-2 text-base text-sub">Already in the club, so not added again: {done.skipped.join(', ')}.</p>}
-      <p className="mt-2 text-base text-sub">You can change anyone's level or gender on their page.</p>
+      <p className="mt-2 text-base text-sub">You can change a player's gender or rating on their page.</p>
     </Sheet>
   )
 
@@ -49,13 +49,13 @@ export function PasteListSheet({ open, onClose, players }: { open: boolean; onCl
           <textarea value={text} onChange={e => setText(e.target.value)} rows={8} placeholder={SAMPLE} aria-label="List of names"
             className="w-full rounded-[6px] border border-line bg-bg px-3 py-2.5 text-base text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" />
         </Field>
-        <Field label="Starting level for everyone" hint="You can change it for each player later.">
+        <Field label="Starting level for everyone" hint="You can change each player's rating later.">
           <Segmented label="Starting level" value={level} onChange={setLevel} options={[{ value: 'beginner', label: 'Beginner' }, { value: 'intermediate', label: 'Intermediate' }, { value: 'advanced', label: 'Advanced' }]} />
         </Field>
         {parsed.players.length > 0 && (
           <section aria-label="Check the list" className="rounded-[8px] border border-line p-3">
             <p className="text-base font-semibold">
-              {fresh.length === 0 ? 'Everyone here is already in the club.' : `New: ${[men && `${men} men`, women && `${women} women`, notSet && `${notSet} not set`].filter(Boolean).join(', ')}`}
+              {fresh.length === 0 ? 'Everyone here is already in the club.' : `New: ${[men && (men === 1 ? '1 man' : `${men} men`), women && (women === 1 ? '1 woman' : `${women} women`), notSet && `${notSet} with no gender`].filter(Boolean).join(', ')}`}
             </p>
             {fresh.length > 0 && <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto text-base">
               {fresh.map(p => <li key={p.display_name} className="flex justify-between gap-3"><span>{p.display_name}</span><span className="text-sm text-mute">{p.gender === 'male' ? 'Man' : p.gender === 'female' ? 'Woman' : 'Not set'}</span></li>)}
