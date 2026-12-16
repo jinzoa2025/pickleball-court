@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Hand, HelpCircle, Shuffle, Sparkles, UserRoundCog } from 'lucide-react'
+import { ArrowRight, Clock, Hand, HelpCircle, Shuffle, Sparkles, UserRoundCog } from 'lucide-react'
 import { BouncingBall } from '@/components/PickleBall'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
@@ -92,35 +92,36 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
         </div>
         <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why?</Button>
       </div>
-      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
+      <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1.5 sm:mt-3 sm:gap-2">
         {(['A', 'B'] as const).map((t, i) => (
-          <div key={t} className={`rounded-[var(--radius-btn)] border p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
+          <div key={t} className={`min-w-0 rounded-[var(--radius-btn)] border px-2 py-1.5 sm:p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
             <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
             {team(t === 'A' ? proposal.team_a : proposal.team_b).map(p => (
-              <div key={p.id} className="flex items-start gap-2 py-1">
-                <Avatar name={p.display_name} photo={p.photo_key} team={t} size={24} />
-                <span className="min-w-0 flex-1 break-words pt-[2px] text-[0.875rem] font-medium leading-tight">{p.display_name}</span>
+              <div key={p.id} className="flex items-center gap-1.5 py-0.5 sm:gap-2 sm:py-1">
+                <Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
+                <span title={p.display_name} className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium leading-tight sm:text-[0.875rem]">{p.display_name}</span>
                 <DivisionBadge rating={p.current_rating} size="sm" />
               </div>
             ))}
           </div>
         ))}
-        <div className="display flex items-center text-[1.125rem] text-mute" style={{ order: 1 }}>VS</div>
+        <div className="display flex items-center text-[0.875rem] text-mute sm:text-[1.125rem]" style={{ order: 1 }}>VS</div>
       </div>
-      <div className="mt-3 flex items-center gap-2 text-xs text-sub">
+      <div className="mt-2 flex items-center gap-2 text-xs text-sub sm:mt-3">
         <span className="tnum w-9 text-right">{winA}%</span>
         <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-team-b" aria-label={`Team A has a ${winA}% chance to win`}><div className="bg-team-a-ink/80" style={{ width: `${winA}%` }} /></div>
         <span className="tnum w-9">{100 - winA}%</span>
       </div>
       {canScore && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {freeCourts.length ? freeCourts.map(c => (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 sm:mt-3">
+          {!freeCourts.length && <p className="flex basis-full items-center gap-1.5 text-xs leading-snug text-sub"><Clock size={13} className="shrink-0" aria-hidden />All courts are busy. These teams can wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before a fresh draw.</p>}
+          {freeCourts.length > 0 && freeCourts.map(c => (
             <Button key={c.id} size="sm" disabled={!!sending && sending !== c.id} className={sending === c.id ? 'sending' : ''} onClick={() => assign(c.id)}>
               {sending === c.id ? <>Sending to {c.name}<ArrowRight size={16} className="nudge-right" /></> : <>Start on {c.name}</>}
             </Button>
-          )) : <p className="flex-1 self-center text-sm text-sub">All courts are busy. These teams wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before they need a fresh draw.</p>}
-          <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => draw(true)}><Shuffle size={16} />Reshuffle</Button>
-          <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => onManual(proposal.team_a, proposal.team_b)}><UserRoundCog size={16} />Change players</Button>
+          ))}
+          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => draw(true)}><Shuffle size={16} />Reshuffle</Button>
+          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => onManual(proposal.team_a, proposal.team_b)}><UserRoundCog size={16} />Change players</Button>
         </div>
       )}
 
