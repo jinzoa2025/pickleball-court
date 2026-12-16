@@ -109,23 +109,34 @@ export async function accessCodes(ctx: Ctx) {
 }
 
 /** Read-only board for a club that turned on public view. Names and scores only: no ids, contacts or ratings history. */
-export async function publicBoard(db: DB, slug: string, now: number) {
-  const club = await row<{ id: string; name: string; timezone: string; public_visibility: number; listed: number; settings: string }>(db, 'SELECT id, name, timezone, public_visibility, listed, settings FROM clubs WHERE slug = ?', slug.toLowerCase())
+export async function publicBoard(db: DB, slug: string, now: number, since?: number) {
+  const club = await row<{ id: string; name: string; timezone: string; public_visibility: number; listed: number; settings: string; write_seq: number }>(db, 'SELECT id, name, timezone, public_visibility, listed, settings, write_seq FROM clubs WHERE slug = ?', slug.toLowerCase())
   if (!club || !club.public_visibility) return null
+  // a TV polls often: when nothing changed it gets a tiny answer from one read
+  if (since !== undefined && since === club.write_seq) return { unchanged: true, seq: club.write_seq }
   const minGames = clubSettings(club).min_rank_games
-  const session = await row<{ id: string; title: string; target_points: number }>(db, "SELECT id, title, target_points FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1", club.id)
-  let courts: unknown[] = [], queue: unknown[] = []
-  if (session) {
-    const sc = await rows<{ id: string; name: string }>(db, 'SELECT sc.id, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ? AND sc.available = 1 ORDER BY sc.display_order', session.id)
-    const live = await rows<{ id: string; session_court_id: string; score_a: number; score_b: number; status: string }>(db, "SELECT id, session_court_id, score_a, score_b, status FROM matches WHERE session_id = ? AND status IN ('assigned', 'in_progress')", session.id)
-    const names = await rows<{ match_id: string; team: string; display_name: string }>(db, `SELECT mp.match_id, mp.team, p.display_name FROM match_players mp JOIN players p ON p.id = mp.player_id WHERE mp.session_id = ? AND mp.active = 1`, session.id)
-    courts = sc.map(c => { const m = live.find(x => x.session_court_id === c.id); return { name: c.name, match: m ? { score_a: m.score_a, score_b: m.score_b, status: m.status,
-      team_a: names.filter(n => n.match_id === m.id && n.team === 'A').map(n => n.display_name), team_b: names.filter(n => n.match_id === m.id && n.team === 'B').map(n => n.display_name) } : null } })
-    queue = (await rows<{ display_name: string }>(db, `SELECT p.display_name FROM queue_entries q JOIN players p ON p.id = q.player_id WHERE q.session_id = ? AND q.state = 'waiting' ORDER BY q.eligible_since, q.games_played, q.queue_order`, session.id)).map(x => x.display_name)
-  }
-  const leaders = await rows(db, `SELECT p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins
+  const sid = "(SELECT id FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1)"
+  const [sessR, scR, liveR, namesR, queueR, leadersR] = await db.batch([
+    st(db, "SELECT id, title, target_points FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1", club.id),
+    st(db, `SELECT sc.id, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ${sid} AND sc.available = 1 ORDER BY sc.display_order`, club.id),
+    st(db, `SELECT id, session_court_id, score_a, score_b, status, target_points FROM matches WHERE session_id = ${sid} AND status IN ('assigned', 'in_progress')`, club.id),
+    st(db, `SELECT mp.match_id, mp.team, p.display_name FROM match_players mp JOIN players p ON p.id = mp.player_id WHERE mp.session_id = ${sid} AND mp.active = 1`, club.id),
+    st(db, `SELECT p.display_name FROM queue_entries q JOIN players p ON p.id = q.player_id WHERE q.session_id = ${sid} AND q.state = 'waiting' ORDER BY q.eligible_since, q.games_played, q.queue_order`, club.id),
+    st(db, `SELECT p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins
       FROM players p JOIN match_players mp ON mp.player_id = p.id JOIN matches m ON m.id = mp.match_id
      WHERE p.club_id = ? AND p.archived_at IS NULL AND m.status = 'completed' AND m.ranked = 1
-     GROUP BY p.id HAVING count(*) >= ? ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id, minGames)
-  return { club: { name: club.name, timezone: club.timezone, listed: !!club.listed }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders, at: now }
+     GROUP BY p.id HAVING count(*) >= ? ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id, minGames),
+  ])
+  const res = <T,>(r: unknown) => ((r as { results?: T[] })?.results ?? []) as T[]
+  const session = res<{ id: string; title: string; target_points: number }>(sessR)[0] ?? null
+  let courts: unknown[] = [], queue: string[] = []
+  if (session) {
+    const sc = res<{ id: string; name: string }>(scR)
+    const live = res<{ id: string; session_court_id: string; score_a: number; score_b: number; status: string; target_points: number }>(liveR)
+    const names = res<{ match_id: string; team: string; display_name: string }>(namesR)
+    courts = sc.map(c => { const m = live.find(x => x.session_court_id === c.id); return { name: c.name, match: m ? { score_a: m.score_a, score_b: m.score_b, status: m.status, target: m.target_points,
+      team_a: names.filter(n => n.match_id === m.id && n.team === 'A').map(n => n.display_name), team_b: names.filter(n => n.match_id === m.id && n.team === 'B').map(n => n.display_name) } : null } })
+    queue = res<{ display_name: string }>(queueR).map(x => x.display_name)
+  }
+  return { club: { name: club.name, timezone: club.timezone, listed: !!club.listed }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders: res(leadersR), at: now, seq: club.write_seq }
 }

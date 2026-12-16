@@ -100,7 +100,8 @@ export async function handle(req: Request, env: Env): Promise<Response> {
 
     const pub = /^\/api\/public\/([a-z0-9-]{3,48})$/.exec(path)
     if (req.method === 'GET' && pub) {
-      const board = await publicBoard(env.DB, pub[1], now)
+      const since = url.searchParams.get('since')
+      const board = await publicBoard(env.DB, pub[1], now, since && /^\d{1,12}$/.test(since) ? Number(since) : undefined)
       if (!board) throw err('PH_NOT_FOUND', 'This club has no public board.')
       return ok(board)
     }

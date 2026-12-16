@@ -1,3 +1,4 @@
+import { courtState } from '@/pages/PublicBoard'
 import { describe, expect, it } from 'vitest'
 import { eloDelta, divisionOf, expectedScore } from '@/domain/elo'
 import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
@@ -205,5 +206,17 @@ describe('Errors', () => {
     expect(e.code).toBe('PH_STALE')
     expect(e.message).toMatch(/Refresh/)
     expect(phErrorFromMessage('Failed to fetch').code).toBe('PH_NETWORK')
+  })
+})
+
+describe('scoreboard court state', () => {
+  const m = (a: number, b: number) => ({ score_a: a, score_b: b, status: 'in_progress', team_a: [], team_b: [] })
+  it('shows game point one point away, a winner at 11 by 2, and nothing at deuce', () => {
+    expect(courtState(m(10, 7), 11)).toEqual({ winner: null, point: 'A' })
+    expect(courtState(m(11, 4), 11)).toEqual({ winner: 'A', point: null })
+    expect(courtState(m(10, 10), 11)).toEqual({ winner: null, point: null })
+    expect(courtState(m(11, 10), 11)).toEqual({ winner: null, point: 'A' })
+    expect(courtState(m(10, 12), 11)).toEqual({ winner: 'B', point: null })
+    expect(courtState(m(3, 2), 11)).toEqual({ winner: null, point: null })
   })
 })

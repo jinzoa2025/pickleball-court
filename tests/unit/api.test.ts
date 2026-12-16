@@ -330,6 +330,22 @@ describe('public board', () => {
     expect(b.data.queue).toHaveLength(4)
     expect(JSON.stringify(b.data)).not.toMatch(/[a-f0-9]{32}/)
   })
+
+  it('answers a TV poll with a tiny reply when nothing changed, and the full board after a change', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['B1', 'male', 1400], ['B2', 'male', 1400]])
+    await op(owner, 'updateClub', { public_visibility: true })
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const first = await call('GET', '/api/public/sunset-smash')
+    expect(typeof first.data.seq).toBe('number')
+    const same = await call('GET', `/api/public/sunset-smash?since=${first.data.seq}`)
+    expect(same.data).toEqual({ unchanged: true, seq: first.data.seq })
+    await op(owner, 'checkIn', { session_id: sid, player_id: ids.B1 })
+    const next = await call('GET', `/api/public/sunset-smash?since=${first.data.seq}`)
+    expect(next.data.unchanged).toBeUndefined()
+    expect(next.data.queue).toEqual(['B1'])
+    expect(next.data.seq).toBeGreaterThan(first.data.seq)
+  })
 })
 
 describe('player accounts, club search, QR check-in and schedules', () => {

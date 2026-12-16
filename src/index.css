@@ -219,3 +219,10 @@ html[data-theme="light"] .play-hero { border-color: rgba(18, 26, 22, .06); box-s
 html[data-size="large"] { font-size: 112.5%; }
 html[data-size="large"] .display { font-family: var(--font-sans); font-weight: 700; text-transform: none; letter-spacing: -.01em; line-height: 1.1; }
 html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing: .04em; font-size: .8rem; }
+
+/* scoreboard: a won game gets a gold glow and a badge that pops in */
+@keyframes ph-win-in { 0% { transform: scale(.4); opacity: 0 } 60% { transform: scale(1.12); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes ph-win-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-gold) 45%, transparent) } 50% { box-shadow: 0 0 22px 4px color-mix(in oklab, var(--color-gold) 40%, transparent) } }
+.win-badge { animation: ph-win-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+.win-row { animation: ph-win-glow 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .win-badge, .win-row { animation: none; } }
