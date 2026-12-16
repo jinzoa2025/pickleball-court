@@ -36,8 +36,9 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
           CASE WHEN p.member_id IS NULL THEN p.current_rating END AS claim_rating
         FROM club_members cm JOIN members m ON m.id = cm.member_id LEFT JOIN member_photos ph ON ph.member_id = m.id LEFT JOIN players p ON p.id = cm.player_id
        WHERE cm.club_id = ? AND cm.status = 'pending' ORDER BY cm.requested_at`, ctx.clubId),
-      members: st(db, `SELECT cm.id, cm.player_id, cm.decided_at, m.display_name, m.username, m.area, m.gender, ph.photo_key FROM club_members cm JOIN members m ON m.id = cm.member_id
-         LEFT JOIN member_photos ph ON ph.member_id = m.id WHERE cm.club_id = ? AND cm.status = 'approved' ORDER BY m.display_name`, ctx.clubId),
+      members: st(db, `SELECT cm.id, cm.player_id, cm.decided_at, m.display_name, m.username, m.area, m.gender, ph.photo_key,
+         CASE WHEN ac.id IS NULL OR ac.revoked_at IS NOT NULL THEN 1 ELSE 0 END AS signed_out FROM club_members cm JOIN members m ON m.id = cm.member_id
+         LEFT JOIN member_photos ph ON ph.member_id = m.id LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.status = 'approved' ORDER BY m.display_name`, ctx.clubId),
     } : {}),
     session: st(db, `SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision, config, location${ctx.role === 'player' ? '' : ', checkin_key'} FROM sessions WHERE id = ${sidSql} AND club_id = ?`, sidArg, ctx.clubId),
     sessionCourts: st(db, `SELECT sc.id, sc.court_id, sc.available, sc.display_order, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ${sidSql} ORDER BY sc.display_order`, sidArg),
@@ -106,7 +107,9 @@ export async function auditLog(ctx: Ctx) {
 
 export async function accessCodes(ctx: Ctx) {
   requireRole(ctx, 'admin')
-  return rows(ctx.db, 'SELECT id, label, role, created_at, last_used_at, revoked_at FROM access_codes WHERE club_id = ? ORDER BY revoked_at IS NOT NULL, created_at', ctx.clubId)
+  return rows(ctx.db, `SELECT c.id, c.label, c.role, c.created_at, c.last_used_at, c.revoked_at, m.username AS account FROM access_codes c
+    LEFT JOIN club_members cm ON cm.access_code_id = c.id AND cm.status = 'approved' LEFT JOIN members m ON m.id = cm.member_id
+    WHERE c.club_id = ? ORDER BY c.revoked_at IS NOT NULL, c.created_at`, ctx.clubId)
 }
 
 /** Read-only board for a club that turned on public view. Names and scores only: no ids, contacts or ratings history. */

@@ -103,7 +103,7 @@ export function DirectoryCard() {
   )
 }
 
-interface CodeRow { id: string; label: string; role: Role; created_at: number; last_used_at: number | null; revoked_at: number | null }
+interface CodeRow { id: string; label: string; role: Role; created_at: number; last_used_at: number | null; revoked_at: number | null; account: string | null }
 export function CodesCard({ role }: { role: Role }) {
   const { call } = useAuth()
   const s = useClub().data!
@@ -130,11 +130,11 @@ export function CodesCard({ role }: { role: Role }) {
           {(codes.data ?? []).map(c => (
             <li key={c.id} className={`flex items-center gap-2 py-2 ${c.revoked_at ? 'opacity-50' : ''}`}>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{c.label} <span className="ml-1 rounded-[4px] bg-elev px-1.5 py-0.5 text-[0.6875rem] uppercase text-sub">{c.role}</span></div>
-                <div className="text-xs text-mute">{c.revoked_at ? 'Turned off' : c.last_used_at ? `Last used ${when(c.last_used_at, s.club.timezone)}` : 'Not used yet'}</div>
+                <div className="truncate text-sm font-medium">{c.label} <span className="ml-1 rounded-[4px] bg-elev px-1.5 py-0.5 text-[0.6875rem] uppercase text-sub">{c.role}</span>{c.account && <span className="ml-1 text-xs font-normal text-sub">@{c.account}</span>}</div>
+                <div className="text-xs text-mute">{c.revoked_at ? 'Turned off' : c.account ? 'App account. Remove it in Players with the app.' : c.last_used_at ? `Last used ${when(c.last_used_at, s.club.timezone)}` : 'Not used yet'}</div>
               </div>
-              {!c.revoked_at && c.id !== s.me.code_id && (role === 'owner' || (c.role !== 'owner' && c.role !== 'admin')) &&
-                <Button size="sm" variant="ghost" onClick={() => run('revokeAccessCode', { id: c.id }, { success: `${c.label}'s code is off.` })}><Trash2 size={15} />Turn off</Button>}
+              {!c.revoked_at && !c.account && c.id !== s.me.code_id && (role === 'owner' || (c.role !== 'owner' && c.role !== 'admin')) &&
+                <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Turn off ${c.label}'s code? Anyone using it is signed out.`)) run('revokeAccessCode', { id: c.id }, { success: `${c.label}'s code is off.` }) }}><Trash2 size={15} />Turn off</Button>}
               {c.id === s.me.code_id && <span className="text-xs text-lime">This device</span>}
             </li>
           ))}

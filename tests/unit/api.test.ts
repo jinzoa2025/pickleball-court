@@ -594,6 +594,52 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('GET', '/api/state', undefined, enter.data.token)).status).toBe(401)
   })
 
+  it('removes a checked-in player, guards app codes, and lets a signed-out account back in', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'updateClub', { listed: true, join_policy: 'request' })
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const join = async (u: string) => {
+      const t = await account(u)
+      await call('POST', '/api/clubs/sunset-smash/join', {}, t)
+      const req = (await state(owner)).join_requests.find((r: any) => r.username === u)
+      expect((await op(owner, 'decideJoin', { id: req.id, approve: true })).ok).toBe(true)
+      return t
+    }
+    const tA = await join('dup_a'), tB = await join('keep_b')
+    const st = await state(owner)
+    const a = st.members.find((m: any) => m.username === 'dup_a'), b = st.members.find((m: any) => m.username === 'keep_b')
+    expect((await op(owner, 'checkIn', { session_id: sid, player_id: a.player_id })).ok).toBe(true)
+    // an app account's code cannot be turned off from the codes list
+    const codes = (await call('GET', '/api/codes', undefined, owner)).data
+    const codeB = codes.find((c: any) => c.account === 'keep_b')
+    expect(codeB).toBeTruthy()
+    expect((await op(owner, 'revokeAccessCode', { id: codeB.id })).error?.message).toMatch(/Players with the app/)
+    // remove the duplicate account and its player, even while checked in
+    expect((await op(owner, 'removeMember', { id: a.id, remove_player: true })).ok).toBe(true)
+    const st2 = await state(owner)
+    expect(st2.members.map((m: any) => m.username)).toEqual(['keep_b'])
+    expect(st2.players.find((p: any) => p.id === a.player_id).archived_at).toBeTruthy()
+    expect(st2.live.queue.find((q: any) => q.player_id === a.player_id).state).toBe('left')
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, tA)).status).toBe(403)
+    // a player removed from the roster takes their app account out too
+    expect((await op(owner, 'checkIn', { session_id: sid, player_id: b.player_id })).ok).toBe(true)
+    expect((await op(owner, 'archivePlayer', { id: b.player_id, archived: true })).ok).toBe(true)
+    expect((await state(owner)).members).toHaveLength(0)
+    // a signed-out account gets back in with Let back in
+    await op(owner, 'archivePlayer', { id: b.player_id, archived: false })
+    await call('POST', '/api/clubs/sunset-smash/join', {}, tB)
+    const r = (await state(owner)).join_requests[0]
+    await op(owner, 'decideJoin', { id: r.id, approve: true })
+    const code2 = (await call('GET', '/api/codes', undefined, owner)).data.find((c: any) => c.account === 'keep_b' && !c.revoked_at)
+    await env!.DB.prepare('UPDATE access_codes SET revoked_at = 1 WHERE id = ?').bind(code2.id).run()
+    const m = (await state(owner)).members[0]
+    expect(m.signed_out).toBe(1)
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, tB)).status).toBe(403)
+    expect((await op(owner, 'restoreMember', { id: m.id })).ok).toBe(true)
+    expect((await state(owner)).members[0].signed_out).toBe(0)
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, tB)).data.role).toBe('player')
+  })
+
   it('lets a player delete their own account and keeps their games under Former player', async () => {
     const { owner } = await newClub()
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id

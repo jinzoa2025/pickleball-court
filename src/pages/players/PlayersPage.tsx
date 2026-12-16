@@ -202,11 +202,31 @@ function RemovePhotoButton({ player }: { player: PlayerRow }) {
 
 export function ArchiveButton({ player }: { player: PlayerRow }) {
   const { run, pending } = useOp()
+  const s = useClub().data
+  const [open, setOpen] = useState(false)
   const archived = !!player.archived_at
+  const queued = s?.live?.queue.find(q => q.player_id === player.id && q.state !== 'left')
+  const onCourt = queued?.state === 'playing' || queued?.state === 'reserved'
+  const account = s?.members.find(m => m.player_id === player.id)
+  if (archived) return (
+    <Button size="sm" variant="ghost" busy={pending} onClick={() => run('archivePlayer', { id: player.id, archived: false }, { success: 'Player restored.' })}><Archive size={15} />Restore</Button>
+  )
   return (
-    <Button size="sm" variant="ghost" busy={pending} onClick={() => run('archivePlayer', { id: player.id, archived: !archived }, { success: archived ? 'Player restored.' : 'Player archived. Their games stay in history.' })}>
-      <Archive size={15} />{archived ? 'Restore' : 'Archive'}
-    </Button>
+    <>
+      <Button size="sm" variant="ghost" aria-label={`Remove ${player.display_name} from the list`} onClick={() => setOpen(true)}><Archive size={15} />Remove</Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title={`Remove ${player.display_name}?`}
+        footer={<><Button variant="ghost" className="flex-1" onClick={() => setOpen(false)}>Keep</Button>
+          <Button variant="danger" className="flex-1" busy={pending} disabled={onCourt} onClick={async () => {
+            if (await run('archivePlayer', { id: player.id, archived: true }, { success: `${player.display_name} is off the player list. Their games stay in history.` })) setOpen(false)
+          }}><Archive size={16} />Remove</Button></>}>
+        <ul className="space-y-2 text-sm text-sub">
+          <li>{player.display_name} leaves the player list and the draw.</li>
+          {queued && <li className={onCourt ? 'font-medium text-err' : ''}>{onCourt ? 'They are on court now. Finish or cancel that game first.' : 'They are checked in today, so this checks them out too.'}</li>}
+          {account && <li>Their app account @{account.username} leaves the club and is signed out.</li>}
+          <li>Past games stay in history. You can bring them back from Archived in Admin, Roster.</li>
+        </ul>
+      </Sheet>
+    </>
   )
 }
 

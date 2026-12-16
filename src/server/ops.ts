@@ -218,6 +218,8 @@ export async function revokeAccessCode(ctx: Ctx, a: { id?: unknown }) {
     if (!c) throw err('PH_NOT_FOUND', 'Access code not found.')
     if (RANK[c.role] >= RANK.admin && ctx.role !== 'owner') throw err('PH_FORBIDDEN', 'Only the owner can turn off admin or owner codes.')
     if (id === ctx.actor) throw err('PH_CONFLICT', 'You cannot turn off the code you are signed in with.')
+    const owner = await row<{ username: string }>(ctx.db, "SELECT m.username FROM club_members cm JOIN members m ON m.id = cm.member_id WHERE cm.access_code_id = ? AND cm.status = 'approved'", id)
+    if (owner) throw err('PH_CONFLICT', `This code belongs to @${owner.username}'s app account. To take them out, use Remove in Players with the app.`)
     if (c.role === 'owner') {
       const n = await row<{ n: number }>(ctx.db, "SELECT count(*) n FROM access_codes WHERE club_id = ? AND role = 'owner' AND revoked_at IS NULL", ctx.clubId)
       if ((n?.n ?? 0) <= 1) throw err('PH_CONFLICT', 'The club needs at least one owner code.')
@@ -366,13 +368,32 @@ export async function startFresh(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Takes a player off every live game's list. Refuses while they are on court. */
+async function checkOutAll(ctx: Ctx, clubId: string, pid: string) {
+  const qs = await rows<{ id: string; state: string; session_id: string }>(ctx.db,
+    "SELECT q.id, q.state, q.session_id FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE q.player_id = ? AND s.state = 'active' AND q.state <> 'left'", pid)
+  if (qs.some(q => q.state === 'reserved' || q.state === 'playing')) throw err('PH_CONFLICT', 'This player is on court. Finish or cancel that game first.')
+  return qs.flatMap(q => [st(ctx.db, "UPDATE queue_entries SET state = 'left' WHERE id = ?", q.id), ...bumpQueue(ctx, q.session_id),
+    st(ctx.db, "INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, 'check_out', ?, ?)", clubId, q.session_id, pid, ctx.actorLabel, ctx.now())])
+}
+
+/** The app account linked to a player leaves the club: it is signed out and its code is turned off. */
+async function accountLeaves(ctx: Ctx, clubId: string, pid: string) {
+  const link = await row<{ id: string; access_code_id: string | null }>(ctx.db, "SELECT id, access_code_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", clubId, pid)
+  if (!link) return []
+  return [st(ctx.db, "UPDATE club_members SET status = 'left', decided_at = ?, decided_by = ? WHERE id = ?", ctx.now(), ctx.actorLabel, link.id),
+    ...(link.access_code_id ? [st(ctx.db, 'UPDATE access_codes SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?', ctx.now(), link.access_code_id),
+      st(ctx.db, 'DELETE FROM auth_sessions WHERE code_id = ?', link.access_code_id)] : [])]
+}
+
 export async function archivePlayer(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'admin')
   const id = idArg(a.id, 'Player'), archived = bool(a.archived, 'Archived')
   return mutate(ctx, 'archivePlayer', null, async club => {
-    const q = await row(ctx.db, "SELECT 1 FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE q.player_id = ? AND s.state = 'active' AND q.state <> 'left'", id)
-    if (archived && q) throw err('PH_CONFLICT', 'Check this player out of the session first.')
-    return { stmts: [st(ctx.db, 'UPDATE players SET archived_at = ?, updated_at = ? WHERE id = ? AND club_id = ?', archived ? ctx.now() : null, ctx.now(), id, club.id),
+    const p = await row<{ id: string }>(ctx.db, 'SELECT id FROM players WHERE id = ? AND club_id = ?', id, club.id)
+    if (!p) throw err('PH_NOT_FOUND', 'Player not found.')
+    const extra = archived ? [...await checkOutAll(ctx, club.id, id), ...await accountLeaves(ctx, club.id, id)] : []
+    return { stmts: [...extra, st(ctx.db, 'UPDATE players SET archived_at = ?, updated_at = ? WHERE id = ? AND club_id = ?', archived ? ctx.now() : null, ctx.now(), id, club.id),
       audit(ctx, archived ? 'player.archive' : 'player.restore', id, {})], result: { id, archived } }
   })
 }
@@ -691,10 +712,38 @@ export async function decideJoin(ctx: Ctx, a: Record<string, unknown>) {
 
 export async function removeMember(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'admin')
+  const id = idArg(a.id, 'Member'), dropPlayer = a.remove_player === true
+  return mutate(ctx, 'removeMember', null, async club => {
+    const r = await row<{ status: string; player_id: string | null; access_code_id: string | null; display_name: string }>(ctx.db,
+      'SELECT cm.status, cm.player_id, cm.access_code_id, m.display_name FROM club_members cm JOIN members m ON m.id = cm.member_id WHERE cm.id = ? AND cm.club_id = ?', id, club.id)
+    if (!r) throw err('PH_NOT_FOUND', 'Member not found.')
+    const stmts: Stmt[] = [st(ctx.db, "UPDATE club_members SET status = 'left', decided_at = ?, decided_by = ? WHERE id = ?", ctx.now(), ctx.actorLabel, id)]
+    if (r.access_code_id) stmts.push(st(ctx.db, 'UPDATE access_codes SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?', ctx.now(), r.access_code_id),
+      st(ctx.db, 'DELETE FROM auth_sessions WHERE code_id = ?', r.access_code_id))
+    if (dropPlayer && r.player_id) stmts.push(...await checkOutAll(ctx, club.id, r.player_id),
+      st(ctx.db, 'UPDATE players SET archived_at = coalesce(archived_at, ?), updated_at = ? WHERE id = ? AND club_id = ?', ctx.now(), ctx.now(), r.player_id, club.id))
+    stmts.push(audit(ctx, 'member.remove', id, { name: r.display_name, player_removed: dropPlayer && !!r.player_id }))
+    return { stmts, result: { id, status: 'left' } }
+  })
+}
+
+/** An app account whose code was turned off gets a fresh code, so it can sign in to the club again. */
+export async function restoreMember(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
   const id = idArg(a.id, 'Member')
-  const r = await row<{ member_id: string }>(ctx.db, 'SELECT member_id FROM club_members WHERE id = ? AND club_id = ?', id, ctx.clubId)
-  if (!r) throw err('PH_NOT_FOUND', 'Member not found.')
-  return leaveClub(ctx, r.member_id)
+  return mutate(ctx, 'restoreMember', null, async club => {
+    const r = await row<{ status: string; player_id: string | null; revoked_at: number | null; access_code_id: string | null; display_name: string; label: string | null }>(ctx.db,
+      `SELECT cm.status, cm.player_id, cm.access_code_id, ac.revoked_at, m.display_name, p.display_name AS label FROM club_members cm JOIN members m ON m.id = cm.member_id
+        LEFT JOIN access_codes ac ON ac.id = cm.access_code_id LEFT JOIN players p ON p.id = cm.player_id WHERE cm.id = ? AND cm.club_id = ?`, id, club.id)
+    if (!r) throw err('PH_NOT_FOUND', 'Member not found.')
+    if (r.status !== 'approved') throw err('PH_CONFLICT', 'This person is not in the club now. Ask them to join again.')
+    if (r.access_code_id && !r.revoked_at) return { stmts: [], result: { id } }
+    const codeId = newId(), now = ctx.now()
+    return { stmts: [st(ctx.db, "INSERT INTO access_codes (id, club_id, label, role, code_hash, created_by, created_at) VALUES (?, ?, ?, 'player', ?, ?, ?)", codeId, club.id, r.label ?? r.display_name, await sha256('member:' + newToken()), ctx.actor, now),
+      st(ctx.db, 'UPDATE club_members SET access_code_id = ? WHERE id = ?', codeId, id),
+      ...(r.player_id ? [st(ctx.db, 'UPDATE players SET archived_at = NULL, updated_at = ? WHERE id = ? AND club_id = ?', now, r.player_id, club.id)] : []),
+      audit(ctx, 'member.restore', id, { name: r.display_name })], result: { id } }
+  })
 }
 
 /** "I'm coming" for a scheduled game. Only approved players of the club can say it. */
@@ -1172,7 +1221,7 @@ export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
-  scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember,
+  scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting,
   generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>

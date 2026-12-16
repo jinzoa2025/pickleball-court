@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Combine, MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus } from 'lucide-react'
+import { Combine, LogIn, MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus } from 'lucide-react'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
-import { Avatar, Button, Input, Segmented, Select, Sheet, Spinner } from '@/components/ui'
+import { Avatar, Button, Input, Segmented, Select, Sheet, Spinner, Toggle } from '@/components/ui'
 import { JoinRequests } from './players/JoinRequests'
 import { ArchiveButton, EditPlayer } from './players/PlayersPage'
 import { ClubCard, CodesCard, DirectoryCard } from './SettingsPage'
@@ -92,7 +92,18 @@ function StartFresh({ players }: { players: number }) {
 
 function AppMembers({ members }: { members: ClubMember[] }) {
   const { run, pending } = useOp()
+  const s = useClub().data
   const [gone, setGone] = useState<ClubMember | null>(null)
+  const [dropPlayer, setDropPlayer] = useState(true)
+  const player = gone?.player_id ? s?.players.find(p => p.id === gone.player_id) : undefined
+  const queued = gone?.player_id ? s?.live?.queue.find(q => q.player_id === gone.player_id && q.state !== 'left') : undefined
+  const onCourt = queued?.state === 'playing' || queued?.state === 'reserved'
+  const ask = (m: ClubMember) => { setDropPlayer(true); setGone(m) }
+  const remove = async () => {
+    if (!gone) return
+    const off = dropPlayer && !!player
+    if (await run('removeMember', { id: gone.id, remove_player: off }, { success: off ? `${gone.display_name} is out of the club and off the player list.` : `${gone.display_name} is out of the club.` })) setGone(null)
+  }
   return (
     <section className="card mt-4 p-3">
       <h2 className="display px-1 text-[1.25rem]">Players with the app <span className="tnum text-lime">{members.length}</span></h2>
@@ -104,17 +115,24 @@ function AppMembers({ members }: { members: ClubMember[] }) {
               <Avatar name={m.display_name} photo={m.photo_key} size={40} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{m.display_name} <span className="text-xs text-mute">@{m.username}</span></div>
-                {m.area && <div className="flex items-center gap-0.5 text-xs text-sub"><MapPin size={11} aria-hidden />{m.area}</div>}
+                {m.signed_out ? <div className="text-xs font-medium text-warn">Signed out. Their code was turned off.</div>
+                  : m.area && <div className="flex items-center gap-0.5 text-xs text-sub"><MapPin size={11} aria-hidden />{m.area}</div>}
               </div>
-              {m.player_id && <Link to={`/players/${m.player_id}`} className="flex min-h-11 items-center px-2 text-sm text-sub hover:text-ink">View</Link>}
-              <Button size="sm" variant="ghost" aria-label={`Remove ${m.display_name} from the club`} onClick={() => setGone(m)}><UserMinus size={15} /></Button>
+              {m.signed_out ? <Button size="sm" variant="secondary" busy={pending} onClick={() => run('restoreMember', { id: m.id }, { success: `@${m.username} can sign in again.` })}><LogIn size={15} />Let back in</Button>
+                : m.player_id && <Link to={`/players/${m.player_id}`} className="flex min-h-11 items-center px-2 text-sm text-sub hover:text-ink">View</Link>}
+              <Button size="sm" variant="ghost" aria-label={`Remove ${m.display_name} from the club`} onClick={() => ask(m)}><UserMinus size={15} /></Button>
             </li>
           ))}
         </ul>
       )}
-      <Sheet open={!!gone} onClose={() => setGone(null)} title={`Remove ${gone?.display_name ?? ''}?`}
-        footer={<Button variant="danger" className="flex-1" busy={pending} onClick={async () => { if (gone && await run('removeMember', { id: gone.id }, { success: `${gone.display_name} is out of the club.` })) setGone(null) }}><UserMinus size={16} />Remove from club</Button>}>
-        <p className="text-sm text-sub">They can no longer check in or see the club's private pages. Their account stays theirs, and their past games stay in your history. They can ask to join again later.</p>
+      <Sheet open={!!gone} onClose={() => setGone(null)} title={`Remove @${gone?.username ?? ''}?`}
+        footer={<><Button variant="ghost" className="flex-1" onClick={() => setGone(null)}>Keep</Button>
+          <Button variant="danger" className="flex-1" busy={pending} disabled={dropPlayer && onCourt} onClick={remove}><UserMinus size={16} />Remove</Button></>}>
+        <p className="text-sm text-sub">{gone?.display_name} (@{gone?.username}) can no longer check in or see the club's private pages. Their account stays theirs, and past games stay in your history.</p>
+        {player && <div className="mt-3 rounded-lg border border-line px-3">
+          <Toggle checked={dropPlayer} onChange={setDropPlayer} label={`Also take ${player.display_name} off the player list`}
+            hint={queued ? (onCourt ? 'They are on court now. Finish that game first.' : 'They are checked in today, so this checks them out too.') : 'You can bring them back from Archived in the Roster.'} />
+        </div>}
       </Sheet>
     </section>
   )
