@@ -116,6 +116,18 @@ describe('Team split', () => {
     expect(ac.cost).toBe(16)
     expect(r.candidates.every(s => !s.team_a.includes('b'))).toBe(true)
   })
+  it('Reshuffle changes partners even when one pairing is much fairer, and walks through all three', () => {
+    const p = [mk('a', 'male', 1500), mk('b', 'male', 1100), mk('c', 'male', 1350), mk('d', 'male', 1250)]
+    const shown: { team_a: string[]; team_b: string[] }[] = []
+    const keys = new Set<string>()
+    for (let press = 0; press < 3; press++) {
+      const r = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed: 7, avoid: shown.slice(0, 2) })
+      if (!r.ok) throw new Error(r.reason)
+      keys.add([[...r.chosen.team_a].sort().join(), [...r.chosen.team_b].sort().join()].sort().join('|'))
+      shown.unshift(r.chosen)
+    }
+    expect(keys.size).toBe(3)
+  })
   it('Shuffle prefers a different near-best pairing', () => {
     const p = [mk('a', 'male'), mk('b', 'male'), mk('c', 'male'), mk('d', 'male')]
     const first = propose({ players: p, format: 'open', mode: 'balanced', cfg, history: [], seed: 3 })

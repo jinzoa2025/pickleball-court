@@ -949,10 +949,11 @@ export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
     const seed = a.seed == null ? newSeed() : int(a.seed, 'Seed', 0, 2 ** 31 - 1)
     const q = await queueRows(ctx, sid)
     const cands = q.filter(x => x.state === 'waiting').map(toCand)
-    let avoid: { team_a: string[]; team_b: string[] } | null = null
+    let avoid: { team_a: string[]; team_b: string[] }[] | null = null
     if (reshuffle) {
-      const last = await row<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') ORDER BY created_at DESC, rowid DESC LIMIT 1", sid)
-      if (last) avoid = { team_a: JSON.parse(last.team_a), team_b: JSON.parse(last.team_b) }
+      // the two splits shown last, so three presses show all three ways to pair four players
+      const last = await rows<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 2", sid, ctx.now() - 30 * 60_000)
+      avoid = last.map(l => ({ team_a: JSON.parse(l.team_a), team_b: JSON.parse(l.team_b) }))
     }
     const res = propose({ players: cands, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid })
     if (!res.ok) throw err('PH_UNAVAILABLE', res.reason)

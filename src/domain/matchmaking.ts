@@ -113,8 +113,9 @@ export function formatFits(format: MatchFormat, ga: Gender[], gb: Gender[]): boo
 export interface ProposeInput {
   players: QueueCandidate[]; format: MatchFormat; mode: CompetitionMode; cfg: MatchConfig
   history: HistoryMatch[]; seed: number
-  /** Shuffle: skip the split that was just shown when another near-best split exists. */
-  avoid?: { team_a: string[]; team_b: string[] } | null
+  /** Reshuffle: the team splits already shown for these players, newest first. The draw shows a different split,
+   *  the fairest one not yet shown, so pressing Reshuffle again walks through every way to pair the same four. */
+  avoid?: { team_a: string[]; team_b: string[] } | { team_a: string[]; team_b: string[] }[] | null
 }
 export type ProposeResult =
   | { ok: true; quartet: string[]; rule: string; skipped: string[]; chosen: SplitScore; candidates: SplitScore[]; all: SplitScore[]; best: number; tolerance: number }
@@ -227,10 +228,17 @@ export function propose(inp: ProposeInput): ProposeResult {
   const best = Math.min(...splits.map(s => s.cost))
   const tolerance = inp.mode === 'competitive' ? inp.cfg.competitive_tolerance : inp.mode === 'balanced' ? inp.cfg.near_best_tolerance : 0
   let cands = splits.filter(s => s.cost <= best + tolerance + 1e-9)
-  if (inp.avoid && cands.length > 1) {
-    const av = inp.avoid
-    const f = cands.filter(s => !(sameSet(s.team_a, av.team_a) || sameSet(s.team_a, av.team_b)))
-    if (f.length) cands = f
+  const shown = inp.avoid ? (Array.isArray(inp.avoid) ? inp.avoid : [inp.avoid]) : []
+  const seen = (s: SplitScore, av: { team_a: string[]; team_b: string[] }) => sameSet(s.team_a, av.team_a) || sameSet(s.team_a, av.team_b)
+  if (shown.length && splits.length > 1) {
+    // Any split not shown yet, even a less even one, so Reshuffle always changes the partners.
+    // Once every split was shown, start again from the one shown longest ago.
+    let fresh = splits.filter(s => !shown.some(av => seen(s, av)))
+    if (!fresh.length) fresh = splits.filter(s => !seen(s, shown[0]))
+    if (fresh.length) {
+      const top = Math.min(...fresh.map(s => s.cost))
+      cands = fresh.filter(s => s.cost <= top + tolerance + 1e-9)
+    }
   }
   const chosen = cands[inp.seed % cands.length]
   return { ok: true, quartet: ids, rule: q.rule, skipped: q.skipped ?? [], chosen, candidates: cands, all: splits, best, tolerance }
