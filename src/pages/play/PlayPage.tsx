@@ -123,7 +123,7 @@ export function Hero({ eyebrow, title, sub, action, scene }: { eyebrow: string; 
         <h1 className="display mt-1 line-clamp-2 text-[2.125rem] lg:text-[2.875rem]">{title}</h1>
         {sub && <p className="mt-1 text-[0.8125rem] text-sub">{sub}</p>}
       </div>
-      {action && <div className="absolute right-2 top-2">{action}</div>}
+      {action && <div className="absolute right-2 top-2 rounded-[8px] bg-surf/90 shadow-sm">{action}</div>}
     </section>
   )
 }
