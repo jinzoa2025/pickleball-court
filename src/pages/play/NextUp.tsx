@@ -58,7 +58,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
       </div>
       <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
         {(['A', 'B'] as const).map((t, i) => (
-          <div key={t} className={`rounded-[6px] border p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
+          <div key={t} className={`rounded-[var(--radius-btn)] border p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
             <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
             {team(t === 'A' ? proposal.team_a : proposal.team_b).map(p => (
               <div key={p.id} className="flex items-center gap-2 py-1">

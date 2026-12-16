@@ -56,7 +56,7 @@ export function AccountForm({ intro, onDone }: { intro?: string; onDone?: () => 
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label>Leave this empty<input tabIndex={-1} autoComplete="off" value={website} onChange={e => setWebsite(e.target.value)} /></label>
       </div>
-      {err && <p className="rounded-[6px] bg-err-bg p-3 text-base text-err" role="alert">{err}</p>}
+      {err && <p className="rounded-[var(--radius-btn)] bg-err-bg p-3 text-base text-err" role="alert">{err}</p>}
       <Button type="submit" size="lg" className="w-full text-lg" busy={busy} disabled={username.length < 3 || password.length < 8 || (mode === 'new' && !name.trim())}>
         {mode === 'new' ? 'Make my account' : 'Sign in'}<ArrowRight size={20} />
       </Button>

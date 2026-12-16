@@ -115,7 +115,7 @@ export function PlayPage() {
 
 export function Hero({ eyebrow, title, sub, action, scene }: { eyebrow: string; title: string; sub?: string; action?: React.ReactNode; scene?: boolean }) {
   return (
-    <section className={`relative overflow-hidden rounded-[8px] border border-line ${scene ? 'h-[200px] lg:h-[260px]' : 'h-[132px] lg:h-[168px]'}`}>
+    <section className={`play-hero relative overflow-hidden rounded-[var(--radius-card)] border border-line ${scene ? 'h-[200px] lg:h-[260px]' : 'h-[132px] lg:h-[168px]'}`}>
       {scene ? <CourtScene className="absolute inset-0" imgClass="object-right" /> : <img src={asset('images/court-hero.webp')} alt="" className="absolute inset-0 h-full w-full object-cover object-right" />}
       <div className="hero-shade absolute inset-0" />
       <div className="relative flex h-full flex-col justify-end p-4 lg:p-6">
@@ -123,7 +123,7 @@ export function Hero({ eyebrow, title, sub, action, scene }: { eyebrow: string; 
         <h1 className="display mt-1 line-clamp-2 text-[2.125rem] lg:text-[2.875rem]">{title}</h1>
         {sub && <p className="mt-1 text-[0.8125rem] text-sub">{sub}</p>}
       </div>
-      {action && <div className="absolute right-2 top-2 rounded-[8px] bg-surf/90 shadow-sm">{action}</div>}
+      {action && <div className="absolute right-2 top-2 rounded-[var(--radius-card)] bg-surf/90 shadow-sm">{action}</div>}
     </section>
   )
 }

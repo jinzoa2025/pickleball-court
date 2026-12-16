@@ -30,7 +30,7 @@ export function FindClubs() {
               {r.data.map((c, i) => (
                 <li key={c.slug} className="rise-in" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
                   <Link to={`/c/${c.slug}`} className="card flex items-center gap-3 p-3.5 transition hover:border-lime/50">
-                    <span className="display flex size-12 shrink-0 items-center justify-center rounded-[8px] bg-[linear-gradient(135deg,#1d5a8f,#2a7a3f)] text-xl">{c.name.slice(0, 1).toUpperCase()}</span>
+                    <span className="display flex size-12 shrink-0 items-center justify-center rounded-[var(--radius-card)] bg-[linear-gradient(135deg,#1d5a8f,#2a7a3f)] text-xl">{c.name.slice(0, 1).toUpperCase()}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>
                         {!!c.live && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</span>

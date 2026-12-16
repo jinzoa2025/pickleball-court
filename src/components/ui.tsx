@@ -8,8 +8,8 @@ import { asset } from '@/lib/format'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-lime text-on-lime font-semibold hover:brightness-105 shadow-[0_0_18px_rgba(210,248,117,.18)]',
-  secondary: 'bg-elev text-ink border border-line hover:border-lime/50',
+  primary: 'btn-primary bg-lime text-on-lime font-semibold hover:brightness-105 shadow-[0_0_18px_rgba(210,248,117,.18)]',
+  secondary: 'btn-secondary bg-elev text-ink border border-line hover:border-lime/50',
   ghost: 'text-sub hover:text-ink hover:bg-ink/5',
   danger: 'bg-err-bg text-err border border-err/30 hover:border-err/60',
 }
@@ -18,7 +18,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
     const sz = size === 'sm' ? 'min-h-9 px-3 text-sm' : size === 'lg' ? 'min-h-13 px-5 text-base' : 'min-h-11 px-4 text-[0.9375rem]'
     return (
       <button ref={ref} {...rest} disabled={disabled || busy}
-        className={`inline-flex select-none items-center justify-center gap-2 rounded-[6px] transition disabled:opacity-45 ${sz} ${VARIANT[variant]} ${className}`}>
+        className={`inline-flex select-none items-center justify-center gap-2 rounded-[var(--radius-btn)] transition disabled:opacity-45 ${sz} ${VARIANT[variant]} ${className}`}>
         {busy && <Loader2 size={16} className="animate-spin" aria-hidden />}
         {children}
       </button>
@@ -28,7 +28,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 export function IconButton({ label, children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button aria-label={label} title={label} {...rest}
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[6px] text-sub transition hover:bg-ink/5 hover:text-ink disabled:opacity-40 ${className}`}>
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-btn)] text-sub transition hover:bg-ink/5 hover:text-ink disabled:opacity-40 ${className}`}>
       {children}
     </button>
   )
@@ -50,7 +50,7 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center lg:items-center" role="dialog" aria-modal="true" aria-labelledby={id}>
       <div className="fade-in absolute inset-0 bg-black/65 backdrop-blur-[2px]" onClick={onClose} />
-      <div ref={box} className={`sheet-in relative flex max-h-[92dvh] w-full flex-col rounded-t-[14px] border border-line bg-surf shadow-[var(--shadow-sheet)] lg:rounded-[12px] ${wide ? 'lg:max-w-2xl' : 'lg:max-w-lg'}`}>
+      <div ref={box} className={`sheet-in relative flex max-h-[92dvh] w-full flex-col sheet-box rounded-t-[14px] border border-line bg-surf shadow-[var(--shadow-sheet)] lg:rounded-[12px] ${wide ? 'lg:max-w-2xl' : 'lg:max-w-lg'}`}>
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line lg:hidden" aria-hidden />
         <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-3">
           <h2 id={id} className="display text-[1.375rem]">{title}</h2>
@@ -72,7 +72,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
     </label>
   )
 }
-const inputCls = 'w-full min-h-12 rounded-[6px] border border-line bg-bg px-3 text-ink placeholder:text-mute focus:border-lime/70 focus:outline-none'
+const inputCls = 'w-full min-h-12 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-ink placeholder:text-mute focus:border-lime/70 focus:outline-none'
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className = '', ...p }, ref) {
   return <input ref={ref} {...p} className={`${inputCls} ${className}`} />
 })
@@ -83,7 +83,7 @@ export function Select({ className = '', children, ...p }: SelectHTMLAttributes<
 /** Row of choices that looks like a segmented control. */
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-[6px] border border-line bg-bg p-1">
+    <div role="radiogroup" aria-label={label} className="flex rounded-[var(--radius-btn)] border border-line bg-bg p-1">
       {options.map(o => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
           className={`min-h-9 flex-1 rounded-[4px] px-2 text-[0.8125rem] font-medium transition ${value === o.value ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:text-ink'}`}>

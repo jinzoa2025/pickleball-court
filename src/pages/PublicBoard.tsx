@@ -29,7 +29,7 @@ export function PublicBoard() {
             <article key={c.name} className={`card p-4 ${c.match ? 'shadow-[var(--shadow-glow)]' : ''}`}>
               <h2 className="display text-[1.375rem]">{c.name}</h2>
               {c.match ? (['A', 'B'] as const).map(t => (
-                <div key={t} className={`mt-2 flex items-center gap-3 rounded-[6px] px-3 py-2 ${t === 'A' ? 'bg-team-a/70' : 'bg-team-b/70'}`}>
+                <div key={t} className={`mt-2 flex items-center gap-3 rounded-[var(--radius-btn)] px-3 py-2 ${t === 'A' ? 'bg-team-a/70' : 'bg-team-b/70'}`}>
                   <div className="min-w-0 flex-1 text-[0.9375rem] font-medium">{(t === 'A' ? c.match!.team_a : c.match!.team_b).map(n => <div key={n} className="truncate">{n}</div>)}</div>
                   <span className="display tnum text-[3.25rem] leading-none">{t === 'A' ? c.match!.score_a : c.match!.score_b}</span>
                 </div>

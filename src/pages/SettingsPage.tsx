@@ -44,7 +44,7 @@ export function SettingsPage() {
         </Card>
         {admin && (
           <Card title="Club admin" sub="Players, join requests, club details and access codes are all in one place.">
-            <Link to="/admin" className="inline-flex min-h-11 items-center gap-2 rounded-[6px] bg-lime px-4 font-semibold text-on-lime"><ShieldCheck size={17} aria-hidden />Open club admin</Link>
+            <Link to="/admin" className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-btn)] bg-lime px-4 font-semibold text-on-lime"><ShieldCheck size={17} aria-hidden />Open club admin</Link>
           </Card>
         )}
         {admin && <MatchmakingCard />}
@@ -92,7 +92,7 @@ export function DirectoryCard() {
           label="Show in club search" hint="Shows the club name, area, about text, member count and upcoming games. Never player details." />
         <Field label="Area" hint="City or area people search for, like BGC, Taguig."><Input value={area} onChange={e => setArea(e.target.value)} maxLength={80} /></Field>
         <Field label="About" hint="When you play, the level, fees, what to bring."><textarea value={about} onChange={e => setAbout(e.target.value)} maxLength={400} rows={3}
-          className="w-full rounded-[6px] border border-line bg-bg px-3 py-2.5 text-[0.9375rem] text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" /></Field>
+          className="w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-[0.9375rem] text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" /></Field>
         <Button variant="secondary" disabled={!dirty} busy={pending} onClick={() => run('updateClub', { area: area.trim() || null, about: about.trim() || null }, { success: 'Club details saved.' })}>Save details</Button>
         <Segmented label="New players" value={s.club.join_policy} onChange={v => run('updateClub', { join_policy: v }, { success: v === 'open' ? 'Players can join right away.' : 'You say yes to each new player.' })}
           options={[{ value: 'request', label: 'I say yes first' }, { value: 'open', label: 'Anyone can join' }]} />
@@ -142,7 +142,7 @@ export function CodesCard({ role }: { role: Role }) {
       </div>
       <Sheet open={!!shown} onClose={() => setShown(null)} title="New access code" footer={<Button className="flex-1" onClick={() => setShown(null)}>Done</Button>}>
         <p className="text-sm text-sub">Send this to {shown?.label}. It is shown only once, so copy it now.</p>
-        <div className="mt-4 flex items-center gap-2 rounded-[6px] border border-lime/50 bg-bg p-3 shadow-[var(--shadow-glow)]">
+        <div className="mt-4 flex items-center gap-2 rounded-[var(--radius-btn)] border border-lime/50 bg-bg p-3 shadow-[var(--shadow-glow)]">
           <code className="tnum flex-1 break-all text-lg font-semibold tracking-wider text-lime">{shown?.code}</code>
           <Button size="sm" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(shown!.code); toast.show('Code copied.') }}><Copy size={15} />Copy</Button>
         </div>

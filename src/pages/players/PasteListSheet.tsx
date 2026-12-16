@@ -47,13 +47,13 @@ export function PasteListSheet({ open, onClose, players }: { open: boolean; onCl
       <div className="space-y-4">
         <Field label="Names, one on each line" hint='Put "Men" or "Women" above each group. Numbers in front are fine.'>
           <textarea value={text} onChange={e => setText(e.target.value)} rows={8} placeholder={SAMPLE} aria-label="List of names"
-            className="w-full rounded-[6px] border border-line bg-bg px-3 py-2.5 text-base text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" />
+            className="w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-base text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" />
         </Field>
         <Field label="Starting level for everyone" hint="You can change each player's rating later.">
           <Segmented label="Starting level" value={level} onChange={setLevel} options={[{ value: 'beginner', label: 'Beginner' }, { value: 'intermediate', label: 'Intermediate' }, { value: 'advanced', label: 'Advanced' }]} />
         </Field>
         {parsed.players.length > 0 && (
-          <section aria-label="Check the list" className="rounded-[8px] border border-line p-3">
+          <section aria-label="Check the list" className="rounded-[var(--radius-card)] border border-line p-3">
             <p className="text-base font-semibold">
               {fresh.length === 0 ? 'Everyone here is already in the club.' : `New: ${[men && (men === 1 ? '1 man' : `${men} men`), women && (women === 1 ? '1 woman' : `${women} women`), notSet && `${notSet} with no gender`].filter(Boolean).join(', ')}`}
             </p>

@@ -63,7 +63,7 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
           {(['A', 'B'] as const).map(t => {
             const score = t === 'A' ? match.score_a : match.score_b
             return (
-              <div key={t} className={`mb-2 flex items-center gap-2 rounded-[6px] border px-2.5 py-2 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'} ${lead === t ? 'ring-1 ring-lime/50' : ''}`}>
+              <div key={t} className={`mb-2 flex items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-2 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'} ${lead === t ? 'ring-1 ring-lime/50' : ''}`}>
                 <div className="min-w-0 flex-1">
                   <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
                   {teams[t].map(p => (
@@ -72,12 +72,12 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                 </div>
                 {canScore && (
                   <button aria-label={`Take a point from Team ${t}`} disabled={!!busy || score === 0} onClick={() => point(t, -1)}
-                    className="flex size-11 items-center justify-center rounded-[6px] bg-ink/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
+                    className="flex size-11 items-center justify-center rounded-[var(--radius-btn)] bg-ink/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
                 )}
                 <output aria-label={`Team ${t} score`} className="display tnum w-[58px] text-center text-[2.75rem] leading-none"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
                 {canScore && (
                   <button aria-label={`Point to Team ${t}`} disabled={!!busy || done} onClick={() => point(t, 1)}
-                    className="score-pop flex size-12 items-center justify-center rounded-[6px] bg-lime text-on-lime disabled:opacity-30"><Plus size={22} strokeWidth={2.6} /></button>
+                    className="score-pop flex size-12 items-center justify-center rounded-[var(--radius-btn)] bg-lime text-on-lime disabled:opacity-30"><Plus size={22} strokeWidth={2.6} /></button>
                 )}
               </div>
             )

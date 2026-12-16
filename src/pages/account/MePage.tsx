@@ -99,7 +99,7 @@ function ProfileCard({ p }: { p: Profile }) {
             <div className="grid grid-cols-2 gap-2">
               {GENDER_OPTIONS.map(o => (
                 <button key={o.value} type="button" onClick={() => setGender(o.value)} aria-pressed={gender === o.value}
-                  className={`min-h-11 rounded-[6px] border px-2 text-sm font-medium transition ${gender === o.value ? 'border-lime bg-lime/10 text-lime' : 'border-line text-sub hover:text-ink'}`}>{o.label}</button>
+                  className={`min-h-11 rounded-[var(--radius-btn)] border px-2 text-sm font-medium transition ${gender === o.value ? 'border-lime bg-lime/10 text-lime' : 'border-line text-sub hover:text-ink'}`}>{o.label}</button>
               ))}
             </div>
           </Field>
@@ -179,7 +179,7 @@ export function Upcoming({ games, compact, highlight }: { games: MyGame[]; compa
             return (
               <li key={g.id} id={`game-${g.id}`} className={`card p-4 ${g.i_am_going ? 'border-lime/60' : ''} ${highlight === g.id ? 'ring-2 ring-lime' : ''}`}>
                 <div className="flex items-start gap-3">
-                  <div className="flex size-14 shrink-0 flex-col items-center justify-center rounded-[8px] bg-elev text-center leading-none">
+                  <div className="flex size-14 shrink-0 flex-col items-center justify-center rounded-[var(--radius-card)] bg-elev text-center leading-none">
                     <span className="text-xs font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
                     <span className="mt-0.5 text-2xl font-bold">{new Date(g.scheduled_at).getDate()}</span>
                   </div>
@@ -285,7 +285,7 @@ function PlayerPerks() {
         {PERKS.map(({ icon: Icon, title, body }, i) => (
           <li key={title} className="card rise-in relative overflow-hidden p-3.5" style={{ animationDelay: `${120 + i * 70}ms` }}>
             <span aria-hidden className="pointer-events-none absolute -right-6 -top-6 size-20 rounded-full bg-lime/10 blur-xl" />
-            <span className="flex size-9 items-center justify-center rounded-[8px] bg-lime/15 text-lime"><Icon size={18} aria-hidden /></span>
+            <span className="flex size-9 items-center justify-center rounded-[var(--radius-card)] bg-lime/15 text-lime"><Icon size={18} aria-hidden /></span>
             <p className="mt-2.5 text-sm font-semibold">{title}</p>
             <p className="mt-0.5 text-xs text-mute">{body}</p>
           </li>

@@ -38,18 +38,18 @@ export function Layout() {
     ? <span className="tnum ml-auto rounded-full bg-lime px-1.5 text-[0.75rem] font-bold leading-5 text-on-lime" aria-label={`${asking} want to join`}>{asking}</span> : null
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
+      <aside className="side-nav sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
         <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[1.375rem]">PickleHub</span></div>
         <nav aria-label="Main" className="flex flex-col gap-1">
           {nav.map(({ to, label, icon: I }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-ink/5 hover:text-ink'}`}>
+            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-ink/5 hover:text-ink'}`}>
               <I size={19} aria-hidden />{label}{badge(to)}
             </NavLink>
           ))}
         </nav>
         <div className="mt-6 flex flex-col gap-1 border-t border-line pt-4">
-          <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
-          <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[6px] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
+          <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
+          <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
         </div>
         <div className="mt-auto px-2 text-xs text-mute">
           <div className="truncate text-sub">{name}</div>
@@ -58,7 +58,7 @@ export function Layout() {
       </aside>
 
       <div className="min-w-0">
-        <header className="safe-t sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md lg:hidden">
+        <header className="top-bar safe-t sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md lg:hidden">
           <div className="flex h-14 items-center gap-2.5 px-4">
             <Logo size={28} />
             <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{name}</span>
@@ -77,7 +77,7 @@ export function Layout() {
         </main>
       </div>
 
-      <nav aria-label="Main" className="safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
+      <nav aria-label="Main" className="bottom-nav safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
         <div className={`mx-auto grid max-w-md ${nav.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
           {nav.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>

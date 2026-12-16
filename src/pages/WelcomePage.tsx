@@ -40,8 +40,8 @@ export function WelcomePage() {
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-2.5 px-5 lg:px-[8vw]">
           <Link to="/" className="flex items-center gap-2.5" aria-label="PickleHub home"><Logo size={34} /><span className="display text-[1.375rem]">PickleHub</span></Link>
           <span className="flex-1" />
-          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink" aria-label="Find clubs"><Search size={17} aria-hidden /><span className="hidden sm:inline">Find clubs</span></Link>
-          <Link to="/me" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink" aria-label={member ? 'My profile' : 'Player sign in'}><UserRound size={17} aria-hidden /><span className="hidden sm:inline">{member ? 'Me' : 'Sign in'}</span></Link>
+          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-btn)] px-2 text-sm text-sub hover:text-ink" aria-label="Find clubs"><Search size={17} aria-hidden /><span className="hidden sm:inline">Find clubs</span></Link>
+          <Link to="/me" className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-btn)] px-2 text-sm text-sub hover:text-ink" aria-label={member ? 'My profile' : 'Player sign in'}><UserRound size={17} aria-hidden /><span className="hidden sm:inline">{member ? 'Me' : 'Sign in'}</span></Link>
         </div>
       </header>
       <main className="safe-t relative mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 lg:ml-[8vw] lg:max-w-[440px] lg:justify-center">
@@ -101,7 +101,7 @@ function SetupSheet({ open, onClose, onSignedIn }: { open: boolean; onClose: () 
   if (made) return (
     <Sheet open={open} onClose={onClose} title="Your owner code" footer={<Button className="flex-1" busy={busy} onClick={async () => { setBusy(true); try { await signIn('cloud', made); onSignedIn() } finally { setBusy(false) } }}>I saved it. Enter club</Button>}>
       <p className="text-sm text-sub">This code controls the whole club. It is shown only once. Keep it somewhere safe, like a password manager.</p>
-      <div className="mt-4 flex items-center gap-2 rounded-[6px] border border-lime/50 bg-bg p-3 shadow-[var(--shadow-glow)]">
+      <div className="mt-4 flex items-center gap-2 rounded-[var(--radius-btn)] border border-lime/50 bg-bg p-3 shadow-[var(--shadow-glow)]">
         <code className="tnum flex-1 break-all text-lg font-semibold tracking-wider text-lime">{made}</code>
         <Button size="sm" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(made); toast.show('Code copied.') }}><Copy size={15} />Copy</Button>
       </div>

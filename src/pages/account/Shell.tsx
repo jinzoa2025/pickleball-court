@@ -15,8 +15,8 @@ export function AccountShell({ children, back }: { children: ReactNode; back?: {
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
           <Link to={home.to} className="flex min-h-11 min-w-0 items-center gap-2 text-sm text-sub hover:text-ink"><ArrowLeft size={18} aria-hidden /><span className="truncate">{home.label}</span></Link>
           <span className="flex-1" />
-          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink"><Search size={17} aria-hidden />Find clubs</Link>
-          <Link to="/me" className="flex min-h-11 items-center gap-1.5 rounded-[6px] px-2 text-sm text-sub hover:text-ink"><UserRound size={17} aria-hidden />Me</Link>
+          <Link to="/find" className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-btn)] px-2 text-sm text-sub hover:text-ink"><Search size={17} aria-hidden />Find clubs</Link>
+          <Link to="/me" className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-btn)] px-2 text-sm text-sub hover:text-ink"><UserRound size={17} aria-hidden />Me</Link>
         </div>
       </header>
       <main className="fade-in relative mx-auto w-full max-w-2xl px-4 pb-10 pt-5">{children}</main>

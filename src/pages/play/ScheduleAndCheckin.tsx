@@ -45,7 +45,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
             return (
               <li key={g.id} className="card p-3.5">
                 <div className="flex items-start gap-3">
-                  <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] bg-elev leading-none">
+                  <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[var(--radius-btn)] bg-elev leading-none">
                     <span className="text-[0.625rem] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(g.scheduled_at)}</span>
                     <span className="display text-xl">{new Date(g.scheduled_at).getDate()}</span>
                   </div>
@@ -134,7 +134,7 @@ export function InviteSheet({ s, game, onClose }: { s: ClubState; game: Schedule
   return (
     <Sheet open onClose={onClose} title={game ? 'Share this game' : 'Invite players'} wide footer={<Button className="flex-1" size="lg" disabled={!url} onClick={share}><Share2 size={18} />Send to a group chat</Button>}>
       <p className="text-base text-sub">Send this link in Messenger, Viber or any group chat. People who open it make an account and ask to join {s.club.name}. You say yes to each one in Admin. Then they can tap "I'm going".</p>
-      <div className="mt-4 rounded-[8px] border border-line bg-bg p-3">
+      <div className="mt-4 rounded-[var(--radius-card)] border border-line bg-bg p-3">
         <p className="whitespace-pre-line text-base">{text}</p>
         <p className="mt-1 break-all text-base font-semibold text-lime">{url || 'Making the link'}</p>
       </div>

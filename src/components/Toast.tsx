@@ -18,7 +18,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[70] flex flex-col items-center gap-2 px-4 lg:bottom-6" aria-live="polite">
         {items.map(t => (
           <div key={t.id} role={t.kind === 'error' ? 'alert' : 'status'}
-            className={`sheet-in pointer-events-auto flex max-w-md items-start gap-2 rounded-[8px] border px-3.5 py-2.5 text-sm shadow-lg ${t.kind === 'error' ? 'border-err/40 bg-err-bg text-err' : 'border-lime/40 bg-elev text-ink'}`}>
+            className={`sheet-in pointer-events-auto flex max-w-md items-start gap-2 rounded-[var(--radius-card)] border px-3.5 py-2.5 text-sm shadow-lg ${t.kind === 'error' ? 'border-err/40 bg-err-bg text-err' : 'border-lime/40 bg-elev text-ink'}`}>
             {t.kind === 'error' ? <CircleAlert size={18} className="mt-px shrink-0" /> : <CircleCheck size={18} className="mt-px shrink-0 text-lime" />}
             <span>{t.msg}</span>
           </div>

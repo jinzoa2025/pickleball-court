@@ -18,7 +18,7 @@ export function UpdatePrompt() {
   }, [need, updateServiceWorker])
   if (!need) return null
   return (
-    <div className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[8px] border border-lime/40 bg-elev px-4 py-3 shadow-lg lg:bottom-5">
+    <div className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[var(--radius-card)] border border-lime/40 bg-elev px-4 py-3 shadow-lg lg:bottom-5">
       <RefreshCw size={18} className="text-lime" aria-hidden />
       <span className="flex-1 text-sm">A new version of PickleHub is ready.</span>
       <Button size="sm" variant="ghost" onClick={() => setNeed(false)}>Later</Button>

@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react'
-import { Coffee, LogOut, Play, Search, UserPlus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, ChevronDown, CircleCheck, Coffee, LogOut, Play, Search, UserPlus } from 'lucide-react'
 import { priorityOrder, type QueueCandidate } from '@/domain/matchmaking'
 import type { PlayerRow, QueueRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
 import { Avatar, Button, DivisionBadge, Empty, IconButton, Input, Sheet } from '@/components/ui'
 import { AddPlayerSheet } from '@/pages/players/AddPlayerSheet'
+import { useToast } from '@/components/Toast'
 
 interface Props { sessionId: string; queue: QueueRow[]; byId: Map<string, PlayerRow>; players: PlayerRow[]; maxBypasses: number; canScore: boolean; now: number }
 
@@ -76,40 +77,77 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
 
 function CheckInSheet({ open, onClose, sessionId, queue, players }: { open: boolean; onClose: () => void; sessionId: string; queue: QueueRow[]; players: PlayerRow[] }) {
   const { run } = useOp()
+  const toast = useToast()
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
-  const [busy, setBusy] = useState<string | null>(null)
-  const here = new Map(queue.filter(x => x.state !== 'left').map(x => [x.player_id, x.state]))
-  const list = players.filter(p => !p.archived_at && p.display_name.toLowerCase().includes(q.trim().toLowerCase()))
-    .sort((a, b) => Number(here.has(a.id)) - Number(here.has(b.id)) || a.display_name.localeCompare(b.display_name))
+  const [showHere, setShowHere] = useState(false)
+  // players tapped in this sheet leave the list at once, before the server's new list arrives
+  const [justIn, setJustIn] = useState<Set<string>>(() => new Set())
+  useEffect(() => { if (!open) { setJustIn(new Set()); setShowHere(false); setQ('') } }, [open])
+  const here = new Map(queue.filter(x => x.state !== 'left').map(x => [x.player_id, x.state as string]))
+  for (const id of justIn) if (!here.has(id)) here.set(id, 'waiting')
+  const active = players.filter(p => !p.archived_at)
+  const match = (p: PlayerRow) => p.display_name.toLowerCase().includes(q.trim().toLowerCase())
+  const notYet = active.filter(p => !here.has(p.id) && match(p)).sort((a, b) => a.display_name.localeCompare(b.display_name))
+  const inNow = active.filter(p => here.has(p.id) && match(p)).sort((a, b) => a.display_name.localeCompare(b.display_name))
+  const hereCount = active.filter(p => here.has(p.id)).length
   const add = async (p: PlayerRow) => {
-    setBusy(p.id)
-    await run('checkIn', { session_id: sessionId, player_id: p.id }, { success: `${p.display_name} is in the queue.` })
-    setBusy(null)
+    setJustIn(s => new Set(s).add(p.id))
+    try { await run('checkIn', { session_id: sessionId, player_id: p.id }, { success: `${p.display_name} is checked in.`, raw: true }) }
+    catch (e) {
+      setJustIn(s => { const n = new Set(s); n.delete(p.id); return n })
+      toast.show(e instanceof Error ? e.message : `Could not check in ${p.display_name}.`, 'error')
+    }
   }
   return (
     <>
-      <Sheet open={open && !adding} onClose={onClose} title="Check in" footer={<Button variant="secondary" className="flex-1" onClick={() => setAdding(true)}><UserPlus size={17} />New player</Button>}>
+      <Sheet open={open && !adding} onClose={onClose} title="Check in" footer={<>
+        <Button variant="secondary" className="flex-1" onClick={() => setAdding(true)}><UserPlus size={17} />New player</Button>
+        <Button className="flex-1" onClick={onClose}><Check size={17} />Done</Button>
+      </>}>
         <div className="relative mb-3">
           <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" aria-hidden />
           <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search players" aria-label="Search players" className="pl-9" />
         </div>
+        <p className="mb-2 text-sm text-sub" aria-live="polite">
+          <span className="font-semibold text-lime">{hereCount} checked in</span> · {active.length - hereCount} not yet
+        </p>
         <ul className="divide-y divide-line">
-          {list.map(p => {
-            const st = here.get(p.id)
-            return (
-              <li key={p.id} className="flex items-center gap-3 py-2">
-                <Avatar name={p.display_name} photo={p.photo_key} size={32} />
-                <span className="min-w-0 flex-1 truncate">{p.display_name}</span>
-                {st ? <span className="text-xs font-medium capitalize text-lime">{st === 'reserved' ? 'called' : st}</span>
-                  : <Button size="sm" busy={busy === p.id} onClick={() => add(p)}>Check in</Button>}
-              </li>
-            )
-          })}
-          {!list.length && <li className="py-6 text-center text-sm text-sub">No player matches “{q}”. Add them as a new player.</li>}
+          {notYet.map(p => (
+            <li key={p.id} className="flex items-center gap-3 py-2">
+              <Avatar name={p.display_name} photo={p.photo_key} size={34} />
+              <span className="min-w-0 flex-1 truncate text-[1rem]">{p.display_name}</span>
+              <Button size="sm" onClick={() => add(p)}>Check in</Button>
+            </li>
+          ))}
+          {!notYet.length && !q.trim() && hereCount > 0 && <li className="py-6 text-center text-sm text-sub">Everyone is checked in.</li>}
+          {!notYet.length && !inNow.length && q.trim() && <li className="py-6 text-center text-sm text-sub">No player matches “{q}”. Add them as a new player.</li>}
         </ul>
+        {inNow.length > 0 && (
+          <div className="mt-3 border-t border-line pt-3">
+            <button type="button" onClick={() => setShowHere(v => !v)} aria-expanded={showHere || !!q.trim()}
+              className="flex min-h-11 w-full items-center justify-between rounded-[var(--radius-card)] px-1 text-left text-[0.9375rem] font-semibold text-ink">
+              <span className="flex items-center gap-2"><CircleCheck size={18} className="text-lime" aria-hidden />Already checked in ({inNow.length})</span>
+              <ChevronDown size={18} className={`text-sub transition ${showHere || q.trim() ? 'rotate-180' : ''}`} aria-hidden />
+            </button>
+            {(showHere || !!q.trim()) && (
+              <ul className="divide-y divide-line">
+                {inNow.map(p => {
+                  const st = here.get(p.id)
+                  return (
+                    <li key={p.id} className="flex items-center gap-3 py-2 opacity-80">
+                      <Avatar name={p.display_name} photo={p.photo_key} size={30} />
+                      <span className="min-w-0 flex-1 truncate">{p.display_name}</span>
+                      <span className="flex items-center gap-1 text-sm font-medium text-lime"><Check size={15} aria-hidden />{st === 'reserved' ? 'Called' : st === 'playing' ? 'Playing' : st === 'resting' ? 'Resting' : 'In the queue'}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        )}
       </Sheet>
-      <AddPlayerSheet open={open && adding} onClose={() => setAdding(false)} onAdded={async id => { setAdding(false); await run('checkIn', { session_id: sessionId, player_id: id }, { success: 'Added and checked in.' }) }} />
+      <AddPlayerSheet open={open && adding} onClose={() => setAdding(false)} onAdded={async id => { setAdding(false); setJustIn(s => new Set(s).add(id)); await run('checkIn', { session_id: sessionId, player_id: id }, { success: 'Added and checked in.' }) }} />
     </>
   )
 }

@@ -41,7 +41,7 @@ export function useDisplay() {
 /** Two big choices: the colours, and the text size. */
 export function DisplayChoice({ className = '' }: { className?: string }) {
   const [d, set] = useDisplay()
-  const opt = (on: boolean) => `flex min-h-14 flex-1 items-center justify-center gap-2 rounded-[8px] border-2 px-3 text-base font-semibold transition ${on ? 'border-lime bg-lime/10 text-lime' : 'border-line text-sub hover:text-ink'}`
+  const opt = (on: boolean) => `flex min-h-14 flex-1 items-center justify-center gap-2 rounded-[var(--radius-card)] border-2 px-3 text-base font-semibold transition ${on ? 'border-lime bg-lime/10 text-lime' : 'border-line text-sub hover:text-ink'}`
   return (
     <section className={`card space-y-4 p-4 ${className}`} aria-label="How the app looks">
       <div>
