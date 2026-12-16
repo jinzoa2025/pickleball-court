@@ -106,17 +106,17 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                 <div className="min-w-0 flex-1">
                   <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
                   {teams[t].map(p => (
-                    <div key={p.id} className="flex items-start gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} /><span className="min-w-0 break-words text-[0.875rem] font-medium leading-tight pt-[3px]">{p.display_name}</span></div>
+                    <div key={p.id} className="flex items-start gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} /><span className="min-w-0 break-words pt-[3px] text-[0.8125rem] font-medium leading-tight sm:text-[0.875rem]">{p.display_name}</span></div>
                   ))}
                 </div>
                 {canScore && (
                   <button aria-label={`Take a point from Team ${t}`} disabled={busy === 'save' || score === 0} onClick={() => point(t, -1)}
-                    className="tap-press flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-[var(--radius-btn)] bg-ink/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
+                    className="tap-press flex size-10 shrink-0 touch-manipulation sm:size-11 items-center justify-center rounded-[var(--radius-btn)] bg-ink/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
                 )}
-                <output aria-label={`Team ${t} score`} className="display tnum w-[52px] shrink-0 text-center text-[2.5rem] leading-none"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
+                <output aria-label={`Team ${t} score`} className="display tnum w-11 shrink-0 text-center text-[2.25rem] leading-none sm:w-[52px] sm:text-[2.5rem]"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
                 {canScore && (
                   <button aria-label={`Point to Team ${t}`} disabled={busy === 'save' || done} onClick={() => point(t, 1)}
-                    className="tap-press relative flex size-12 shrink-0 touch-manipulation items-center justify-center overflow-hidden rounded-[var(--radius-btn)] bg-lime text-on-lime disabled:opacity-30">
+                    className="tap-press relative flex size-11 shrink-0 sm:size-12 touch-manipulation items-center justify-center overflow-hidden rounded-[var(--radius-btn)] bg-lime text-on-lime disabled:opacity-30">
                     {tap[t] > 0 && <span key={tap[t]} aria-hidden className="tap-ring absolute inset-0 rounded-[inherit]" />}
                     <Plus size={22} strokeWidth={2.6} className="relative" /></button>
                 )}

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, HelpCircle, Shuffle, Sparkles, Users } from 'lucide-react'
+import { ArrowRight, Hand, HelpCircle, Shuffle, Sparkles } from 'lucide-react'
+import { BouncingBall } from '@/components/PickleBall'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
-import { Avatar, Button, DivisionBadge, Select, Sheet } from '@/components/ui'
+import { Avatar, Button, DivisionBadge, IconButton, Select, Sheet } from '@/components/ui'
 
 const FORMATS: MatchFormat[] = ['open', 'mixed', 'mens', 'womens', 'gender_separated']
 
@@ -61,23 +62,20 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
   if (!proposal) {
     const ready = waiting >= 4
     return (
-      <section className="card flex flex-wrap items-center gap-2 p-2.5 sm:p-3" aria-label="Next match">
-        <div className="flex min-w-0 flex-1 items-center gap-2 pl-1">
-          <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${ready ? 'bg-lime/15 text-lime' : 'bg-ink/8 text-sub'}`}><Users size={17} /></span>
-          <div className="min-w-0 leading-tight">
-            <div className="text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
-            <div className="text-xs text-sub">{ready ? 'Ready for the next match' : `Need ${4 - waiting} more to play`}</div>
-          </div>
+      <section className="card flex items-center gap-2 p-2 pr-2.5 sm:gap-3 sm:p-3" aria-label="Next match">
+        <BouncingBall />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="whitespace-nowrap text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
+          <div className="truncate text-[0.6875rem] text-sub sm:text-xs">{ready ? 'Ready to draw' : `Need ${4 - waiting} more`}</div>
         </div>
-        {canScore && (
-          <div className="flex items-center gap-1.5">
-            <label className="hidden sm:block"><span className="sr-only">Format</span>
-              <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
-            </label>
-            <Button size="sm" variant="ghost" disabled={!ready} onClick={onManual}>By hand</Button>
-            <Button size="sm" disabled={!ready} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button>
-          </div>
-        )}
+        {canScore && <>
+          <label className="hidden sm:block"><span className="sr-only">Format</span>
+            <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
+          </label>
+          <IconButton label="Pick teams by hand" disabled={!ready} onClick={onManual} className="size-10 border border-line sm:hidden"><Hand size={17} /></IconButton>
+          <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={!ready} onClick={onManual}>By hand</Button>
+          <Button size="sm" disabled={!ready} className={`whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button>
+        </>}
       </section>
     )
   }

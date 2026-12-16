@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { JoinRequestsNote } from '@/pages/players/JoinRequests'
-import { Play as PlayIcon, Square } from 'lucide-react'
+import { Hourglass, LayoutGrid, Play as PlayIcon, QrCode, Square, Trophy, Users } from 'lucide-react'
 import { FORMAT_LABEL, MODE_LABEL } from '@/domain/types'
 import type { PlayerRow } from '@/lib/model'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
-import { Button, Empty, Sheet, Spinner, Stat } from '@/components/ui'
+import { Button, Empty, IconButton, Sheet, Spinner, Stat } from '@/components/ui'
 import { CourtCard } from './CourtCard'
 import { NextUp } from './NextUp'
 import { QueuePanel } from './QueuePanel'
@@ -74,13 +74,17 @@ export function PlayPage() {
       </div>
       {/* phones: one slim line, so the courts show without scrolling */}
       <div className="flex items-center gap-2 sm:hidden">
-        <span className="live-dot size-1.5 shrink-0 rounded-full bg-lime" />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[1rem] font-semibold leading-tight">{session.title}</h1>
-          <p className="tnum text-xs text-sub">{present} here · {waiting} waiting · {liveMatches.length}/{openCourts.length} courts · {doneHere} games</p>
+          <div className="flex items-center gap-1.5"><span className="live-dot size-1.5 shrink-0 rounded-full bg-lime" /><h1 className="truncate text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
+          <div className="tnum mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs text-sub">
+            <span className="flex items-center gap-1" title="Players here" aria-label={`${present} players here`}><Users size={13} />{present}</span>
+            <span className="flex items-center gap-1 font-semibold text-lime" title="Waiting" aria-label={`${waiting} waiting`}><Hourglass size={13} />{waiting}</span>
+            <span className="flex items-center gap-1" title="Courts in use" aria-label={`${liveMatches.length} of ${openCourts.length} courts in use`}><LayoutGrid size={13} />{liveMatches.length}/{openCourts.length}</span>
+            <span className="flex items-center gap-1" title="Games played" aria-label={`${doneHere} games played`}><Trophy size={13} />{doneHere}</span>
+          </div>
         </div>
-        {scorer && <QrButton compact onClick={() => setQr(true)} />}
-        {admin && <Button variant="ghost" size="sm" className="px-2" onClick={() => setClose(true)}><Square size={14} />End</Button>}
+        {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
+        {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
       </div>
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} />}
 
