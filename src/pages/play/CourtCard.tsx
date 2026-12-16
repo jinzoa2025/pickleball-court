@@ -150,7 +150,7 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                 </div>
                 {canScore && (
                   <button aria-label={`Take a point from Team ${t}`} disabled={busy === 'save' || score === 0} onClick={() => point(t, -1)}
-                    className="tap-press flex size-10 shrink-0 touch-manipulation sm:size-11 items-center justify-center rounded-[var(--radius-btn)] bg-ink/8 text-sub disabled:opacity-30"><Minus size={18} /></button>
+                    className="tap-press flex size-9 shrink-0 touch-manipulation items-center justify-center rounded-[var(--radius-btn)] bg-ink/8 text-sub disabled:opacity-30"><Minus size={16} /></button>
                 )}
                 <output aria-label={`Team ${t} score`} className="display tnum w-11 shrink-0 text-center text-[2.25rem] leading-none sm:w-[52px] sm:text-[2.5rem]"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
                 {canScore && (tracking && serve!.team !== t ? (

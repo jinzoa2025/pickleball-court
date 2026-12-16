@@ -72,7 +72,7 @@ export function Layout() {
         {!online && (
           <div role="status" className="flex items-center gap-2 border-b border-warn/30 bg-warn-bg px-4 py-2 text-xs text-warn"><WifiOff size={14} aria-hidden />You are offline. You can look around, and changes wait until you reconnect.</div>
         )}
-        <main className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 lg:px-8 lg:pb-12 lg:pt-7">
+        <main className="mx-auto w-full max-w-[1180px] xl:max-w-[1320px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 lg:px-8 lg:pb-12 lg:pt-7">
           <Outlet />
         </main>
       </div>
