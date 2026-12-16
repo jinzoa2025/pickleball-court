@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { HelpCircle } from 'lucide-react'
+import { ChevronRight, HelpCircle } from 'lucide-react'
 import { DIVISIONS, eloDelta } from '@/domain/elo'
 import { useClub } from '@/lib/session'
 import { Button, DivisionBadge, Sheet } from './ui'
 
 /** A plain-words note on how rating points like +11 or -15 are worked out. Numbers come from this club's own settings. */
-export function RatingsHelp() {
+export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 'button' | 'card'; className?: string }) {
   const [open, setOpen] = useState(false)
   const club = useClub()
   const s = club.data?.settings
@@ -16,7 +16,13 @@ export function RatingsHelp() {
   const easy = eloDelta(1500, 1300, true, k)
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}><HelpCircle size={16} />How ratings work</Button>
+      {variant === 'card' ? (
+        <button type="button" onClick={() => setOpen(true)} className={`card flex w-full items-center gap-3 p-3 text-left transition hover:border-lime/50 ${className}`}>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lime/15 text-lime"><HelpCircle size={19} aria-hidden /></span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold">How do points like +11 work?</span><span className="block text-sm text-sub">Tap to see how ratings go up and down</span></span>
+          <ChevronRight size={18} className="shrink-0 text-mute" aria-hidden />
+        </button>
+      ) : <Button variant="ghost" size="sm" onClick={() => setOpen(true)}><HelpCircle size={16} />How ratings work</Button>}
       <Sheet open={open} onClose={() => setOpen(false)} title="How ratings work">
         <div className="space-y-4 text-[0.9375rem] leading-relaxed">
           <p>Every player has a rating. It goes up when your team wins a ranked game and down when it loses. Numbers like <b className="text-lime">+16</b> or <b>-12</b> are rating points, not game points.</p>

@@ -45,8 +45,9 @@ export function HistoryPage() {
     <div>
       <div className="flex items-end justify-between gap-3">
         <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[1.75rem] leading-tight">History</h1></div>
-        <div className="flex items-center gap-1"><RatingsHelp /><Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button></div>
+        <div className="flex items-center gap-1"><Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button></div>
       </div>
+      <RatingsHelp variant="card" className="mt-3" />
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Games" value={summary.games} accent />
         <Stat label="Active players" value={summary.active_players} />
