@@ -66,25 +66,38 @@ export function PlayPage() {
   return (
     <div>
       {admin && <JoinRequestsNote s={s} />}
-      <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
-        sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
-        action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
-      {scorer && <div className="mt-3 flex justify-end"><QrButton onClick={() => setQr(true)} /></div>}
+      <div className="hidden sm:block">
+        <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
+          sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
+          action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
+        {scorer && <div className="mt-3 flex justify-end"><QrButton onClick={() => setQr(true)} /></div>}
+      </div>
+      {/* phones: one slim line, so the courts show without scrolling */}
+      <div className="flex items-center gap-2 sm:hidden">
+        <span className="live-dot size-1.5 shrink-0 rounded-full bg-lime" />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[1rem] font-semibold leading-tight">{session.title}</h1>
+          <p className="tnum text-xs text-sub">{present} here · {waiting} waiting · {liveMatches.length}/{openCourts.length} courts · {doneHere} games</p>
+        </div>
+        {scorer && <QrButton compact onClick={() => setQr(true)} />}
+        {admin && <Button variant="ghost" size="sm" className="px-2" onClick={() => setClose(true)}><Square size={14} />End</Button>}
+      </div>
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} />}
 
-      <div className="mt-3 grid grid-cols-4 gap-2">
+      <div className="mt-3 hidden grid-cols-4 gap-2 sm:grid">
         <Stat label="Present" value={present} />
         <Stat label="Courts" value={`${liveMatches.length}/${openCourts.length}`} />
         <Stat label="Waiting" value={waiting} accent />
         <Stat label="Games" value={doneHere} />
       </div>
 
-      <div className="mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
-        <div className="space-y-5">
+      <div className="mt-3 sm:mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
+        <div className="space-y-3 sm:space-y-5">
           <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
+            waitingPlayers={live.queue.filter(q => q.state === 'waiting').map(q => byId.get(q.player_id)).filter(Boolean) as PlayerRow[]}
             defaultFormat={session.default_format} canScore={scorer} onManual={() => setManual(true)} />
           <section aria-label="Courts">
-            <h2 className="display mb-2.5 text-[1.25rem]">Courts</h2>
+            <h2 className="display mb-2 hidden text-[1.25rem] sm:block">Courts</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {live.courts.map(c => {
                 const m = liveMatches.find(x => x.session_court_id === c.id) ?? null

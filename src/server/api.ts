@@ -131,7 +131,11 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     const op = /^\/api\/op\/([A-Za-z]+)$/.exec(path)
     if (req.method === 'POST' && op && Object.hasOwn(OPS, op[1])) {
       const a = await body(req)
-      return ok(await OPS[op[1] as OpName](ctx, a))
+      const data = await OPS[op[1] as OpName](ctx, a)
+      // ?with=state sends the fresh screen back with the answer, so the app needs no second trip to show the change
+      if (url.searchParams.get('with') !== 'state') return ok(data)
+      const state = await clubState(ctx).catch(() => null)
+      return new Response(JSON.stringify({ ok: true, data, state }), { status: 200, headers: HEADERS })
     }
     throw err('PH_NOT_FOUND', 'Unknown API route.')
   } catch (e) {

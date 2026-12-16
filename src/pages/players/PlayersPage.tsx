@@ -55,7 +55,7 @@ export function PlayersPage() {
               <Link to={`/players/${p.id}`} className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-ink/[.04]">
                 <Avatar name={p.display_name} photo={p.photo_key} size={38} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 truncate text-[0.9375rem] font-medium">{p.display_name}{p.has_account && <span title="Has a player account" className="rounded-[4px] bg-lime/10 px-1 text-[0.625rem] font-bold uppercase text-lime">App</span>}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 break-words text-[0.9375rem] font-medium leading-tight">{p.display_name}{p.has_account && <span title="Has a player account" className="rounded-[4px] bg-lime/10 px-1 text-[0.625rem] font-bold uppercase text-lime">App</span>}</div>
                   <div className="tnum text-xs text-sub">{p.ranked_wins}–{p.ranked_games - p.ranked_wins} ranked · {p.ranked_games < minGames ? `${minGames - p.ranked_games} to ranking` : `${pct(p.ranked_games ? (p.ranked_wins / p.ranked_games) * 100 : null)} wins`}</div>
                 </div>
                 <div className="text-right">

@@ -1,4 +1,4 @@
-import { ArrowRight, Check, MapPin, UserPlus, X } from 'lucide-react'
+import { ArrowRight, Check, Link2, MapPin, UserPlus, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { ClubState } from '@/lib/model'
 import { useOp } from '@/lib/session'
@@ -19,14 +19,15 @@ export function JoinRequests({ s }: { s: ClubState }) {
           <li key={r.id} className="flex items-center gap-3 py-2.5">
             <Avatar name={r.display_name} photo={r.photo_key} size={42} />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{r.display_name} <span className="text-xs text-mute">@{r.username}</span></div>
+              <div className="break-words font-medium">{r.display_name} <span className="text-xs text-mute">@{r.username}</span></div>
               <div className="flex flex-wrap gap-x-2 text-xs text-sub">
                 <span>{LEVEL[r.level]}</span><span>{genderText(r.gender)}</span>
                 {r.area && <span className="flex items-center gap-0.5"><MapPin size={11} aria-hidden />{r.area}</span>}
               </div>
+              {r.claim_name && <p className="mt-1 flex items-center gap-1 text-sm font-semibold text-lime"><Link2 size={14} aria-hidden />Says they are {r.claim_name}{r.claim_rating != null && <span className="font-normal text-sub"> · rating {r.claim_rating}</span>}</p>}
               {r.message && <p className="mt-0.5 line-clamp-2 text-xs text-mute">“{r.message}”</p>}
             </div>
-            <Button size="sm" busy={pending} onClick={() => run('decideJoin', { id: r.id, approve: true }, { success: `${r.display_name} joined the club.` })}><Check size={15} />Yes</Button>
+            <Button size="sm" busy={pending} onClick={() => run('decideJoin', { id: r.id, approve: true }, { success: r.claim_name ? `${r.display_name} is now ${r.claim_name}.` : `${r.display_name} joined the club.` })}><Check size={15} />Yes</Button>
             <Button size="sm" variant="ghost" aria-label={`Say no to ${r.display_name}`} onClick={() => run('decideJoin', { id: r.id, approve: false }, { success: 'Request declined.' })}><X size={15} /></Button>
           </li>
         ))}

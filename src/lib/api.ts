@@ -45,6 +45,11 @@ async function send(backend: Backend, req: Request): Promise<Response> {
 
 /** One call to the PickleHub API. Errors always come back as PHError with a plain message. */
 export async function api<T>(backend: Backend, method: 'GET' | 'POST', path: string, body?: unknown, token?: string): Promise<T> {
+  return (await apiReply<T>(backend, method, path, body, token)).data as T
+}
+
+/** Like api, but also gives any extra parts of the reply, such as the fresh club state an action sends back. */
+export async function apiReply<T>(backend: Backend, method: 'GET' | 'POST', path: string, body?: unknown, token?: string): Promise<{ data: T; state?: unknown }> {
   const req = new Request(new URL(path, location.origin), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -53,10 +58,10 @@ export async function api<T>(backend: Backend, method: 'GET' | 'POST', path: str
   try { res = await send(backend, req) } catch {
     throw new PHError('PH_NETWORK', navigator.onLine ? 'Could not reach the club server. Try again.' : 'You are offline. Changes need a connection.')
   }
-  let j: { ok: boolean; data?: T; error?: { code: PHError['code']; message: string } }
+  let j: { ok: boolean; data?: T; state?: unknown; error?: { code: PHError['code']; message: string } }
   try { j = await res.json() } catch { throw new PHError('PH_NETWORK', 'The club server sent an unexpected reply.') }
   if (!j.ok) throw new PHError(j.error?.code ?? 'PH_NETWORK', j.error?.message ?? 'Something went wrong.')
-  return j.data as T
+  return { data: j.data as T, state: j.state }
 }
 
 export const requestId = () => crypto.randomUUID().replace(/-/g, '')

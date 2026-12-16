@@ -467,9 +467,16 @@ export const playerGender = (g: string): Gender => (g === 'male' || g === 'femal
 
 async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: string, existingPlayer: string | null) {
   const s = clubSettings(club), now = ctx.now(), stmts: Stmt[] = []
-  let playerId = existingPlayer && await row(ctx.db, 'SELECT 1 FROM players WHERE id = ? AND club_id = ?', existingPlayer, club.id) ? existingPlayer : null
-  if (playerId) stmts.push(st(ctx.db, 'UPDATE players SET archived_at = NULL, updated_at = ? WHERE id = ?', now, playerId))
-  else {
+  let playerId: string | null = null, label = m.display_name
+  const p = existingPlayer ? await row<{ member_id: string | null; archived_at: number | null; display_name: string }>(ctx.db,
+    'SELECT member_id, archived_at, display_name FROM players WHERE id = ? AND club_id = ?', existingPlayer, club.id) : null
+  if (p) {
+    // the player the account picked as "this is me", or its own player from before it left
+    if (p.member_id && p.member_id !== m.id) throw err('PH_CONFLICT', `${p.display_name} is already linked to another account. Say no to this request, and ask them to join as new.`)
+    if (!p.member_id && p.archived_at) throw err('PH_CONFLICT', `${p.display_name} was removed from the club. Say no to this request, and ask them to join as new.`)
+    playerId = existingPlayer!; label = p.display_name
+    stmts.push(st(ctx.db, 'UPDATE players SET member_id = ?, archived_at = NULL, updated_at = ? WHERE id = ?', m.id, now, playerId))
+  } else {
     playerId = newId()
     const rating = m.level === 'beginner' ? s.rating_beginner : m.level === 'advanced' ? s.rating_advanced : s.rating_intermediate
     stmts.push(st(ctx.db, 'INSERT INTO players (id, club_id, display_name, name_key, gender, initial_rating, current_rating, member_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -477,9 +484,9 @@ async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: strin
       st(ctx.db, "INSERT INTO rating_history (club_id, player_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, 0, ?, 'initial', ?)", club.id, playerId, rating, rating, now))
   }
   const codeId = newId()
-  stmts.push(st(ctx.db, "INSERT INTO access_codes (id, club_id, label, role, code_hash, created_by, created_at) VALUES (?, ?, ?, 'player', ?, ?, ?)", codeId, club.id, m.display_name, await sha256('member:' + newToken()), ctx.actor, now),
+  stmts.push(st(ctx.db, "INSERT INTO access_codes (id, club_id, label, role, code_hash, created_by, created_at) VALUES (?, ?, ?, 'player', ?, ?, ?)", codeId, club.id, label, await sha256('member:' + newToken()), ctx.actor, now),
     st(ctx.db, "UPDATE club_members SET status = 'approved', player_id = ?, access_code_id = ?, decided_at = ?, decided_by = ? WHERE id = ?", playerId, codeId, now, ctx.actorLabel, linkId),
-    audit(ctx, 'member.approve', linkId, { name: m.display_name }))
+    audit(ctx, 'member.approve', linkId, label === m.display_name ? { name: m.display_name } : { name: m.display_name, player: label }))
   return { stmts, playerId, codeId }
 }
 
@@ -487,19 +494,34 @@ interface LinkRow { id: string; status: string; player_id: string | null; access
 const linkOf = (ctx: Ctx, memberId: string) => row<LinkRow>(ctx.db,
   'SELECT cm.id, cm.status, cm.player_id, cm.access_code_id, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', ctx.clubId, memberId)
 
-/** A player account asks to join, or joins at once when the club is open or the player scanned the club's check-in code. */
-export async function joinClub(ctx: Ctx, m: MemberRow, opts: { message?: unknown; atCourts?: boolean }) {
+/**
+ * A player account asks to join, or joins at once when the club is open or the player scanned the club's check-in code.
+ * `claim` is a player the club added by hand that this person says is them. Only an admin's yes links it,
+ * so a request with a claim always waits, even in an open club.
+ */
+export async function joinClub(ctx: Ctx, m: MemberRow, opts: { message?: unknown; atCourts?: boolean; claim?: string | null }) {
   const message = optStr(opts.message, 'Message', 300)
   return mutate(ctx, 'joinClub', null, async club => {
     const link = await linkOf(ctx, m.id)
     if (link?.status === 'approved' && !link.revoked_at) return { stmts: [], result: { status: 'approved', player_id: link.player_id, access_code_id: link.access_code_id } }
-    if (link?.status === 'pending' && !opts.atCourts && club.join_policy !== 'open') return { stmts: [], result: { status: 'pending', player_id: null, access_code_id: null } }
-    const now = ctx.now(), linkId = link?.id ?? newId()
+    // the account's own player from before (it left and came back), never one it only asked for
+    const own = link?.player_id ? await row<{ member_id: string | null; display_name: string }>(ctx.db, 'SELECT member_id, display_name FROM players WHERE id = ? AND club_id = ?', link.player_id, club.id) : null
+    const ownPlayer = own?.member_id === m.id ? link!.player_id : null
+    if (opts.atCourts && link?.status === 'pending' && link.player_id && !ownPlayer)
+      throw err('PH_FORBIDDEN', `You asked to join as ${own?.display_name ?? 'a player'}. Ask the organizer to say yes in Admin first.`)
+    if (link?.status === 'pending' && !opts.atCourts && club.join_policy !== 'open' && opts.claim === undefined) return { stmts: [], result: { status: 'pending', player_id: null, access_code_id: null } }
+    let claim: string | null = null
+    if (opts.claim) {
+      const p = await row<{ member_id: string | null; archived_at: number | null }>(ctx.db, 'SELECT member_id, archived_at FROM players WHERE id = ? AND club_id = ?', opts.claim, club.id)
+      if (!p || p.archived_at || (p.member_id && p.member_id !== m.id)) throw err('PH_CONFLICT', 'That name is not free in this club. Pick another, or tap "I\'m new".')
+      if (p.member_id !== m.id) claim = opts.claim
+    }
+    const now = ctx.now(), linkId = link?.id ?? newId(), linkPlayer = claim ?? ownPlayer
     const stmts: Stmt[] = link
-      ? [st(ctx.db, "UPDATE club_members SET status = 'pending', message = ?, requested_at = ?, decided_at = NULL, decided_by = NULL WHERE id = ?", message, now, linkId)]
-      : [st(ctx.db, "INSERT INTO club_members (id, club_id, member_id, status, message, requested_at) VALUES (?, ?, ?, 'pending', ?, ?)", linkId, club.id, m.id, message, now)]
-    if (opts.atCourts || club.join_policy === 'open') {
-      const ap = await approveStmts(ctx, club, m, linkId, link?.player_id ?? null)
+      ? [st(ctx.db, "UPDATE club_members SET status = 'pending', message = ?, player_id = ?, requested_at = ?, decided_at = NULL, decided_by = NULL WHERE id = ?", message, linkPlayer, now, linkId)]
+      : [st(ctx.db, "INSERT INTO club_members (id, club_id, member_id, status, message, player_id, requested_at) VALUES (?, ?, ?, 'pending', ?, ?, ?)", linkId, club.id, m.id, message, linkPlayer, now)]
+    if (!claim && (opts.atCourts || club.join_policy === 'open')) {
+      const ap = await approveStmts(ctx, club, m, linkId, ownPlayer)
       return { stmts: [...stmts, ...ap.stmts], result: { status: 'approved', player_id: ap.playerId, access_code_id: ap.codeId } }
     }
     stmts.push(audit(ctx, 'member.request', linkId, { name: m.display_name }))

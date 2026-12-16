@@ -209,6 +209,6 @@ export function MyQueueCard({ s, byId }: { s: ClubState; byId: Map<string, Playe
   )
 }
 
-export function QrButton({ onClick }: { onClick: () => void }) {
-  return <Button variant="secondary" size="sm" onClick={onClick}><QrCode size={15} />Check-in QR</Button>
+export function QrButton({ onClick, compact }: { onClick: () => void; compact?: boolean }) {
+  return <Button variant="secondary" size="sm" className={compact ? 'px-2.5' : ''} aria-label="Check-in QR" onClick={onClick}><QrCode size={15} />{compact ? 'QR' : 'Check-in QR'}</Button>
 }

@@ -32,6 +32,17 @@ const state = (t: string) => call('GET', '/api/state', undefined, t).then(r => r
 
 beforeEach(() => { env = { DB: testDb(), SETUP_KEY: SETUP } })
 
+describe('fresh screen with an action', () => {
+  it('sends the new club state back with the answer when asked, so the app needs no second trip', async () => {
+    const { owner } = await newClub()
+    const r = await call('POST', '/api/op/registerPlayer?with=state', { display_name: 'Ana Cruz', gender: 'female', rating: 1300 }, owner) as unknown as { ok: boolean; data: { id: string }; state: { players: { id: string }[]; seq: number } }
+    expect(r.ok).toBe(true)
+    expect(r.state.players.map(p => p.id)).toContain(r.data.id)
+    const plain = await op(owner, 'registerPlayer', { display_name: 'Ben Uy', gender: 'male', rating: 1200 }) as unknown as { state?: unknown }
+    expect(plain.state).toBeUndefined()
+  })
+})
+
 describe('paste a list of players', () => {
   it('adds new names with their gender and skips names already in the club', async () => {
     const { owner } = await newClub()
@@ -537,6 +548,45 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('GET', `/api/clubs/sunset-smash?i=${key}`)).data).toMatchObject({ invited: false, upcoming: [] })
     expect((await call('GET', `/api/clubs/sunset-smash?i=${renewed}`)).data).toMatchObject({ invited: true })
     expect((await call('GET', '/api/clubs/sunset-smash', undefined, t0)).data.my_status).toBe('approved')
+  })
+
+  it('lets a new account claim a player the club added by hand, only with the admin\'s yes', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Michelle Lareza', 'female', 1200], ['Jair Ligaya', 'male', 1300]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    await op(owner, 'checkIn', { session_id: sid, player_id: ids['Michelle Lareza'] })
+    await op(owner, 'updateClub', { join_policy: 'open' })
+    const key = (await op(owner, 'inviteLink', {})).data.key as string
+    const t = await account('mich_l', { display_name: 'Mich' }, '192.0.2.120')
+    const t2 = await account('faker', {}, '192.0.2.121')
+
+    // the names need the invite link, and list only players with no account
+    expect((await call('GET', '/api/clubs/sunset-smash/names', undefined, t)).status).toBe(403)
+    const names = (await call('GET', `/api/clubs/sunset-smash/names?i=${key}`, undefined, t)).data
+    expect(names.map((n: any) => n.display_name)).toEqual(['Jair Ligaya', 'Michelle Lareza'])
+
+    // a claim waits for the admin even in an open club, and a bad id is refused
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key, player_id: 'f'.repeat(32) }, t)).status).toBe(409)
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key, player_id: ids['Michelle Lareza'] }, t)).data.status).toBe('pending')
+    expect((await call('GET', '/api/clubs/sunset-smash', undefined, t)).data).toMatchObject({ my_status: 'pending', my_claim: 'Michelle Lareza' })
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key, player_id: ids['Michelle Lareza'] }, t2)).data.status).toBe('pending')
+    const reqs = (await state(owner)).join_requests
+    expect(reqs.map((r: any) => r.claim_name)).toEqual(['Michelle Lareza', 'Michelle Lareza'])
+    expect(reqs[0]).toMatchObject({ claim_id: ids['Michelle Lareza'], claim_rating: 1200 })
+
+    // the yes links the account to the same player: no second player, same rating, still in the queue
+    expect((await op(owner, 'decideJoin', { id: reqs[0].id, approve: true })).ok).toBe(true)
+    const after = await state(owner)
+    expect(after.players.filter((p: any) => /Michelle|MICH|Mich/.test(p.display_name))).toHaveLength(1)
+    expect(after.players.find((p: any) => p.id === ids['Michelle Lareza'])).toMatchObject({ has_account: true, current_rating: 1200 })
+    const enter = await call('POST', '/api/clubs/sunset-smash/enter', {}, t)
+    expect(enter.data.label).toBe('Mich')
+    expect((await state(enter.data.token)).me.player_id).toBe(ids['Michelle Lareza'])
+    // the second claim on the same name can no longer be approved, and the name is gone from the list
+    expect((await op(owner, 'decideJoin', { id: reqs[1].id, approve: true })).status).toBe(409)
+    expect((await call('GET', `/api/clubs/sunset-smash/names?i=${key}`, undefined, t2)).data.map((n: any) => n.display_name)).toEqual(['Jair Ligaya'])
+    // "I'm new" in an open club joins at once with a new player
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { invite: key, player_id: null }, t2)).data.status).toBe('approved')
   })
 
   it('only lets admins make the invite link', async () => {

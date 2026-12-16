@@ -1,43 +1,81 @@
-import { useState } from 'react'
-import { HelpCircle, Shuffle, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, HelpCircle, Shuffle, Sparkles, Users } from 'lucide-react'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
 import { Avatar, Button, DivisionBadge, Select, Sheet } from '@/components/ui'
-import { asset } from '@/lib/format'
 
 const FORMATS: MatchFormat[] = ['open', 'mixed', 'mens', 'womens', 'gender_separated']
 
 interface Props {
   sessionId: string; proposal: ProposalRow | null; byId: Map<string, PlayerRow>; freeCourts: SessionCourtRow[]
-  waiting: number; defaultFormat: MatchFormat; canScore: boolean; onManual: () => void
+  waiting: number; waitingPlayers: PlayerRow[]; defaultFormat: MatchFormat; canScore: boolean; onManual: () => void
 }
 
-export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, defaultFormat, canScore, onManual }: Props) {
-  const { run, pendingName } = useOp()
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** Names flick through the team boxes while the draw runs, so a tap always shows something happening. */
+function Shuffling({ names }: { names: string[] }) {
+  const [i, setI] = useState(0)
+  useEffect(() => { const t = setInterval(() => setI(x => x + 1), 90); return () => clearInterval(t) }, [])
+  const pick = (k: number) => names.length ? names[(i * 3 + k * 7) % names.length] : '…'
+  return (
+    <section className="card relative overflow-hidden border-lime/40 p-3 shadow-[var(--shadow-glow)] sm:p-4" aria-label="Drawing teams" aria-busy>
+      <div className="flex items-center gap-2"><Shuffle size={16} className="spin-slow text-lime" /><span className="eyebrow">Drawing fair teams…</span></div>
+      <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr] gap-2">
+        {(['A', 'B'] as const).map((t, n) => (
+          <div key={t} className={`rounded-[var(--radius-btn)] border p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: n * 2 }}>
+            <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
+            {[0, 1].map(k => <div key={k} className="shuffle-name truncate py-1 text-[0.875rem] font-medium">{pick(n * 2 + k)}</div>)}
+          </div>
+        ))}
+        <div className="display flex items-center text-[1.125rem] text-mute" style={{ order: 1 }}>VS</div>
+      </div>
+    </section>
+  )
+}
+
+export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waitingPlayers, defaultFormat, canScore, onManual }: Props) {
+  const { run } = useOp()
   const [format, setFormat] = useState<MatchFormat>(defaultFormat)
   const [why, setWhy] = useState(false)
-  const draw = (reshuffle = false) => run('generateProposal', { session_id: sessionId, format, reshuffle }, { quiet: false })
-  const assign = (scId: string) => run('assignMatch', { proposal_id: proposal!.id, session_court_id: scId }, { success: 'Match is on court. Call the players.' })
+  const [drawing, setDrawing] = useState(false)
+  const [sending, setSending] = useState<string | null>(null)
+  const draw = async (reshuffle = false) => {
+    if (drawing) return
+    setDrawing(true)
+    await Promise.all([run('generateProposal', { session_id: sessionId, format, reshuffle }), pause(700)])
+    setDrawing(false)
+  }
+  const assign = async (scId: string) => {
+    if (sending) return
+    setSending(scId)
+    const ok = await run('assignMatch', { proposal_id: proposal!.id, session_court_id: scId }, { success: 'Match is on court. Call the players.' })
+    setSending(null)
+    if (ok) window.dispatchEvent(new CustomEvent('ph:court-started', { detail: scId }))
+  }
+
+  if (drawing) return <Shuffling names={waitingPlayers.map(p => p.display_name)} />
 
   if (!proposal) {
+    const ready = waiting >= 4
     return (
-      <section className="card relative overflow-hidden p-4" aria-label="Next match">
-        <img src={asset('images/paddle.webp')} alt="" className="pointer-events-none absolute -right-10 -top-8 h-44 w-44 rotate-12 opacity-25" />
-        <div className="eyebrow">Next up</div>
-        <h2 className="display mt-1 text-[1.625rem]">{waiting >= 4 ? 'Ready to draw' : 'Need more players'}</h2>
-        <p className="mt-1 max-w-sm text-sm text-sub">
-          {waiting >= 4 ? `${waiting} players are waiting. PickleHub picks the four who have waited longest, then splits them into fair teams.`
-            : `${waiting} waiting. Check in at least ${4 - waiting} more to start a match.`}
-        </p>
+      <section className="card flex flex-wrap items-center gap-2 p-2.5 sm:p-3" aria-label="Next match">
+        <div className="flex min-w-0 flex-1 items-center gap-2 pl-1">
+          <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${ready ? 'bg-lime/15 text-lime' : 'bg-ink/8 text-sub'}`}><Users size={17} /></span>
+          <div className="min-w-0 leading-tight">
+            <div className="text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
+            <div className="text-xs text-sub">{ready ? 'Ready for the next match' : `Need ${4 - waiting} more to play`}</div>
+          </div>
+        </div>
         {canScore && (
-          <div className="relative mt-4 flex flex-wrap items-end gap-2">
-            <label className="min-w-[180px] flex-1"><span className="sr-only">Format</span>
-              <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
+          <div className="flex items-center gap-1.5">
+            <label className="hidden sm:block"><span className="sr-only">Format</span>
+              <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
             </label>
-            <Button disabled={waiting < 4} busy={pendingName === 'generateProposal'} onClick={() => draw()}><Sparkles size={18} />Draw teams</Button>
-            <Button variant="ghost" size="sm" disabled={waiting < 4} onClick={onManual}>Pick by hand</Button>
+            <Button size="sm" variant="ghost" disabled={!ready} onClick={onManual}>By hand</Button>
+            <Button size="sm" disabled={!ready} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button>
           </div>
         )}
       </section>
@@ -48,22 +86,22 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
   const team = (ids: string[]) => ids.map(id => byId.get(id)).filter(Boolean) as PlayerRow[]
   const winA = Math.round((ex.chosen?.win_prob_a ?? 0.5) * 100)
   return (
-    <section className="card relative overflow-hidden border-lime/40 p-4 shadow-[var(--shadow-glow)]" aria-label="Next match">
+    <section key={proposal.id} className={`card relative overflow-hidden border-lime/40 p-3 shadow-[var(--shadow-glow)] sm:p-4 ${sending ? 'send-off' : 'deal-in'}`} aria-label="Next match">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="eyebrow">Next up · {FORMAT_LABEL[proposal.format]}</div>
-          <h2 className="display mt-1 text-[1.625rem]">{proposal.override_reason ? 'Teams picked by hand' : 'Fair teams drawn'}</h2>
+          <h2 className="display mt-1 text-[1.375rem] sm:text-[1.625rem]">{proposal.override_reason ? 'Teams picked by hand' : 'Fair teams drawn'}</h2>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why these teams?</Button>
+        <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why?</Button>
       </div>
       <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
         {(['A', 'B'] as const).map((t, i) => (
           <div key={t} className={`rounded-[var(--radius-btn)] border p-2.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
             <div className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</div>
             {team(t === 'A' ? proposal.team_a : proposal.team_b).map(p => (
-              <div key={p.id} className="flex items-center gap-2 py-1">
-                <Avatar name={p.display_name} photo={p.photo_key} team={t} size={26} />
-                <span className="min-w-0 flex-1 truncate text-[0.875rem] font-medium">{p.display_name}</span>
+              <div key={p.id} className="flex items-start gap-2 py-1">
+                <Avatar name={p.display_name} photo={p.photo_key} team={t} size={24} />
+                <span className="min-w-0 flex-1 break-words pt-[2px] text-[0.875rem] font-medium leading-tight">{p.display_name}</span>
                 <DivisionBadge rating={p.current_rating} size="sm" />
               </div>
             ))}
@@ -77,11 +115,13 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, default
         <span className="tnum w-9">{100 - winA}%</span>
       </div>
       {canScore && (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           {freeCourts.length ? freeCourts.map(c => (
-            <Button key={c.id} busy={pendingName === 'assignMatch'} onClick={() => assign(c.id)}>Start on {c.name}</Button>
+            <Button key={c.id} size="sm" disabled={!!sending && sending !== c.id} className={sending === c.id ? 'sending' : ''} onClick={() => assign(c.id)}>
+              {sending === c.id ? <>Sending to {c.name}<ArrowRight size={16} className="nudge-right" /></> : <>Start on {c.name}</>}
+            </Button>
           )) : <p className="flex-1 self-center text-sm text-sub">All courts are busy. These teams wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before they need a fresh draw.</p>}
-          <Button variant="secondary" busy={pendingName === 'generateProposal'} onClick={() => draw(true)}><Shuffle size={17} />Reshuffle</Button>
+          <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => draw(true)}><Shuffle size={16} />Reshuffle</Button>
         </div>
       )}
 

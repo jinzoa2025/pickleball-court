@@ -14,7 +14,8 @@
  *   GET  /api/checkin/:key                                      -> the club whose live game uses this check-in code (short QR link)
  *   GET  /api/clubs?q=                                          -> clubs that turned on club search
  *   GET  /api/clubs/:slug?i=invite                              -> club profile and upcoming games (the invite key shows an unlisted club)
- *   POST /api/clubs/:slug/join     { message, invite }          -> pending, or approved when the club is open
+ *   GET  /api/clubs/:slug/names?i=invite                        -> players the club added by hand that no account has yet
+ *   POST /api/clubs/:slug/join     { message, invite, player_id } -> pending, or approved when the club is open (player_id: "this is me", always waits for the club)
  *   POST /api/clubs/:slug/checkin  { key }                      -> joins the club and the queue; returns a club sign-in
  *   POST /api/clubs/:slug/enter                                 -> club sign-in for an approved player
  *   POST /api/clubs/:slug/rsvp     { session_id, going }
@@ -289,18 +290,20 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     return { data: list }
   }
 
-  const cm = /^\/api\/clubs\/([a-z0-9-]{3,48})(?:\/(join|checkin|enter|rsvp|leave))?$/.exec(path)
+  const cm = /^\/api\/clubs\/([a-z0-9-]{3,48})(?:\/(join|checkin|enter|rsvp|leave|names))?$/.exec(path)
   if (!cm) return null
   const club = await clubBySlug(db, cm[1])
   const action = cm[2]
 
   if (GET && !action) {
     const m = await signedIn(req, db, now, false)
-    const link = m ? await row<{ status: string; revoked_at: number | null }>(db,
-      'SELECT cm.status, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', club.id, m.id) : null
+    const link = m ? await row<{ status: string; revoked_at: number | null; claim: string | null }>(db,
+      `SELECT cm.status, ac.revoked_at, CASE WHEN cm.status = 'pending' AND p.member_id IS NULL THEN p.display_name END AS claim
+         FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id LEFT JOIN players p ON p.id = cm.player_id
+        WHERE cm.club_id = ? AND cm.member_id = ?`, club.id, m.id) : null
     const status = link ? (link.status === 'approved' && link.revoked_at ? 'left' : link.status) : null
     const invited = invitedBy(club, url.searchParams.get('i'))
-    const base = { slug: club.slug, name: club.name, join_policy: club.join_policy, listed: !!club.listed, my_status: status, board: !!club.public_visibility, invited }
+    const base = { slug: club.slug, name: club.name, join_policy: club.join_policy, listed: !!club.listed, my_status: status, my_claim: link?.claim ?? null, board: !!club.public_visibility, invited }
     // a club that stays out of search shows only its name to people who are not in it, unless they came with its invite link
     if (!club.listed && !invited && status !== 'approved') return { data: { ...base, area: null, about: null, upcoming: [], live: false } }
     const upcoming = await rows<{ id: string }>(db, `SELECT s.id, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,
@@ -311,14 +314,24 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     return { data: { ...base, area: club.area, about: club.about, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })), live: !!live } }
   }
 
-  if (!POST || !action) throw err('PH_NOT_FOUND', 'Unknown API route.')
+  // Players the club added by hand that no account has yet, so a new account can say "this is me".
+  // Only someone signed in who can see the club (in search, with its invite link, or already asking) gets the names.
+  if (GET && action === 'names') {
+    const m = await signedIn(req, db, now, true)
+    const link = await row(db, 'SELECT 1 FROM club_members WHERE club_id = ? AND member_id = ?', club.id, m.id)
+    if (!club.listed && !invitedBy(club, url.searchParams.get('i')) && !link) throw err('PH_FORBIDDEN', 'Open the club with its invite link.')
+    return { data: await rows(db, 'SELECT id, display_name FROM players WHERE club_id = ? AND member_id IS NULL AND archived_at IS NULL ORDER BY display_name COLLATE NOCASE LIMIT 500', club.id) }
+  }
+
+  if (!POST || !action || action === 'names') throw err('PH_NOT_FOUND', 'Unknown API route.')
   const m = await signedIn(req, db, now, true)
   const a = await readBody()
 
   if (action === 'join') {
     if (await countRecent(db, 'join', m.id, now - DAY) >= MEMBER_LIMITS.joinRequestsPerDay) throw err('PH_LIMIT', 'You have asked to join many clubs today. Try again tomorrow.')
     // the invite link shows the club and its games, but the club still says yes to each new player
-    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message })
+    const claim = a.player_id === undefined ? undefined : a.player_id === null ? null : idArg(a.player_id, 'Player')
+    const r = await joinClub(clubCtx(db, club.id, m), m, { message: a.message, claim })
     await note(db, 'join', m.id, now)
     return { data: { status: r.status } }
   }

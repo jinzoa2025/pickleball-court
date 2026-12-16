@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Clock, MapPin, Monitor, UserPlus } from 'lucide-react'
+import { ArrowRight, Check, Clock, MapPin, Monitor, Search, UserPlus } from 'lucide-react'
 import { useMember, type ClubAuthReply, type MyGame } from '@/lib/member'
 import { useAuth } from '@/lib/session'
 import { Button, Empty, Field, Input, Spinner } from '@/components/ui'
@@ -13,6 +13,7 @@ import { AccountShell } from './Shell'
 interface ClubInfo {
   slug: string; name: string; area: string | null; about: string | null; join_policy: 'open' | 'request'; listed: boolean; board: boolean; live: boolean
   my_status: 'approved' | 'pending' | 'declined' | 'left' | null
+  my_claim?: string | null
   invited?: boolean
   upcoming: Omit<MyGame, 'slug' | 'club_id' | 'club_name'>[]
 }
@@ -40,6 +41,41 @@ function HowToJoin({ step, needsYes }: { step: 1 | 2 | 3 | 4; needsYes: boolean 
   )
 }
 
+/** "Which one is you?" The club's own list of players who have no account yet, plus "I'm new". */
+function WhoAreYou({ names, pick, setPick }: { names: { id: string; display_name: string }[]; pick: string | null | undefined; setPick: (v: string | null) => void }) {
+  const [q, setQ] = useState('')
+  const shown = names.filter(n => n.display_name.toLowerCase().includes(q.trim().toLowerCase()))
+  const row = (key: string, label: string, value: string | null, sub?: string) => {
+    const on = pick === value
+    return (
+      <li key={key}>
+        <button type="button" aria-pressed={on} onClick={() => setPick(value)}
+          className={`flex w-full items-center gap-3 rounded-[var(--radius-btn)] border-2 px-3 py-3 text-left text-lg transition-colors ${on ? 'border-lime bg-lime/10 font-semibold text-ink' : 'border-line bg-surf text-ink hover:bg-elev'}`}>
+          <span className={`flex size-7 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-lime bg-lime text-on-lime' : 'border-line'}`}>{on && <Check size={16} aria-hidden />}</span>
+          <span className="min-w-0 flex-1"><span className="block truncate">{label}</span>{sub && <span className="block text-sm font-normal text-sub">{sub}</span>}</span>
+        </button>
+      </li>
+    )
+  }
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-lg font-semibold">Which one is you?</legend>
+      <p className="text-base text-sub">The club may have added you already. Pick your name to keep your games and rating.</p>
+      {names.length > 8 && (
+        <label className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-surf px-3">
+          <Search size={18} className="text-mute" aria-hidden />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Type your name" aria-label="Find your name" className="h-12 w-full bg-transparent text-lg outline-none" />
+        </label>
+      )}
+      <ul className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+        {shown.map(n => row(n.id, n.display_name, n.id))}
+        {!shown.length && <li className="px-1 py-2 text-base text-mute">No name like that. Tap "I'm new" below.</li>}
+      </ul>
+      <ul>{row('new', "I'm new here", null, 'My name is not on the list')}</ul>
+    </fieldset>
+  )
+}
+
 export function ClubPage() {
   const { slug = '' } = useParams()
   const [params] = useSearchParams()
@@ -53,17 +89,26 @@ export function ClubPage() {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<'join' | 'open' | null>(null)
   const [joinAfterSignIn, setJoinAfterSignIn] = useState(false)
+  // undefined: not picked yet; null: "I'm new"; a player id: "this is me"
+  const [pick, setPick] = useState<string | null | undefined>(undefined)
   const q = useQuery({
     queryKey: ['club', slug, member?.token, invite],
     queryFn: () => call<ClubInfo>('GET', `/api/clubs/${encodeURIComponent(slug)}${invite ? `?i=${encodeURIComponent(invite)}` : ''}`),
     retry: 1,
   })
   const c = q.data
+  const canAsk = !!member && !!c && c.my_status !== 'approved' && c.my_status !== 'pending'
+  const namesQ = useQuery({
+    queryKey: ['club-names', slug, member?.token, invite],
+    queryFn: () => call<{ id: string; display_name: string }[]>('GET', `/api/clubs/${encodeURIComponent(slug)}/names${invite ? `?i=${encodeURIComponent(invite)}` : ''}`),
+    enabled: canAsk, retry: 0,
+  })
+  const names = namesQ.data ?? []
   const join = async () => {
     if (!c) return
     setBusy('join')
     try {
-      const r = await call<{ status: string }>('POST', `/api/clubs/${slug}/join`, { message: msg.trim() || undefined, invite: invite || undefined })
+      const r = await call<{ status: string }>('POST', `/api/clubs/${slug}/join`, { message: msg.trim() || undefined, invite: invite || undefined, ...(pick !== undefined ? { player_id: pick } : {}) })
       await Promise.all([q.refetch(), qc.invalidateQueries({ queryKey: ['me'] })])
       toast.show(r.status === 'approved' ? `Welcome to ${c.name}.` : 'Request sent. The club will answer soon.')
     } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not send the request.', 'error') } finally { setBusy(null) }
@@ -71,9 +116,10 @@ export function ClubPage() {
   // someone who made their account from the club's invite link sends the join request straight away, with no second button to find
   const joined = useRef(false)
   useEffect(() => {
-    if (joinAfterSignIn && member && c && !q.isFetching && !joined.current) {
+    // when the club has names to pick from, the person picks first and taps the button themselves
+    if (joinAfterSignIn && member && c && !q.isFetching && !namesQ.isFetching && !joined.current) {
       joined.current = true; setJoinAfterSignIn(false)
-      if (c.my_status !== 'approved') void join()
+      if (c.my_status !== 'approved' && c.my_status !== 'pending' && !names.length) void join()
     }
   })
   // bring the shared game into view once it is on screen
@@ -123,12 +169,14 @@ export function ClubPage() {
               <Button variant="secondary" busy={busy === 'open'} onClick={open}>Open club<ArrowRight size={17} /></Button>
             </div>
           ) : asked ? (
-            <div className="card flex items-start gap-3 p-4"><Clock size={22} className="mt-0.5 shrink-0 text-lime" aria-hidden /><div className="text-base text-sub"><p className="text-lg font-semibold text-ink">You asked to join</p><p>The club will check and say yes. Then you can tap "I'm going" on a game. Open this page again to see.</p><p className="mt-1">At the courts, you can also scan the check-in QR code. That lets you in right away.</p></div></div>
+            <div className="card flex items-start gap-3 p-4"><Clock size={22} className="mt-0.5 shrink-0 text-lime" aria-hidden /><div className="text-base text-sub"><p className="text-lg font-semibold text-ink">{c.my_claim ? `You asked to join as ${c.my_claim}` : 'You asked to join'}</p><p>The club will check and say yes. Then you can tap "I'm going" on a game. Open this page again to see.</p><p className="mt-1">At the courts, you can also scan the check-in QR code. That lets you in right away.</p></div></div>
           ) : (
             <div className="card space-y-3 p-4">
-              <p className="text-base text-sub">{easyJoin ? 'Tap the button to join. Then you can say you are going to a game.' : 'The club says yes to each new player.'} The club sees your name, photo, area, gender and level.</p>
-              {!easyJoin && <Field label="Message to the club" hint="Optional."><Input value={msg} onChange={e => setMsg(e.target.value)} maxLength={300} placeholder="Hi! I play on weekends." /></Field>}
-              <Button size="lg" className="w-full text-lg" busy={busy === 'join'} onClick={join}><UserPlus size={20} />{easyJoin ? `Join ${c.name}` : 'Ask to join'}</Button>
+              {names.length > 0 && <WhoAreYou names={names} pick={pick} setPick={setPick} />}
+              <p className="text-base text-sub">{easyJoin && !pick ? 'Tap the button to join. Then you can say you are going to a game.' : 'The club says yes to each new player.'} The club sees your name, photo, area, gender and level.</p>
+              {(!easyJoin || !!pick) && <Field label="Message to the club" hint="Optional."><Input value={msg} onChange={e => setMsg(e.target.value)} maxLength={300} placeholder="Hi! I play on weekends." /></Field>}
+              <Button size="lg" className="w-full text-lg" busy={busy === 'join'} disabled={names.length > 0 && pick === undefined} onClick={join}><UserPlus size={20} />{pick ? `Ask to join as ${names.find(n => n.id === pick)?.display_name ?? 'this player'}` : easyJoin ? `Join ${c.name}` : 'Ask to join'}</Button>
+              {names.length > 0 && pick === undefined && <p className="text-center text-base text-mute">Pick your name above, or tap "I'm new here".</p>}
             </div>
           )}
       </section>

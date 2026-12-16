@@ -53,7 +53,7 @@ export interface ScheduledGame {
 }
 export type MemberGender = 'male' | 'female' | 'lgbt' | 'unspecified'
 export type Level = 'beginner' | 'intermediate' | 'advanced'
-export interface JoinRequest { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null; message: string | null; requested_at: number }
+export interface JoinRequest { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null; message: string | null; requested_at: number; claim_id?: string | null; claim_name?: string | null; claim_rating?: number | null }
 export interface ClubMember { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; player_id: string | null; photo_key: string | null; decided_at: number | null }
 export interface Results { matches: MatchRow[]; match_players: MatchPlayerRow[]; rating_history: (Omit<RatingHistory, 'created_at' | 'club_id'> & { created_at: number; note?: string | null })[] }
 
