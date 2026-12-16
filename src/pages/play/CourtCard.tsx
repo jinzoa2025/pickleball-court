@@ -141,9 +141,9 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                   {teams[t].map(p => {
                     const serving = tracking && serve!.player === p.id
                     return (
-                      <div key={p.id} className="flex items-start gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
-                        <span className={`min-w-0 break-words pt-[3px] text-[0.8125rem] leading-tight sm:text-[0.875rem] ${serving ? 'font-bold' : 'font-medium'}`}>{p.display_name}</span>
-                        {serving && <span key={`${serve!.team}${serve!.num}${p.id}`} className="serve-in mt-[3px] flex shrink-0 items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.625rem] font-bold uppercase tracking-wider text-lime" title="Serving"><PickleBall size={11} />{serve!.num}</span>}
+                      <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
+                        <span title={p.display_name} className={`min-w-0 truncate text-[0.8125rem] leading-tight sm:text-[0.875rem] ${serving ? 'font-bold' : 'font-medium'}`}>{p.display_name}</span>
+                        {serving && <span key={`${serve!.team}${serve!.num}${p.id}`} className="serve-in flex shrink-0 items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.625rem] font-bold uppercase tracking-wider text-lime" title="Serving"><PickleBall size={11} />{serve!.num}</span>}
                       </div>
                     )
                   })}

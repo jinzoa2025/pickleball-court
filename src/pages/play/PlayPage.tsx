@@ -4,7 +4,7 @@ import { Hourglass, LayoutGrid, Play as PlayIcon, QrCode, Square, Trophy, Users 
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow } from '@/lib/model'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
-import { Button, Empty, IconButton, Sheet, Spinner, Stat } from '@/components/ui'
+import { Button, Empty, IconButton, Sheet, Spinner } from '@/components/ui'
 import { CourtCard } from './CourtCard'
 import { NextUp } from './NextUp'
 import { NewsBar, NewsButton } from './Announcements'
@@ -12,7 +12,7 @@ import { QueuePanel } from './QueuePanel'
 import { ManualTeamsSheet, StartSessionSheet } from './Sheets'
 import { asset } from '@/lib/format'
 import { CourtScene } from '@/components/Court3DLazy'
-import { CheckinQrSheet, MyQueueCard, QrButton, ScheduleSection } from './ScheduleAndCheckin'
+import { CheckinQrSheet, MyQueueCard, ScheduleSection } from './ScheduleAndCheckin'
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(Date.now())
@@ -70,12 +70,26 @@ export function PlayPage() {
   return (
     <div>
       {admin && <JoinRequestsNote s={s} />}
-      <div className="hidden sm:block">
-        <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
-          sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
-          action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
-        <div className="mt-3 flex justify-end gap-2"><NewsButton s={s} />{scorer && <QrButton onClick={() => setQr(true)} />}</div>
-      </div>
+      {/* tablets and desktop: one compact bar, so the courts sit near the top */}
+      <section className="live-bar card relative hidden items-center gap-4 overflow-hidden px-4 py-3 sm:flex" aria-label="Session">
+        <img src={asset('images/court-hero.webp')} alt="" className="size-12 shrink-0 rounded-[10px] object-cover object-right ring-1 ring-line" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-[.12em] text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />{session.ranked_default ? 'Ranked' : 'Casual'} · Live</div>
+          <h1 className="display truncate text-[1.375rem] leading-tight">{session.title}</h1>
+          <p className="truncate text-xs text-sub">{MODE_LABEL[session.competition_mode]} · {FORMAT_LABEL[session.default_format]} · To {session.target_points}</p>
+        </div>
+        <dl className="tnum hidden shrink-0 items-stretch divide-x divide-line rounded-[10px] border border-line bg-bg/60 md:flex">
+          <LiveStat icon={<Users size={14} />} label="Here" value={present} />
+          <LiveStat icon={<Hourglass size={14} />} label="Waiting" value={waiting} accent />
+          <LiveStat icon={<LayoutGrid size={14} />} label="Courts" value={`${liveMatches.length}/${openCourts.length}`} />
+          <LiveStat icon={<Trophy size={14} />} label="Games" value={doneHere} />
+        </dl>
+        <div className="flex shrink-0 items-center gap-2">
+          <NewsButton s={s} />
+          {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
+          {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
+        </div>
+      </section>
       {/* phones: one slim line, so the courts show without scrolling */}
       <div className="flex items-center gap-2 sm:hidden">
         <div className="min-w-0 flex-1">
@@ -94,21 +108,14 @@ export function PlayPage() {
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} />}
 
-      <div className="mt-3 hidden grid-cols-4 gap-2 sm:grid">
-        <Stat label="Present" value={present} />
-        <Stat label="Courts" value={`${liveMatches.length}/${openCourts.length}`} />
-        <Stat label="Waiting" value={waiting} accent />
-        <Stat label="Games" value={doneHere} />
-      </div>
-
-      <div className="mt-3 sm:mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
-        <div className="space-y-3 sm:space-y-5">
+      <div className="mt-3 sm:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-3 sm:space-y-4">
           <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
             waitingPlayers={waitingPlayers}
             defaultFormat={session.default_format} canScore={scorer} onManual={(a, b) => setManual({ a: a ?? [], b: b ?? [], format: a ? live.proposal?.format : undefined })} />
           <section aria-label="Courts">
-            <h2 className="display mb-2 hidden text-[1.25rem] sm:block">Courts</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <h2 className="display mb-2 hidden text-[1.125rem] sm:block">Courts</h2>
+            <div className="court-grid grid gap-3">
               {live.courts.map(c => {
                 const m = liveMatches.find(x => x.session_court_id === c.id) ?? null
                 return <CourtCard key={c.id} court={c} match={m} teams={m ? teamsOf(m.id) : { A: [], B: [] }} canScore={scorer} now={now}
@@ -120,7 +127,7 @@ export function PlayPage() {
             {scorer && <Button variant="ghost" size="sm" className="mt-2" onClick={() => run('addCourt', { session_id: session.id }, { success: 'Court added.' })}>+ Add a court</Button>}
           </section>
         </div>
-        <div className="mt-6 lg:mt-0">
+        <div className="mt-6 lg:sticky lg:top-5 lg:mt-0">
           <QueuePanel sessionId={session.id} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={now} />
         </div>
       </div>
@@ -133,6 +140,15 @@ export function PlayPage() {
           <Button variant="danger" className="flex-1" busy={pendingName === 'closeSession'} onClick={async () => { if (await run('closeSession', { session_id: session.id }, { success: 'Session ended. Results are saved.' })) setClose(false) }}>End session</Button></>}>
         <p className="text-sm text-sub">{liveMatches.length ? `${liveMatches.length} match${liveMatches.length > 1 ? 'es are' : ' is'} still on court. Unfinished matches are cancelled and never count. ` : ''}Finished games and ratings stay saved.</p>
       </Sheet>
+    </div>
+  )
+}
+
+function LiveStat({ icon, label, value, accent }: { icon: React.ReactNode; label: string; value: React.ReactNode; accent?: boolean }) {
+  return (
+    <div className="flex min-w-[64px] flex-col items-center justify-center px-3 py-1.5">
+      <dd className={`display text-[1.25rem] leading-none ${accent ? 'text-lime' : ''}`}>{value}</dd>
+      <dt className="mt-1 flex items-center gap-1 text-[0.625rem] font-semibold uppercase tracking-[.1em] text-sub">{icon}{label}</dt>
     </div>
   )
 }
