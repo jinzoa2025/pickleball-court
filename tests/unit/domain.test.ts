@@ -43,7 +43,7 @@ describe('Scoring', () => {
     expect(applyPoint(11, 5, 11, 'B', 1).ok).toBe(false)
     expect(applyPoint(11, 5, 11, 'A', -1)).toEqual({ ok: true, a: 10, b: 5 })
     expect(applyPoint(10, 10, 11, 'A', 1)).toEqual({ ok: true, a: 11, b: 10 })
-    expect(scoreStatus(10, 10, 11)).toMatch(/win by 2/i)
+    expect(scoreStatus(10, 10, 11)).toMatch(/slide 2/i)
   })
 })
 

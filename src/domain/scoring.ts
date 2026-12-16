@@ -12,7 +12,7 @@ export function applyPoint(a: number, b: number, target: number, team: Team, del
 }
 export function scoreStatus(a: number, b: number, target: number): string {
   if (isGameComplete(a, b, target)) return `${a > b ? 'Team A' : 'Team B'} wins ${Math.max(a, b)}–${Math.min(a, b)}`
-  if (Math.max(a, b) >= target - 1 && a === b) return 'Deuce: win by 2'
+  if (Math.max(a, b) >= target - 1 && a === b) return 'Tied: Slide 2'
   if (Math.max(a, b) >= target - 1) return `Game point ${a > b ? 'Team A' : 'Team B'}`
-  return `To ${target} · win by 2`
+  return `To ${target} · Slide 2`
 }

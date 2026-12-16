@@ -1117,7 +1117,7 @@ export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
   return mutate(ctx, 'finalizeMatch', requestId(a.request_id), async club => {
     const m = await liveMatch(ctx, id)
     if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. Check it and save again.')
-    if (!isGameComplete(m.score_a, m.score_b, m.target_points)) throw err('PH_INVALID', `The game isn't finished. Play to ${m.target_points} and win by 2.`)
+    if (!isGameComplete(m.score_a, m.score_b, m.target_points)) throw err('PH_INVALID', `The game isn't finished. Play to ${m.target_points}, Slide 2 (win by 2).`)
     const s = await getSession(ctx, m.session_id)
     const cfg = sessionCfg(club, s)
     const winner: Team = m.score_a > m.score_b ? 'A' : 'B'
