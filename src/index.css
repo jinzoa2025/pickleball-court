@@ -245,3 +245,19 @@ html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing
 .court-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .live-bar { background-image: linear-gradient(100deg, color-mix(in srgb, var(--color-lime) 7%, transparent), transparent 45%); }
 .live-bar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--color-lime); }
+
+/* serve hand-off: nothing jumps, things glide and fade */
+@keyframes ph-softfade { from { opacity: 0; transform: translateY(2px) } to { opacity: 1; transform: none } }
+.serve-fade { display: inline-block; animation: ph-softfade .32s cubic-bezier(.2, .8, .2, 1) both; }
+.team-row { transition: box-shadow .45s ease, border-color .45s ease; }
+.team-row.is-serving { border-color: color-mix(in srgb, var(--color-lime) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-lime) 22%, transparent), 0 6px 22px -10px color-mix(in srgb, var(--color-lime) 60%, transparent); }
+.serve-bar { position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--color-lime); opacity: 0; transform: scaleY(.2); transition: opacity .35s ease, transform .45s cubic-bezier(.2, .8, .2, 1); }
+.team-row.is-serving .serve-bar { opacity: 1; transform: none; }
+.serve-chip { opacity: 0; transform: translateX(-6px); transition: opacity .35s ease, transform .45s cubic-bezier(.2, .8, .2, 1); }
+.team-row.is-serving .serve-chip { opacity: 1; transform: none; }
+.score-btn { transition: background-color .3s ease, color .3s ease, border-color .3s ease, box-shadow .3s ease, transform .08s ease; }
+.score-btn:not(.is-side):not(:disabled) { box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--color-lime) 80%, transparent); }
+.btn-layer { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; transform: scale(.7); transition: opacity .22s ease, transform .32s cubic-bezier(.2, .8, .2, 1); }
+.btn-layer.is-on { opacity: 1; transform: none; transition-delay: .06s; }
+.call-chip { transition: background-color .3s ease, border-color .3s ease; }
+@media (prefers-reduced-motion: reduce) { .serve-fade { animation: none; } .team-row, .serve-bar, .serve-chip, .score-btn, .btn-layer { transition: none; } }

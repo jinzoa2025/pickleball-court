@@ -113,14 +113,13 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
   const sa = view ? view.a : match?.score_a ?? 0, sb = view ? view.b : match?.score_b ?? 0
   const saving = !!view
   const done = match ? isGameComplete(sa, sb, match.target_points) : false
-  const lead = sa > sb ? 'A' : sb > sa ? 'B' : null
 
   return (
     <article ref={ref} key={arrive} className={`card relative overflow-hidden ${arrive ? 'court-arrive' : ''} ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-1.5 sm:px-3.5 sm:py-2">
         <h3 className="display text-[1.1875rem]">{court.name}</h3>
         <span className="flex-1">{match && tracking && !done && (
-          <span key={scoreCall(serve!, sa, sb)} className="serve-in tnum inline-flex items-center rounded-[6px] border border-lime/40 bg-lime/10 px-2 py-0.5 text-[0.9375rem] font-extrabold leading-none tracking-wide text-lime" title="Score call: server score, receiver score, serve number" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}>{scoreCall(serve!, sa, sb).split('-').join(' - ')}</span>
+          <span className="call-chip tnum inline-flex items-center rounded-[6px] border border-lime/40 bg-lime/10 px-2 py-0.5 text-[0.9375rem] font-extrabold leading-none tracking-wide text-lime" title="Score call: server score, receiver score, serve number" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}><span key={scoreCall(serve!, sa, sb)} className="serve-fade">{scoreCall(serve!, sa, sb).split('-').join(' - ')}</span></span>
         )}</span>
         {match ? (
           <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-wider text-lime">
@@ -137,12 +136,19 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
           </div>
           {(['A', 'B'] as const).map(t => {
             const score = t === 'A' ? sa : sb
+            const serving = tracking && serve!.team === t
+            const side = tracking && !serving
             return (
-              <div key={t} className={`mb-1.5 flex items-center gap-2 rounded-[var(--radius-btn)] border px-2.5 py-1.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'} ${lead === t ? 'ring-1 ring-lime/50' : ''}`}>
+              <div key={t} className={`team-row relative mb-1.5 flex items-center gap-2 overflow-hidden rounded-[var(--radius-btn)] border px-2.5 py-1.5 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'} ${serving ? 'is-serving' : ''}`}>
+                <span aria-hidden className="serve-bar" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
-                    {tracking && serve!.team === t && <span key={`${serve!.team}${serve!.num}`} className="serve-in flex items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.5625rem] font-bold uppercase tracking-wider text-lime"><PickleBall size={10} />{serve!.num === 1 ? '1st' : '2nd'} serve</span>}
+                    {tracking && (
+                      <span aria-hidden={!serving} className="serve-chip flex items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.5625rem] font-bold uppercase tracking-wider text-lime">
+                        <PickleBall size={10} /><span key={`${serve!.team}${serve!.num}`} className="serve-fade">{serving ? (serve!.num === 1 ? '1st' : '2nd') : '1st'} serve</span>
+                      </span>
+                    )}
                   </div>
                   {teams[t].map(p => (
                     <div key={p.id} className="flex items-center gap-2 py-0.5"><Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
@@ -155,19 +161,20 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
                     className="tap-press flex size-9 shrink-0 touch-manipulation items-center justify-center rounded-[var(--radius-btn)] bg-ink/8 text-sub disabled:opacity-30"><Minus size={16} /></button>
                 )}
                 <output aria-label={`Team ${t} score`} className="display tnum w-11 shrink-0 text-center text-[2.25rem] leading-none sm:w-[52px] sm:text-[2.5rem]"><span key={score} className={score ? 'score-pop' : ''}>{score}</span></output>
-                {canScore && (tracking && serve!.team !== t ? (
-                  <button aria-label={`Team ${t} won the rally. ${serve!.num === 1 ? '2nd serve.' : 'Side out.'}`} title={serve!.num === 1 ? 'Won the rally: 2nd serve' : 'Won the rally: side out'}
-                    disabled={busy === 'save' || done} onClick={() => rally(t)}
-                    className="tap-press relative flex size-11 shrink-0 sm:size-12 touch-manipulation flex-col items-center justify-center overflow-hidden rounded-[var(--radius-btn)] border-2 border-lime/60 bg-surf text-lime disabled:opacity-30">
+                {canScore && (
+                  <button
+                    aria-label={side ? `Team ${t} won the rally. ${serve!.num === 1 ? '2nd serve.' : 'Side out.'}` : `Point to Team ${t}`}
+                    title={side ? (serve!.num === 1 ? 'Won the rally: 2nd serve' : 'Won the rally: side out') : undefined}
+                    disabled={busy === 'save' || done} onClick={() => (side ? rally(t) : point(t, 1))}
+                    className={`score-btn tap-press relative size-11 shrink-0 touch-manipulation overflow-hidden rounded-[var(--radius-btn)] border-2 disabled:opacity-30 sm:size-12 ${side ? 'is-side border-lime/45 bg-surf text-lime' : 'border-lime bg-lime text-on-lime'}`}>
                     {tap[t] > 0 && <span key={tap[t]} aria-hidden className="tap-ring absolute inset-0 rounded-[inherit]" />}
-                    <ArrowLeftRight size={17} strokeWidth={2.4} className="relative" />
-                    <span className="relative text-[0.5625rem] font-bold uppercase leading-none tracking-wide">{serve!.num === 1 ? '2nd' : 'Side'}</span></button>
-                ) : (
-                  <button aria-label={`Point to Team ${t}`} disabled={busy === 'save' || done} onClick={() => point(t, 1)}
-                    className="tap-press relative flex size-11 shrink-0 sm:size-12 touch-manipulation items-center justify-center overflow-hidden rounded-[var(--radius-btn)] bg-lime text-on-lime disabled:opacity-30">
-                    {tap[t] > 0 && <span key={tap[t]} aria-hidden className="tap-ring absolute inset-0 rounded-[inherit]" />}
-                    <Plus size={22} strokeWidth={2.6} className="relative" /></button>
-                ))}
+                    <span aria-hidden className={`btn-layer ${side ? '' : 'is-on'}`}><Plus size={22} strokeWidth={2.6} /></span>
+                    <span aria-hidden className={`btn-layer gap-0.5 ${side ? 'is-on' : ''}`}>
+                      <ArrowLeftRight size={16} strokeWidth={2.4} />
+                      <span className="text-[0.5625rem] font-bold uppercase leading-none tracking-wide">{side && serve!.num === 1 ? '2nd' : 'Side'}</span>
+                    </span>
+                  </button>
+                )}
               </div>
             )
           })}
