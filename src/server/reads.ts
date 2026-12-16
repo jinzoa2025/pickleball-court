@@ -1,5 +1,5 @@
 import type { Ctx } from './ops'
-import { clubSettings, requireRole } from './ops'
+import { clubSettings, newsOf, requireRole } from './ops'
 import type { DB, Stmt } from './db'
 import { err, idArg, parse, row, rows, st } from './util'
 
@@ -73,6 +73,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
   return {
     club: { ...club, public_visibility: !!club.public_visibility, listed: !!club.listed, settings: undefined },
     settings: clubSettings(club),
+    announcements: newsOf(club),
     me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null },
     schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
     players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),

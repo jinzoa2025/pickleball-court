@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArrowLeft, ClipboardList, Pencil, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { Archive, ArrowLeft, ImageOff, ClipboardList, Pencil, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { divisionOf } from '@/domain/elo'
 import { playerStats, ratingSeries } from '@/domain/stats'
@@ -117,6 +117,7 @@ export function PlayerProfile() {
             <Button size="sm" variant="secondary" onClick={() => setEdit(true)}><Pencil size={15} />Edit</Button>
             <Button size="sm" variant="secondary" onClick={() => setAdjust(true)}><SlidersHorizontal size={15} />Adjust rating</Button>
             <ArchiveButton player={p} />
+            {p.photo_key && <RemovePhotoButton player={p} />}
           </div>
         )}
       </section>
@@ -187,6 +188,15 @@ function MiniTable({ title, rows }: { title: string; rows: { name: string; rec: 
         <div key={r.name} className="flex items-center justify-between py-1.5 text-sm"><span className="truncate">{r.name}</span><span className="tnum text-sub">{r.rec}</span></div>
       )) : <p className="py-2 text-sm text-mute">Nothing yet.</p>}
     </div>
+  )
+}
+
+function RemovePhotoButton({ player }: { player: PlayerRow }) {
+  const { run, pending } = useOp()
+  return (
+    <Button size="sm" variant="ghost" busy={pending} onClick={() => { if (confirm(`Remove ${player.display_name}'s photo? They can add a new one later.`)) run('removePlayerPhoto', { id: player.id }, { success: 'Photo removed.' }) }}>
+      <ImageOff size={15} />Remove photo
+    </Button>
   )
 }
 

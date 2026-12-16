@@ -42,7 +42,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
             return (
               <li key={c.id} className="flex items-center gap-2.5 px-2.5 py-2 sm:gap-3 sm:px-3">
                 <span className={`display tnum w-5 shrink-0 text-center text-[1.125rem] sm:w-6 sm:text-[1.25rem] ${i < 4 ? 'text-lime' : 'text-mute'}`}>{i + 1}</span>
-                <span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
+                <span className="sm:hidden"><Avatar name={p.display_name} photo={p.photo_key} size={28} /></span><span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-2 break-words text-[0.9375rem] font-medium leading-tight">{p.display_name}{must && <span className="ml-1.5 rounded-[4px] bg-lime/15 px-1.5 py-0.5 align-middle text-[0.5625rem] font-bold uppercase text-lime">Next</span>}</div>
                   <div className="tnum mt-0.5 flex items-center gap-2.5 whitespace-nowrap text-[0.75rem] text-sub">
@@ -63,7 +63,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
             return (
               <li key={q.player_id} className="flex items-center gap-2.5 px-2.5 py-2 opacity-70 sm:gap-3 sm:px-3">
                 <Coffee size={18} className="mx-0.5 shrink-0 text-mute" aria-hidden />
-                <span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
+                <span className="sm:hidden"><Avatar name={p.display_name} photo={p.photo_key} size={28} /></span><span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
                 <div className="min-w-0 flex-1"><div className="break-words text-[0.9375rem] leading-tight">{p.display_name}</div><div className="text-xs text-sub">Resting</div></div>
                 {canScore && <>
                   <Button size="sm" variant="secondary" onClick={() => run('setResting', { session_id: sessionId, player_id: p.id, resting: false }, { success: `${p.display_name} is back in the queue.` })}><Play size={15} />Back in</Button>

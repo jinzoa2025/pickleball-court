@@ -19,6 +19,8 @@ export interface Settings {
 export interface Player {
   id: string; club_id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
   archived_at: string | null; created_at: string
+  /** Set when the player has an account with a profile photo. */
+  photo_key?: string | null
 }
 export interface Court { id: string; club_id: string; name: string; display_order: number; active: boolean }
 export interface Session {

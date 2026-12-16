@@ -83,6 +83,8 @@ export function RankingsPage() {
   )
 }
 
+const photoOf = (r: BoardRow) => r.player.photo_key ?? null
+
 function Podium({ r, place, metric }: { r: BoardRow; place: number; metric: 'rating' | 'change' }) {
   const h = place === 1 ? 'pt-6 pb-4' : 'pt-4 pb-3'
   return (
@@ -90,7 +92,7 @@ function Podium({ r, place, metric }: { r: BoardRow; place: number; metric: 'rat
       {place === 1 && <Crown size={20} className="absolute -top-3 text-lime" aria-hidden />}
       <Link to={`/players/${r.player.id}`} className="flex flex-col items-center">
         <span className={`display text-[0.9375rem] ${place === 1 ? 'text-lime' : 'text-sub'}`}>#{place}</span>
-        <Avatar name={r.player.display_name} size={place === 1 ? 56 : 44} />
+        <Avatar name={r.player.display_name} photo={photoOf(r)} size={place === 1 ? 56 : 44} />
         <span className="mt-1.5 line-clamp-2 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
         <span className={`display tnum mt-1 ${place === 1 ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
         <DivisionBadge division={r.division} size="sm" />
@@ -104,7 +106,7 @@ function BoardLine({ r, metric, provisional }: { r: BoardRow; metric: 'rating' |
     <li>
       <Link to={`/players/${r.player.id}`} className="flex min-h-14 items-center gap-3 px-3 py-2 hover:bg-ink/[.04]">
         <span className="display tnum w-8 text-center text-[1.1875rem] text-sub">{provisional ? '—' : r.rank}</span>
-        <Avatar name={r.player.display_name} size={34} />
+        <Avatar name={r.player.display_name} photo={photoOf(r)} size={34} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.9375rem] font-medium">{r.player.display_name}</div>
           <div className="tnum text-xs text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</div>

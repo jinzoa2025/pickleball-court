@@ -226,3 +226,12 @@ html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing
 .win-badge { animation: ph-win-in .45s cubic-bezier(.2, .8, .2, 1) both; }
 .win-row { animation: ph-win-glow 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .win-badge, .win-row { animation: none; } }
+@keyframes ph-zoom-in { from { transform: scale(.6); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+.photo-zoom { animation: ph-zoom-in .28s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .photo-zoom { animation: none; } }
+/* club news line slides in; the count badge gives one small bounce */
+@keyframes ph-news-in { from { transform: translateY(-6px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes ph-dot-pop { 0% { transform: scale(0) } 70% { transform: scale(1.25) } 100% { transform: scale(1) } }
+.news-in { animation: ph-news-in .3s ease-out both; }
+.news-dot { animation: ph-dot-pop .4s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .news-in, .news-dot { animation: none; } }

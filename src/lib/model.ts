@@ -44,8 +44,11 @@ export interface ClubState {
     session: SessionRow & { config: Record<string, number> }
     courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
   }
+  /** Club news from the admins. Pinned first, then newest. Older servers send none. */
+  announcements?: Announcement[]
   seq: number; server_time: number
 }
+export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string }
 export interface ScheduledGame {
   id: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null
   competition_mode: CompetitionMode; default_format: MatchFormat; config: Record<string, number>
@@ -61,7 +64,7 @@ const iso = (n: number | null | undefined) => (n == null ? null : new Date(n).to
 
 export function toPlayer(p: PlayerRow): Player {
   return { id: p.id, club_id: '', display_name: p.display_name, gender: p.gender, initial_rating: p.initial_rating, current_rating: p.current_rating,
-    archived_at: iso(p.archived_at), created_at: iso(p.created_at)! }
+    archived_at: iso(p.archived_at), created_at: iso(p.created_at)!, photo_key: p.photo_key ?? null }
 }
 export function toResults(r: Results): Result[] {
   const by = new Map<string, MatchPlayer[]>()

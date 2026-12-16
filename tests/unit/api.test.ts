@@ -317,6 +317,31 @@ describe('formats and ratings', () => {
   })
 })
 
+describe('club announcements', () => {
+  it('posts, pins, removes, keeps other settings, and players can read them', async () => {
+    const { owner } = await newClub()
+    const a = await op(owner, 'postAnnouncement', { title: 'No games Sunday', body: 'The gym is closed.' })
+    expect(a.ok, JSON.stringify(a)).toBe(true)
+    const b = await op(owner, 'postAnnouncement', { title: 'New balls', pinned: false })
+    let list = (await state(owner)).announcements as { id: string; title: string; pinned: boolean }[]
+    expect(list.map(x => x.title)).toEqual(['New balls', 'No games Sunday'])
+    await op(owner, 'updateAnnouncement', { id: a.data.id, pinned: true })
+    list = (await state(owner)).announcements
+    expect(list[0]).toMatchObject({ title: 'No games Sunday', pinned: true })
+    // changing the match settings keeps the notes
+    expect((await op(owner, 'updateSettings', { settings: { k_factor: 30 } })).ok).toBe(true)
+    expect((await state(owner)).announcements).toHaveLength(2)
+    expect((await state(owner)).settings.news).toBeUndefined()
+    await op(owner, 'updateAnnouncement', { id: b.data.id, remove: true })
+    expect(((await state(owner)).announcements as unknown[]).length).toBe(1)
+    expect((await op(owner, 'postAnnouncement', { title: '' })).ok).toBe(false)
+    const code = await op(owner, 'createAccessCode', { label: 'Ana', role: 'player' })
+    const player = await signIn(code.data.code)
+    expect((await state(player)).announcements[0].title).toBe('No games Sunday')
+    expect((await op(player, 'postAnnouncement', { title: 'Hi' })).ok).toBe(false)
+  })
+})
+
 describe('public board', () => {
   it('is hidden until the club turns it on, and shows names only', async () => {
     const { owner } = await newClub()
@@ -393,6 +418,23 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect(img.headers.get('Cache-Control')).toContain('immutable')
     expect((await call('POST', '/api/me/photo', { image: 'data:image/png;base64,PHNjcmlwdD4=' }, t)).status).toBe(400)
     expect((await call('POST', '/api/me/photo', { image: null }, t)).data.photo_key).toBeNull()
+  })
+
+  it('lets a club admin remove a member photo', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'updateClub', { listed: true })
+    const t = await account('pic_player')
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    await call('POST', '/api/me/photo', { image: `data:image/png;base64,${png}` }, t)
+    await call('POST', '/api/clubs/sunset-smash/join', {}, t)
+    const jr = (await state(owner)).join_requests[0]
+    expect(jr.photo_key).toMatch(/^[a-f0-9]{32}$/)
+    expect((await op(owner, 'decideJoin', { id: jr.id, approve: true })).ok).toBe(true)
+    const pl = ((await state(owner)).players as { id: string; photo_key: string | null; has_account: number }[]).find(p => p.has_account)!
+    expect(pl.photo_key).toMatch(/^[a-f0-9]{32}$/)
+    const r = await op(owner, 'removePlayerPhoto', { id: pl.id })
+    expect(r.data).toEqual({ id: pl.id, removed: true })
+    expect(((await state(owner)).players as { id: string; photo_key: string | null }[]).find(p => p.id === pl.id)!.photo_key).toBeNull()
   })
 
   it('shows only clubs that turned on search, and handles join requests', async () => {

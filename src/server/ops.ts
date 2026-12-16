@@ -41,13 +41,22 @@ export function requireRole(ctx: Ctx, min: Role) {
 
 export function clubSettings(club: { settings: string }): Omit<Settings, 'club_id'> {
   // the invite key lives in the same JSON, but only admins ever see it
-  const { invite_key: _k, ...rest } = parse<Partial<Settings> & { invite_key?: unknown }>(club.settings, {})
+  const { invite_key: _k, news: _n, ...rest } = parse<Partial<Settings> & { invite_key?: unknown; news?: unknown }>(club.settings, {})
   return { ...DEFAULT_SETTINGS, ...rest }
 }
 /** The secret in the club's invite link. Anyone who opens that link can see the club's games and join without waiting. */
 export function inviteKeyOf(club: { settings: string }): string | null {
   const k = parse<{ invite_key?: unknown }>(club.settings, {}).invite_key
   return typeof k === 'string' && /^[a-z0-9]{12}$/.test(k) ? k : null
+}
+export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string }
+const NEWS_MAX = 20
+/** Club announcements live in the club's settings JSON, so they need no new table. Pinned first, then newest. */
+export function newsOf(club: { settings: string }): Announcement[] {
+  const n = parse<{ news?: unknown }>(club.settings, {}).news
+  if (!Array.isArray(n)) return []
+  return (n as Announcement[]).filter(x => x && typeof x.id === 'string' && typeof x.title === 'string')
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
 }
 export function sessionCfg(club: { settings: string }, s: { config: string }): MatchConfig & { k_factor: number; min_rank_games: number } {
   return { ...clubSettings(club), ...parse<Partial<MatchConfig>>(s.config, {}) }
@@ -182,8 +191,9 @@ export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
       next[k] = v
     }
     const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => cur[k] !== v))
-    const invite = inviteKeyOf(club)
-    return { stmts: [st(ctx.db, 'UPDATE clubs SET settings = ? WHERE id = ?', JSON.stringify(invite ? { ...next, invite_key: invite } : next), club.id), audit(ctx, 'settings.update', club.id, changed)], result: next }
+    // keep what else lives in the same JSON: the invite key and the announcements
+    const raw = parse<Record<string, unknown>>(club.settings, {})
+    return { stmts: [st(ctx.db, 'UPDATE clubs SET settings = ? WHERE id = ?', JSON.stringify({ ...raw, ...next }), club.id), audit(ctx, 'settings.update', club.id, changed)], result: next }
   })
 }
 
@@ -329,6 +339,47 @@ export async function archivePlayer(ctx: Ctx, a: Record<string, unknown>) {
     if (archived && q) throw err('PH_CONFLICT', 'Check this player out of the session first.')
     return { stmts: [st(ctx.db, 'UPDATE players SET archived_at = ?, updated_at = ? WHERE id = ? AND club_id = ?', archived ? ctx.now() : null, ctx.now(), id, club.id),
       audit(ctx, archived ? 'player.archive' : 'player.restore', id, {})], result: { id, archived } }
+  })
+}
+
+/** Admin removes a player's profile photo, for example one that is not suitable. It goes from every club they are in. */
+export async function removePlayerPhoto(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.id, 'Player')
+  return mutate(ctx, 'removePlayerPhoto', null, async club => {
+    const p = await row<{ member_id: string | null }>(ctx.db, 'SELECT member_id FROM players WHERE id = ? AND club_id = ?', id, club.id)
+    if (!p) throw err('PH_NOT_FOUND', 'Player not found.')
+    if (!p.member_id) return { stmts: [], result: { id, removed: false } }
+    return { stmts: [
+      st(ctx.db, 'DELETE FROM member_photos WHERE member_id = ?', p.member_id),
+      st(ctx.db, "UPDATE clubs SET write_seq = write_seq + 1 WHERE id <> ? AND id IN (SELECT club_id FROM club_members WHERE member_id = ? AND status = 'approved')", club.id, p.member_id),
+      audit(ctx, 'player.photo_remove', id, {})], result: { id, removed: true } }
+  })
+}
+
+/** Admin posts a note every member sees on the Play screen, like a schedule change or a reminder. */
+export async function postAnnouncement(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const title = str(a.title, 'Title', 1, 80), body = optStr(a.body, 'Message', 1000) ?? '', pinned = a.pinned === undefined ? false : bool(a.pinned, 'Pinned')
+  return mutate(ctx, 'postAnnouncement', null, async club => {
+    const item: Announcement = { id: newId(), title, body, pinned, at: ctx.now(), by: ctx.actorLabel }
+    let list = [item, ...newsOf(club)]
+    // keep the list short: drop the oldest notes that are not pinned
+    while (list.length > NEWS_MAX) { const i = list.map(x => x.pinned).lastIndexOf(false); list.splice(i < 0 ? list.length - 1 : i, 1) }
+    list = list.sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.at - x.at)
+    return { stmts: [st(ctx.db, "UPDATE clubs SET settings = json_set(settings, '$.news', json(?)) WHERE id = ?", JSON.stringify(list), club.id), audit(ctx, 'news.post', item.id, { title })], result: item }
+  })
+}
+export async function updateAnnouncement(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.id, 'Announcement'), remove = a.remove === undefined ? false : bool(a.remove, 'Remove')
+  return mutate(ctx, 'updateAnnouncement', null, async club => {
+    const list = newsOf(club)
+    const i = list.findIndex(x => x.id === id)
+    if (i < 0) throw err('PH_NOT_FOUND', 'That announcement is gone.')
+    if (remove) list.splice(i, 1)
+    else list[i] = { ...list[i], pinned: a.pinned === undefined ? list[i].pinned : bool(a.pinned, 'Pinned') }
+    return { stmts: [st(ctx.db, "UPDATE clubs SET settings = json_set(settings, '$.news', json(?)) WHERE id = ?", JSON.stringify(list), club.id), audit(ctx, remove ? 'news.remove' : 'news.pin', id, {})], result: { id, removed: remove } }
   })
 }
 
@@ -955,7 +1006,7 @@ export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
 
 export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
-  registerPlayer, addPlayers, updatePlayer, adjustRating, archivePlayer,
+  registerPlayer, addPlayers, updatePlayer, adjustRating, archivePlayer, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember,
   checkIn, checkOut, setResting,

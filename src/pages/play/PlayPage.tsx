@@ -7,6 +7,7 @@ import { can, useAuth, useClub, useOp } from '@/lib/session'
 import { Button, Empty, IconButton, Sheet, Spinner, Stat } from '@/components/ui'
 import { CourtCard } from './CourtCard'
 import { NextUp } from './NextUp'
+import { NewsBar, NewsButton } from './Announcements'
 import { QueuePanel } from './QueuePanel'
 import { ManualTeamsSheet, StartSessionSheet } from './Sheets'
 import { asset } from '@/lib/format'
@@ -40,6 +41,7 @@ export function PlayPage() {
     return (
       <div className="space-y-5">
         {admin && <JoinRequestsNote s={s} />}
+        <NewsBar s={s} showEmpty />
         <Hero scene eyebrow="No session running" title="Game on." sub={admin ? 'Start a session now, or put games on the calendar for players to join.' : s.schedule.length ? 'Here are the next games on the calendar.' : 'An organizer starts the session when play begins.'} />
         <Empty title="Courts are quiet" body="When a session starts you’ll see live courts, the queue and fair teams here." image={asset('images/paddle.webp')}>
           {admin && <Button size="lg" onClick={() => setStart(true)}><PlayIcon size={18} />Start a session</Button>}
@@ -70,7 +72,7 @@ export function PlayPage() {
         <Hero eyebrow={`${session.ranked_default ? 'Ranked arena' : 'Casual play'} · Live`} title={session.title}
           sub={`${MODE_LABEL[session.competition_mode]} · ${FORMAT_LABEL[session.default_format]} · To ${session.target_points}`}
           action={admin ? <Button variant="ghost" size="sm" onClick={() => setClose(true)}><Square size={14} />End session</Button> : undefined} />
-        {scorer && <div className="mt-3 flex justify-end"><QrButton onClick={() => setQr(true)} /></div>}
+        <div className="mt-3 flex justify-end gap-2"><NewsButton s={s} />{scorer && <QrButton onClick={() => setQr(true)} />}</div>
       </div>
       {/* phones: one slim line, so the courts show without scrolling */}
       <div className="flex items-center gap-2 sm:hidden">
@@ -83,9 +85,11 @@ export function PlayPage() {
             <span className="flex items-center gap-1" title="Games played" aria-label={`${doneHere} games played`}><Trophy size={13} />{doneHere}</span>
           </div>
         </div>
+        <NewsButton s={s} />
         {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
         {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
       </div>
+      <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} />}
 
       <div className="mt-3 hidden grid-cols-4 gap-2 sm:grid">

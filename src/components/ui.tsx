@@ -131,16 +131,40 @@ export function DivisionBadge({ rating, division, size = 'md', provisional }: { 
   )
 }
 
-export function Avatar({ name, team, size = 36, photo }: { name: string; team?: 'A' | 'B'; size?: number; photo?: string | null }) {
+export function Avatar({ name, team, size = 36, photo, zoom = true }: { name: string; team?: 'A' | 'B'; size?: number; photo?: string | null; zoom?: boolean }) {
   const bg = team === 'A' ? 'bg-team-a text-team-a-ink' : team === 'B' ? 'bg-team-b text-team-b-ink' : 'bg-elev text-sub'
   const ring = team === 'A' ? 'ring-2 ring-team-a' : team === 'B' ? 'ring-2 ring-team-b' : ''
   const src = usePhoto(photo)
+  const [open, setOpen] = useState(false)
+  const canZoom = !!src && zoom
+  const show = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); setOpen(true) }
   return (
-    <span aria-hidden className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 font-semibold ${bg} ${src ? ring : ''}`} style={{ width: size, height: size, fontSize: size * 0.36 }}>
-      {initials(name)}
-      {src && <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
-    </span>
+    <>
+      <span aria-hidden={!canZoom} role={canZoom ? 'button' : undefined} tabIndex={canZoom ? 0 : undefined} aria-label={canZoom ? `See ${name}'s photo` : undefined}
+        onClick={canZoom ? show : undefined} onKeyDown={canZoom ? e => { if (e.key === 'Enter' || e.key === ' ') show(e) } : undefined}
+        className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 font-semibold ${bg} ${src ? ring : ''} ${canZoom ? 'cursor-zoom-in transition-transform active:scale-95' : ''}`} style={{ width: size, height: size, fontSize: size * 0.36 }}>
+        {initials(name)}
+        {src && <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />}
+      </span>
+      {open && src && <PhotoZoom src={src} name={name} onClose={() => setOpen(false)} />}
+    </>
   )
+}
+
+/** A profile photo, big, over the whole screen. Tap anywhere or press Escape to close. */
+function PhotoZoom({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [onClose])
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={`${name}'s photo`} onClick={e => { e.preventDefault(); e.stopPropagation(); onClose() }}
+      className="fade-in fixed inset-0 z-[80] flex flex-col items-center justify-center gap-4 bg-black/80 p-6 backdrop-blur-sm">
+      <img src={src} alt={`${name}'s photo`} className="photo-zoom aspect-square w-[min(82vw,420px)] rounded-[28px] object-cover shadow-2xl ring-4 ring-white/15" />
+      <div className="text-center text-lg font-semibold text-white">{name}</div>
+      <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-full bg-white/15 px-5 text-sm font-semibold text-white"><X size={16} aria-hidden />Close</button>
+    </div>, document.body)
 }
 function usePhoto(key?: string | null) {
   const first = key ? photoSrc(key) : null
