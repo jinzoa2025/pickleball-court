@@ -22,6 +22,8 @@ export interface MatchConfig {
 
 /** Players who joined the line this close together count as one group, so the draw may mix them. */
 export const SAME_GROUP_MS = 60_000
+/** Cost of each recent game two of the four already shared, used only when mixing groups. */
+const MIX_WEIGHT = 10
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -157,9 +159,19 @@ export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: st
     fmt === 'open' ? [{ pool: ordered, need: 4 }]
     : fmt === 'mixed' ? [{ pool: ordered.filter(p => p.gender === 'male'), need: 2 }, { pool: ordered.filter(p => p.gender === 'female'), need: 2 }]
     : [{ pool: ordered.filter(p => p.gender === (fmt === 'mens' ? 'male' : 'female')), need: 4 }]
+  // Three or more of the four at the front played their last game together: mostly the same group again.
+  const lastGame = (id: string) => inp.history.filter(m => m.players.some(x => x.player_id === id)).sort((a, b) => b.ended_at - a.ended_at || cmp(a.id, b.id))[0]?.id
+  const repeatGroup = (() => {
+    const n = new Map<string, number>()
+    for (const id of base.ids) { const g = lastGame(id); if (g) n.set(g, (n.get(g) ?? 0) + 1) }
+    return Math.max(0, ...n.values()) >= 3
+  })()
   const perClass = classes.map(c => {
     const extra = c.need === 2 ? Math.ceil(L / 2) : L
-    const pool = c.pool.slice(0, c.need + extra)
+    let end = Math.min(c.pool.length, c.need + extra)
+    // When mixing, everyone who came off court with the last player in view can be picked, not just the first few.
+    if (repeatGroup) while (end < c.pool.length && Math.abs(c.pool[end].eligible_since - c.pool[end - 1].eligible_since) <= SAME_GROUP_MS) end++
+    const pool = c.pool.slice(0, end)
     const required = pool.filter((p, i) => i === 0 || p.bypass_count >= inp.cfg.max_bypasses)
     if (required.length >= c.need) return [{ ids: required.slice(0, c.need).map(p => p.id), skip: 0 }]
     const optional = pool.filter(p => !required.includes(p))
@@ -171,8 +183,15 @@ export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: st
       if (passed.some(p => pick.some(s => s.games_played > p.games_played))) return null
       // Never pass over someone who was already waiting when a player we pick joined the line
       // (for example someone who just came off court, or back from a rest). Mixing only happens inside one group.
-      if (passed.some(p => pick.some(s => s.eligible_since - p.eligible_since > SAME_GROUP_MS))) return null
-      return { ids: pick.map(p => p.id), skip: passed.length }
+      // Mix the groups: when the same four would play together again, one of them may sit one more game for
+      // someone with the same number of games who just came off court. The one who sits is first next game.
+      const later = (p: QueueCandidate) => pick.filter(s => s.eligible_since - p.eligible_since > SAME_GROUP_MS)
+      // Passing someone who came off court at the same time is not a real skip: they share one place in line.
+      const skippedOver = passed.filter(p => later(p).length > 0)
+      const mix = repeatGroup && skippedOver.length === 1 && skippedOver[0].bypass_count === 0 && later(skippedOver[0]).length === 1 &&
+        later(skippedOver[0])[0].games_played === skippedOver[0].games_played
+      if (!mix && skippedOver.length) return null
+      return { ids: pick.map(p => p.id), skip: mix ? 1 : passed.length }
     }).filter((c): c is { ids: string[]; skip: number } => c !== null)
   })
   let best: { ids: string[]; skip: number; total: number; order: number } | null = null
@@ -182,7 +201,9 @@ export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: st
       const ranked = ordered.filter(p => ids.includes(p.id)).map(p => p.id)
       const splits = splitsFor(ranked, byId, inp)
       if (!splits.length) return
-      const total = Math.min(...splits.map(s => s.cost)) + inp.cfg.skip_weight * skip
+      // When mixing, prefer the four who have shared the fewest recent games, so every group gets broken up in turn.
+      const shared = repeatGroup ? [...pairHistory(inp.history, ranked, inp.cfg.repeat_window).values()].reduce((n, [a, b]) => n + a + b, 0) : 0
+      const total = Math.min(...splits.map(s => s.cost)) + inp.cfg.skip_weight * skip + MIX_WEIGHT * shared
       if (!best || total < best.total - 1e-9) best = { ids: ranked, skip, total, order }
       order++
       return
@@ -193,7 +214,7 @@ export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: st
   const chosen = best as { ids: string[]; skip: number; total: number } | null
   if (!chosen || chosen.skip === 0) return base
   const skipped = ordered.filter(p => !chosen.ids.includes(p.id) && bypassedIds(inp.players, chosen.ids, inp.format, inp.cfg.max_bypasses).includes(p.id)).map(p => p.id)
-  return { ok: true, ids: chosen.ids, rule: `${base.rule}, looking ${L} places further down the queue to avoid repeat pairings`, skipped, lookahead_cost: chosen.total }
+  return { ok: true, ids: chosen.ids, rule: `${base.rule}, ${repeatGroup ? 'mixing groups so the same four do not play together again' : `looking ${L} places further down the queue to avoid repeat pairings`}`, skipped, lookahead_cost: chosen.total }
 }
 
 export function propose(inp: ProposeInput): ProposeResult {
