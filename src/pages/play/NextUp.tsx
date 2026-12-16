@@ -73,7 +73,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
             <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
           </label>
           <IconButton label="Pick teams by hand" disabled={!ready} onClick={onManual} className="size-10 border border-line sm:hidden"><Hand size={17} /></IconButton>
-          <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={!ready} onClick={onManual}>By hand</Button>
+          <span className="hidden sm:block"><Button size="sm" variant="ghost" disabled={!ready} onClick={onManual}>By hand</Button></span>
           <Button size="sm" disabled={!ready} className={`whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button>
         </>}
       </section>

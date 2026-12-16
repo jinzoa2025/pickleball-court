@@ -53,7 +53,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
                 </div>
                 {canScore && <>
                   <IconButton label={`Rest ${p.display_name}`} className="size-10" onClick={() => run('setResting', { session_id: sessionId, player_id: p.id, resting: true }, { success: `${p.display_name} is resting.` })}><Coffee size={18} /></IconButton>
-                  <IconButton label={`Check out ${p.display_name}`} className="hidden sm:inline-flex" onClick={() => run('checkOut', { session_id: sessionId, player_id: p.id }, { success: `${p.display_name} checked out.` })}><LogOut size={18} /></IconButton>
+                  <span className="hidden sm:contents"><IconButton label={`Check out ${p.display_name}`} onClick={() => run('checkOut', { session_id: sessionId, player_id: p.id }, { success: `${p.display_name} checked out.` })}><LogOut size={18} /></IconButton></span>
                 </>}
               </li>
             )
