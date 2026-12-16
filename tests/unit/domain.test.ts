@@ -247,3 +247,32 @@ describe('fair order after a rest or a game', () => {
     }
   })
 })
+
+describe('Players back from a rest', () => {
+  it('join the back of the line and never play game after game while others wait', () => {
+    const names = ['Nikki', 'Junnil', 'Ivy', 'Jess', 'Chris', 'Mark', 'Shiela', 'Andrew']
+    const ps = names.map((n, i) => ({ id: n, name: n, gender: (['Nikki', 'Ivy', 'Shiela'].includes(n) ? 'female' : 'male') as Gender, rating: 1200 + (i * 37) % 200,
+      eligible_since: i * 1000, games_played: 0, queue_order: i, bypass_count: 0, resting: n === 'Shiela' || n === 'Andrew' }))
+    const history: HistoryMatch[] = []
+    let t = 0, seq = 10
+    for (let game = 1; game <= 16; game++) {
+      if (game === 4) for (const p of ps) if (p.resting) Object.assign(p, { resting: false, eligible_since: t, queue_order: seq++, bypass_count: 0 })
+      const waiting = ps.filter(p => !p.resting)
+      const r = propose({ players: waiting, format: 'open', mode: 'balanced', cfg, history, seed: game })
+      if (!r.ok) throw new Error(r.reason)
+      const ids = [...r.chosen.team_a, ...r.chosen.team_b]
+      const skipped = bypassedIds(waiting, ids, 'open', cfg.max_bypasses)
+      for (const p of waiting) if (skipped.includes(p.id)) p.bypass_count++
+      t += 15 * 60_000
+      for (const p of ps) if (ids.includes(p.id)) Object.assign(p, { games_played: p.games_played + 1, eligible_since: t, queue_order: seq++, bypass_count: 0 })
+      history.push({ id: `m${game}`, ended_at: t, players: [...r.chosen.team_a.map(id => ({ player_id: id, team: 'A' as const })), ...r.chosen.team_b.map(id => ({ player_id: id, team: 'B' as const }))] })
+    }
+    for (const n of ['Shiela', 'Andrew']) {
+      let run = 0, best = 0
+      for (const h of history) { run = h.players.some(x => x.player_id === n) ? run + 1 : 0; best = Math.max(best, run) }
+      expect(best).toBe(1)
+    }
+    // the three games they missed while resting are not made up by skipping others
+    expect(ps.find(p => p.id === 'Shiela')!.games_played).toBeLessThan(ps.find(p => p.id === 'Ivy')!.games_played)
+  })
+})
