@@ -32,6 +32,30 @@ const state = (t: string) => call('GET', '/api/state', undefined, t).then(r => r
 
 beforeEach(() => { env = { DB: testDb(), SETUP_KEY: SETUP } })
 
+describe('paste a list of players', () => {
+  it('adds new names with their gender and skips names already in the club', async () => {
+    const { owner } = await newClub()
+    await roster(owner, [['Ana Cruz', 'female', 1300]])
+    const r = await op(owner, 'addPlayers', { players: [
+      { display_name: 'Jair Ligaya', gender: 'male' }, { display_name: ' ana  cruz ', gender: 'female' },
+      { display_name: 'Mayor G Gokiangkee', gender: 'female' }, { display_name: 'jair ligaya', gender: 'male' },
+    ], level: 'advanced' })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(r.data).toEqual({ added: ['Jair Ligaya', 'Mayor G Gokiangkee'], skipped: ['ana cruz', 'jair ligaya'] })
+    const ps = (await state(owner)).players as { display_name: string; gender: string; current_rating: number }[]
+    expect(ps.find(p => p.display_name === 'Jair Ligaya')).toMatchObject({ gender: 'male', current_rating: 1600 })
+    expect(ps.filter(p => p.display_name.toLowerCase() === 'ana cruz')).toHaveLength(1)
+    const again = await op(owner, 'addPlayers', { players: [{ display_name: 'Jair Ligaya', gender: 'male' }] })
+    expect(again.data).toEqual({ added: [], skipped: ['Jair Ligaya'] })
+  })
+  it('is only for admins', async () => {
+    const { owner } = await newClub()
+    const c = await op(owner, 'createAccessCode', { label: 'Desk', role: 'scorer' })
+    const scorer = await signIn(c.data.code)
+    expect((await op(scorer, 'addPlayers', { players: [{ display_name: 'Bo' }] })).status).toBe(403)
+  })
+})
+
 describe('setup and sign-in', () => {
   it('lets anyone make a club without a key, and gives a working owner code', async () => {
     env.SETUP_KEY = undefined

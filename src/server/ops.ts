@@ -243,6 +243,39 @@ export async function registerPlayer(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Adds many players at once from a pasted list. Names already in the club are skipped, so pasting the same list twice adds nobody twice. */
+export async function addPlayers(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  if (!Array.isArray(a.players) || a.players.length === 0) throw err('PH_INVALID', 'Paste at least one name.')
+  if (a.players.length > 200) throw err('PH_INVALID', 'Add up to 200 players at a time.')
+  const level = a.level === undefined ? 'intermediate' : oneOf(a.level, 'Level', ['beginner', 'intermediate', 'advanced'] as const)
+  const list = a.players.map((p, i) => {
+    const o = (p ?? {}) as Record<string, unknown>
+    return { display_name: str(o.display_name, `Name ${i + 1}`, 1, 40), gender: oneOf(o.gender ?? 'unspecified', 'Gender', GENDERS) }
+  })
+  return mutate(ctx, 'addPlayers', requestId(a.request_id), async club => {
+    const s = clubSettings(club)
+    const rating = level === 'beginner' ? s.rating_beginner : level === 'advanced' ? s.rating_advanced : s.rating_intermediate
+    const have = new Set((await rows<{ name_key: string }>(ctx.db, 'SELECT name_key FROM players WHERE club_id = ? AND archived_at IS NULL', club.id)).map(r => r.name_key))
+    const added: string[] = [], skipped: string[] = [], stmts: Stmt[] = []
+    const now = ctx.now()
+    for (const p of list) {
+      const k = nameKey(p.display_name)
+      if (have.has(k)) { skipped.push(p.display_name); continue }
+      have.add(k)
+      const id = newId()
+      stmts.push(
+        st(ctx.db, 'INSERT INTO players (id, club_id, display_name, name_key, gender, initial_rating, current_rating, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          id, club.id, p.display_name, k, p.gender, rating, rating, now, now),
+        st(ctx.db, "INSERT INTO rating_history (club_id, player_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, 0, ?, 'initial', ?)", club.id, id, rating, rating, now),
+      )
+      added.push(p.display_name)
+    }
+    if (added.length) stmts.push(audit(ctx, 'player.bulk_add', null, { count: added.length, level }))
+    return { stmts, result: { added, skipped } }
+  })
+}
+
 export async function updatePlayer(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'admin')
   const id = idArg(a.id, 'Player')
@@ -900,7 +933,7 @@ export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
 
 export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
-  registerPlayer, updatePlayer, adjustRating, archivePlayer,
+  registerPlayer, addPlayers, updatePlayer, adjustRating, archivePlayer,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember,
   checkIn, checkOut, setResting,

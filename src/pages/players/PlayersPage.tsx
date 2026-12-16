@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArrowLeft, Pencil, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { Archive, ArrowLeft, ClipboardList, Pencil, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { divisionOf } from '@/domain/elo'
 import { playerStats, ratingSeries } from '@/domain/stats'
@@ -10,6 +10,7 @@ import { toHistory, toResults, type PlayerRow } from '@/lib/model'
 import { genderLabel, pct, shortName, signed, when } from '@/lib/format'
 import { Avatar, Button, DivisionBadge, Empty, Field, Input, Segmented, Sheet, Spinner, Stat } from '@/components/ui'
 import { AddPlayerSheet } from './AddPlayerSheet'
+import { PasteListSheet } from './PasteListSheet'
 import { JoinRequests } from './JoinRequests'
 import { asset } from '@/lib/format'
 
@@ -19,6 +20,7 @@ export function PlayersPage() {
   const [q, setQ] = useState('')
   const [show, setShow] = useState<'active' | 'archived'>('active')
   const [add, setAdd] = useState(false)
+  const [paste, setPaste] = useState(false)
   if (club.isLoading) return <Spinner />
   const s = club.data
   if (!s) return null
@@ -29,7 +31,10 @@ export function PlayersPage() {
     <div>
       <div className="flex items-end justify-between gap-3">
         <div><div className="eyebrow">Roster</div><h1 className="display text-[2.375rem]">Players <span className="tnum text-lime">{s.players.filter(p => !p.archived_at).length}</span></h1></div>
-        {scorer && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add</Button>}
+        <div className="flex gap-2">
+          {can(auth?.role, 'admin') && <Button variant="secondary" onClick={() => setPaste(true)}><ClipboardList size={18} />Paste a list</Button>}
+          {scorer && <Button onClick={() => setAdd(true)}><UserPlus size={18} />Add</Button>}
+        </div>
       </div>
       {can(auth?.role, 'admin') && <JoinRequests s={s} />}
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
@@ -63,6 +68,7 @@ export function PlayersPage() {
         </ul>
       )}
       <AddPlayerSheet open={add} onClose={() => setAdd(false)} onAdded={() => setAdd(false)} />
+      {can(auth?.role, 'admin') && <PasteListSheet open={paste} onClose={() => setPaste(false)} players={s.players} />}
     </div>
   )
 }
