@@ -39,7 +39,7 @@ export function Layout() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="side-nav sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
-        <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[1.375rem]">PickleHub</span></div>
+        <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[1.375rem] text-ink">PickleHub</span></div>
         <nav aria-label="Main" className="flex flex-col gap-1">
           {nav.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-ink/5 hover:text-ink'}`}>
