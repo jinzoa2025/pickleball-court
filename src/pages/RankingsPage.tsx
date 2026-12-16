@@ -9,6 +9,7 @@ import { toHistory, toPlayer, toResults } from '@/lib/model'
 import { pct, signed } from '@/lib/format'
 import { Avatar, DivisionBadge, Empty, Segmented, Select, Spinner } from '@/components/ui'
 import { asset } from '@/lib/format'
+import { RatingsHelp } from '@/components/RatingsHelp'
 
 type PeriodKey = 'all' | 'month' | 'week'
 
@@ -33,8 +34,11 @@ export function RankingsPage() {
 
   return (
     <div>
-      <div className="eyebrow">Ranked arena</div>
-      <h1 className="display text-[1.75rem] leading-tight">Rankings</h1>
+      <div className="flex items-end justify-between gap-3">
+        <div><div className="eyebrow">Ranked arena</div>
+        <h1 className="display text-[1.75rem] leading-tight">Rankings</h1></div>
+        <RatingsHelp />
+      </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_180px_200px]">
         <Segmented label="Period" value={period} onChange={setPeriod} options={[{ value: 'all', label: 'All time' }, { value: 'month', label: '30 days' }, { value: 'week', label: '7 days' }]} />
         <Select aria-label="Gender" value={gender} onChange={e => setGender(e.target.value as Gender | 'all')}>

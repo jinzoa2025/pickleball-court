@@ -9,6 +9,7 @@ import { toPlayer, toResults } from '@/lib/model'
 import { dayKey, dayLabel, minutes, shortName, signed, when } from '@/lib/format'
 import { Avatar, Button, Empty, Select, Sheet, Spinner, Stat } from '@/components/ui'
 import type { MatchRow, PlayerRow } from '@/lib/model'
+import { RatingsHelp } from '@/components/RatingsHelp'
 
 export function HistoryPage() {
   const club = useClub()
@@ -44,7 +45,7 @@ export function HistoryPage() {
     <div>
       <div className="flex items-end justify-between gap-3">
         <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[1.75rem] leading-tight">History</h1></div>
-        <Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button>
+        <div className="flex items-center gap-1"><RatingsHelp /><Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button></div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Games" value={summary.games} accent />
