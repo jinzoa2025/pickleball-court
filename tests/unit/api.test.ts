@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handle, SIGNUP_LIMITS, type Env } from '@/server/api'
 import { MEMBER_LIMITS } from '@/server/members'
 import { jitterDb, raceDb, testDb } from '../support/sqlite'
@@ -88,6 +88,44 @@ describe('remove several players at once', () => {
     expect((await call('GET', '/api/audit', undefined, owner)).data.some((x: any) => x.action === 'player.archive_many')).toBe(true)
     expect((await op(owner, 'archivePlayers', { ids, archived: false })).ok).toBe(true)
     expect((await state(owner)).players.every((p: any) => !p.archived_at)).toBe(true)
+  })
+})
+
+describe('standby before play starts', () => {
+  it('stops the wait clocks and the draw, keeps the line, and starts the clocks again from where they stopped', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const T = Date.UTC(2026, 11, 17, 7, 0)
+      vi.setSystemTime(T)
+      const { owner } = await newClub()
+      const ids = await roster(owner, [['Ana', 'female', 1500], ['Ben', 'male', 1500], ['Cai', 'male', 1500], ['Dee', 'female', 1500], ['Eli', 'male', 1500]])
+      const sid = (await op(owner, 'createSession', { title: 'Thursday open play', court_count: 1 })).data.id
+      for (const n of ['Ana', 'Ben']) await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })
+      vi.setSystemTime(T + 10 * 60_000)
+      const on = await op(owner, 'setStandby', { session_id: sid, on: true, until: T + 3 * 3_600_000 })
+      expect(on.ok, JSON.stringify(on)).toBe(true)
+      expect((await state(owner)).live.session.config.standby).toEqual({ since: T + 10 * 60_000, until: T + 3 * 3_600_000 })
+      // players still check in while on standby
+      vi.setSystemTime(T + 60 * 60_000)
+      for (const n of ['Cai', 'Dee', 'Eli']) expect((await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })).ok).toBe(true)
+      expect((await op(owner, 'generateProposal', { session_id: sid })).error?.message).toMatch(/standby/)
+      vi.setSystemTime(T + 3 * 3_600_000)
+      const off = await op(owner, 'setStandby', { session_id: sid, on: false })
+      expect(off.data).toMatchObject({ standby: false, paused_minutes: 170 })
+      const live = (await state(owner)).live
+      expect(live.session.config.standby).toBeUndefined()
+      const since = Object.fromEntries(live.queue.map((q: { player_id: string; eligible_since: number }) => [q.player_id, q.eligible_since]))
+      const now = T + 3 * 3_600_000
+      // Ana and Ben keep the 10 minutes they waited before standby; the others start at zero
+      expect(now - since[ids.Ana]).toBe(10 * 60_000)
+      expect(now - since[ids.Ben]).toBe(10 * 60_000)
+      for (const n of ['Cai', 'Dee', 'Eli']) expect(since[ids[n]]).toBe(now)
+      const p = await op(owner, 'generateProposal', { session_id: sid, seed: 3 })
+      expect(p.ok).toBe(true)
+      expect([...p.data.team_a, ...p.data.team_b]).toEqual(expect.arrayContaining([ids.Ana, ids.Ben]))
+      const audit = await env.DB.prepare("SELECT action FROM audit_log WHERE action LIKE 'session.%' ORDER BY rowid").all()
+      expect((audit.results as { action: string }[]).map(r => r.action)).toEqual(expect.arrayContaining(['session.standby', 'session.resume']))
+    } finally { vi.useRealTimers() }
   })
 })
 

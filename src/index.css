@@ -278,3 +278,47 @@ input.bare-input, html[data-theme="light"] input.bare-input, html[data-theme="li
 @keyframes chat-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
 .chat-in { animation: chat-in .2s ease-out both }
 @media (prefers-reduced-motion: reduce) { .chat-in { animation: none } }
+
+/* ---- standby: a quiet court at night, waiting for play ---- */
+@keyframes ph-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+.standby-card { background: radial-gradient(120% 90% at 85% 0%, color-mix(in srgb, var(--color-lime) 10%, transparent), transparent 60%), var(--color-surf); border-color: color-mix(in srgb, var(--color-lime) 30%, var(--color-line)); }
+.standby-lines * { fill: none; stroke: color-mix(in srgb, var(--color-lime) 14%, transparent); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: ph-draw 1.6s ease-out forwards; }
+@keyframes ph-drift {
+  0% { transform: translate(-30px, 120px) rotate(0) } 22% { transform: translate(28vw, 30px) rotate(160deg) } 44% { transform: translate(52vw, 110px) rotate(320deg) }
+  66% { transform: translate(72vw, 40px) rotate(480deg) } 88% { transform: translate(95vw, 115px) rotate(640deg) } 100% { transform: translate(110vw, 90px) rotate(720deg) }
+}
+.standby-ball { opacity: .55; animation: ph-drift 7s cubic-bezier(.45, 0, .55, 1) infinite; }
+@keyframes ph-moon { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-lime) 0%, transparent) } 50% { box-shadow: 0 0 22px 2px color-mix(in srgb, var(--color-lime) 35%, transparent) } }
+.standby-moon { animation: ph-moon 3s ease-in-out infinite; }
+@keyframes ph-popin { 0% { transform: scale(.3); opacity: 0 } 70% { transform: scale(1.12); opacity: 1 } 100% { transform: none } }
+.pop-in { display: inline-flex; animation: ph-popin .45s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .standby-lines * { animation: none; stroke-dashoffset: 0 } .standby-ball { display: none } .standby-moon, .pop-in { animation: none } }
+
+/* ---- queue: rows rise in, the next four glow, numbers pop when they change ---- */
+@keyframes ph-row-in { from { opacity: 0; transform: translateX(-10px) } to { opacity: 1; transform: none } }
+.queue-row { animation: ph-row-in .35s cubic-bezier(.2, .8, .2, 1) both; }
+.queue-row.on-deck::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--color-lime); box-shadow: 0 0 10px color-mix(in srgb, var(--color-lime) 60%, transparent); }
+.queue-row.is-me { background: color-mix(in srgb, var(--color-lime) 9%, var(--color-surf)); }
+@keyframes ph-numpop { 0% { transform: scale(.6); opacity: .2 } 60% { transform: scale(1.18); opacity: 1 } 100% { transform: none } }
+.num-pop { display: inline-block; animation: ph-numpop .45s cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .queue-row, .num-pop { animation: none } }
+
+/* ---- my place in line ---- */
+.place-ring { transition: stroke-dashoffset .9s cubic-bezier(.2, .8, .2, 1); }
+@keyframes ph-deck { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-lime) 0%, transparent) } 50% { box-shadow: 0 0 24px 0 color-mix(in srgb, var(--color-lime) 28%, transparent) } }
+.my-queue.is-deck { animation: ph-deck 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .place-ring { transition: none } .my-queue.is-deck { animation: none } }
+
+/* ---- you're up: the call to a court ---- */
+@keyframes ph-up-in { 0% { transform: translateY(30px) scale(.9); opacity: 0 } 60% { transform: translateY(-4px) scale(1.02); opacity: 1 } 100% { transform: none } }
+@keyframes ph-court-in { 0% { transform: scale(2.2); opacity: 0; letter-spacing: .3em } 55% { transform: scale(.94); opacity: 1 } 100% { transform: none; letter-spacing: .01em } }
+@keyframes ph-ball-drop { 0% { transform: translateY(-120px) rotate(-200deg) } 55% { transform: translateY(0) rotate(0) } 70% { transform: translateY(-26px) } 85% { transform: translateY(0) } 93% { transform: translateY(-8px) } 100% { transform: none } }
+@keyframes ph-rays { to { transform: rotate(360deg) } }
+@keyframes ph-team-in { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+.up-backdrop { animation: ph-fade .25s ease-out both; }
+.up-card { animation: ph-up-in .55s cubic-bezier(.2, .8, .2, 1) both; }
+.up-court { animation: ph-court-in .7s .15s cubic-bezier(.2, .8, .2, 1) both; text-shadow: 0 0 28px color-mix(in srgb, var(--color-lime) 45%, transparent); }
+.up-ball { animation: ph-ball-drop 1.1s cubic-bezier(.3, .7, .4, 1) both; }
+.up-team { animation: ph-team-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+.up-rays { inset: -60%; background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--color-lime) 9%, transparent) 0 8deg, transparent 8deg 24deg); animation: ph-rays 18s linear infinite; mask-image: radial-gradient(circle, black 20%, transparent 62%); }
+@media (prefers-reduced-motion: reduce) { .up-backdrop, .up-card, .up-court, .up-ball, .up-team, .up-rays { animation: none } }

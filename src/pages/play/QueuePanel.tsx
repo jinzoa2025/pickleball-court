@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, CircleCheck, Clock, Coffee, LogOut, Play, Search, UserPlus } from 'lucide-react'
+import { Check, ChevronDown, CircleCheck, Clock, Coffee, LogOut, Pause, Play, Search, UserPlus } from 'lucide-react'
+import { useFlip } from '@/lib/flip'
 import { PickleBall } from '@/components/PickleBall'
 import { priorityOrder, type QueueCandidate } from '@/domain/matchmaking'
 import type { PlayerRow, QueueRow } from '@/lib/model'
@@ -9,9 +10,9 @@ import { Avatar, Button, DivisionBadge, Empty, IconButton, Input, Sheet } from '
 import { AddPlayerSheet } from '@/pages/players/AddPlayerSheet'
 import { useToast } from '@/components/Toast'
 
-interface Props { sessionId: string; queue: QueueRow[]; byId: Map<string, PlayerRow>; players: PlayerRow[]; maxBypasses: number; canScore: boolean; now: number }
+interface Props { sessionId: string; queue: QueueRow[]; byId: Map<string, PlayerRow>; players: PlayerRow[]; maxBypasses: number; canScore: boolean; now: number; frozen?: boolean; myId?: string | null }
 
-export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canScore, now }: Props) {
+export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canScore, now, frozen, myId }: Props) {
   const { run } = useOp()
   const [checkIn, setCheckIn] = useState(false)
   const waiting = useMemo(() => {
@@ -23,6 +24,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
   }, [queue, byId, maxBypasses])
   const resting = queue.filter(q => q.state === 'resting')
   const onCourt = queue.filter(q => q.state === 'playing' || q.state === 'reserved').length
+  const list = useFlip<HTMLOListElement>(waiting.map(c => c.id).join() + '|' + resting.map(r => r.player_id).join())
 
   return (
     <section aria-label="Queue">
@@ -35,19 +37,20 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
           {canScore && <Button onClick={() => setCheckIn(true)}><UserPlus size={18} />Check in players</Button>}
         </Empty>
       ) : (
-        <ol className="card divide-y divide-line">
+        <ol ref={list} className="card relative divide-y divide-line overflow-hidden">
           {waiting.map((c, i) => {
             const p = byId.get(c.id)!
             const must = c.bypass_count >= maxBypasses
             return (
-              <li key={c.id} className="flex items-center gap-2.5 px-2.5 py-2 sm:gap-3 sm:px-3 lg:gap-2 lg:py-1.5">
+              <li key={c.id} data-flip={c.id} style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+                className={`queue-row relative flex items-center gap-2.5 bg-surf px-2.5 py-2 sm:gap-3 sm:px-3 lg:gap-2 lg:py-1.5 ${i < 4 ? 'on-deck' : ''} ${c.id === myId ? 'is-me' : ''}`}>
                 <span className={`display tnum w-5 shrink-0 text-center text-[1.125rem] sm:w-6 sm:text-[1.25rem] ${i < 4 ? 'text-lime' : 'text-mute'}`}>{i + 1}</span>
                 <span className="sm:hidden"><Avatar name={p.display_name} photo={p.photo_key} size={28} /></span><span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-2 break-words text-[0.9375rem] font-medium leading-tight lg:text-[0.875rem]">{p.display_name}{must && <span className="ml-1.5 rounded-[4px] bg-lime/15 px-1.5 py-0.5 align-middle text-[0.5625rem] font-bold uppercase text-lime">Next</span>}</div>
                   <div className="tnum mt-0.5 flex items-center gap-2.5 whitespace-nowrap text-[0.75rem] text-sub">
                     <span className="flex items-center gap-1" aria-label={`${c.games_played} ${c.games_played === 1 ? 'game' : 'games'} played`}><PickleBall size={12} />{c.games_played}</span>
-                    <span className="flex items-center gap-1" aria-label={`waiting ${minutes(now - c.eligible_since)}`}><Clock size={12} />{minutes(now - c.eligible_since)}</span>
+                    <span className={`flex items-center gap-1 ${frozen ? 'text-warn' : ''}`} aria-label={`${frozen ? 'paused at' : 'waiting'} ${minutes(Math.max(0, now - c.eligible_since))}`}>{frozen ? <Pause size={12} /> : <Clock size={12} />}{minutes(Math.max(0, now - c.eligible_since))}</span>
                     <DivisionBadge rating={p.current_rating} size="sm" />
                   </div>
                 </div>
@@ -61,7 +64,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
           {resting.map(q => {
             const p = byId.get(q.player_id); if (!p) return null
             return (
-              <li key={q.player_id} className="flex items-center gap-2.5 px-2.5 py-2 opacity-70 sm:gap-3 sm:px-3">
+              <li key={q.player_id} data-flip={q.player_id} className="flex items-center gap-2.5 bg-surf px-2.5 py-2 opacity-70 sm:gap-3 sm:px-3">
                 <Coffee size={18} className="mx-0.5 shrink-0 text-mute" aria-hidden />
                 <span className="sm:hidden"><Avatar name={p.display_name} photo={p.photo_key} size={28} /></span><span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
                 <div className="min-w-0 flex-1"><div className="break-words text-[0.9375rem] leading-tight">{p.display_name}</div><div className="text-xs text-sub">Resting</div></div>

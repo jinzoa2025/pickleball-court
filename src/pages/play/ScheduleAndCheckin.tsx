@@ -210,7 +210,7 @@ export function CheckinQrSheet({ s, onClose }: { s: ClubState; onClose: () => vo
 }
 
 /** For a player signed in with their own account: their place in the queue, and Rest or Leave. */
-export function MyQueueCard({ s, byId }: { s: ClubState; byId: Map<string, PlayerRow> }) {
+export function MyQueueCard({ s, byId, standbyUntil = null }: { s: ClubState; byId: Map<string, PlayerRow>; standbyUntil?: number | null }) {
   const { run, pendingName } = useOp()
   const live = s.live!, pid = s.me.player_id
   if (!pid) return null
@@ -219,20 +219,43 @@ export function MyQueueCard({ s, byId }: { s: ClubState; byId: Map<string, Playe
   const waiting = live.queue.filter(x => x.state === 'waiting').sort((a, b) => a.eligible_since - b.eligible_since || a.queue_order - b.queue_order)
   const place = q?.state === 'waiting' ? waiting.findIndex(x => x.player_id === pid) + 1 : 0
   const args = { session_id: live.session.id, player_id: pid }
+  const onDeck = place > 0 && place <= 4
+  const standby = standbyUntil !== null
+  const title = !q ? 'Not checked in yet' : q.state === 'waiting' ? (onDeck ? 'You are on deck' : `${place - 1} ahead of you`)
+    : q.state === 'reserved' ? 'You are called to a court' : q.state === 'playing' ? 'On court now' : 'Resting'
+  const sub = !q ? 'Scan the QR code at the courts to join the line.'
+    : standby && q.state === 'waiting' ? (standbyUntil ? `Play starts at ${new Date(standbyUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Your place is saved.` : 'Play starts soon. Your place is saved.')
+    : q.state === 'waiting' ? (onDeck ? 'Get your paddle ready. You play in one of the next games.' : 'We will show a big card when it is your turn.')
+    : q.state === 'resting' ? 'Tap Back in when you are ready to play.' : null
+  // the ring fills as you move up the line
+  const ring = place ? Math.max(0.08, 1 - (place - 1) / Math.max(4, waiting.length)) : q?.state === 'playing' || q?.state === 'reserved' ? 1 : 0
   return (
-    <section className="card rise-in mt-3 flex items-center gap-3 border-lime/30 p-3.5">
-      <Avatar name={me?.display_name ?? s.me.label} photo={me?.photo_key} size={44} />
-      <div className="min-w-0 flex-1">
-        <div className="text-xs uppercase tracking-wider text-mute">You</div>
-        <div className="font-semibold">
-          {!q ? 'Not checked in. Scan the QR code at the courts.' : q.state === 'waiting' ? (place === 1 ? 'Next in line' : `Number ${place} in the queue`)
-            : q.state === 'reserved' ? 'You are called to a court' : q.state === 'playing' ? 'On court now' : 'Resting'}
+    <section className={`my-queue card rise-in relative mt-3 overflow-hidden p-3.5 ${onDeck ? 'is-deck border-lime/50' : 'border-lime/25'}`}>
+      <div className="flex items-center gap-3">
+        <div className="relative size-14 shrink-0">
+          <svg viewBox="0 0 56 56" className="absolute inset-0 -rotate-90" aria-hidden>
+            <circle cx="28" cy="28" r="25" className="fill-none stroke-line" strokeWidth="4" />
+            <circle cx="28" cy="28" r="25" className="place-ring fill-none stroke-lime" strokeWidth="4" strokeLinecap="round" pathLength={100} strokeDasharray="100" style={{ strokeDashoffset: 100 - ring * 100 }} />
+          </svg>
+          <div className="absolute inset-[6px] flex items-center justify-center overflow-hidden rounded-full">
+            {place ? <span key={place} className="num-pop display tnum text-[1.5rem] text-lime" aria-label={`Number ${place} in line`}>#{place}</span>
+              : <Avatar name={me?.display_name ?? s.me.label} photo={me?.photo_key} size={44} zoom={false} />}
+          </div>
         </div>
-        {s.me.streak && <div className="mt-1"><StreakChip s={s.me.streak} /></div>}
+        <div className="min-w-0 flex-1">
+          <div className="text-[0.6875rem] font-bold uppercase tracking-[.12em] text-mute">{me?.display_name ?? 'You'}</div>
+          <div className="font-semibold leading-snug">{title}</div>
+          {sub && <div className="text-xs leading-snug text-sub">{sub}</div>}
+          {s.me.streak && <div className="mt-1"><StreakChip s={s.me.streak} /></div>}
+        </div>
       </div>
-      {q?.state === 'waiting' && <Button size="sm" variant="secondary" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: true }, { success: 'Resting. Tap Back in when you are ready.' })}><Pause size={14} />Rest</Button>}
-      {q?.state === 'resting' && <Button size="sm" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: false }, { success: 'You are back in the queue.' })}><PlayIcon size={14} />Back in</Button>}
-      {q && (q.state === 'waiting' || q.state === 'resting') && <Button size="sm" variant="ghost" busy={pendingName === 'checkOut'} onClick={() => run('checkOut', args, { success: 'You left the queue. See you next time.' })}><LogOut size={14} />Leave</Button>}
+      {q && (q.state === 'waiting' || q.state === 'resting') && (
+        <div className="mt-3 flex gap-2">
+          {q.state === 'waiting' && <Button size="sm" variant="secondary" className="flex-1" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: true }, { success: 'Resting. Tap Back in when you are ready.' })}><Pause size={14} />Rest</Button>}
+          {q.state === 'resting' && <Button size="sm" className="flex-1" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: false }, { success: 'You are back in the queue.' })}><PlayIcon size={14} />Back in</Button>}
+          <Button size="sm" variant="ghost" busy={pendingName === 'checkOut'} onClick={() => run('checkOut', args, { success: 'You left the queue. See you next time.' })}><LogOut size={14} />Leave</Button>
+        </div>
+      )}
     </section>
   )
 }

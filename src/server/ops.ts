@@ -893,6 +893,52 @@ export async function closeSession(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Standby is kept in the session's config, so it needs no new table. While it is on, nobody is drawn and the wait clocks stop. */
+export function standbyOf(s: { config: string }): { since: number; until: number | null } | null {
+  const c = parse<{ standby?: { since?: unknown; until?: unknown } }>(s.config, {}).standby
+  if (!c || typeof c.since !== 'number') return null
+  return { since: c.since, until: typeof c.until === 'number' ? c.until : null }
+}
+function notOnStandby(s: { config: string }) {
+  if (standbyOf(s)) throw err('PH_CONFLICT', 'Play is on standby. Tap Start play first.')
+}
+
+/**
+ * Standby before play starts, or during a break. Players can still check in and keep their place in line.
+ * When play starts again, time spent on standby does not count as waiting, so the clocks pick up where they stopped.
+ */
+export async function setStandby(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), on = bool(a.on, 'Standby')
+  const until = on && a.until != null ? int(a.until, 'Start time', 0, 2 ** 53 - 1) : null
+  return mutate<{ id: string; standby: boolean; until: number | null; paused_minutes: number }>(ctx, 'setStandby', requestId(a.request_id), async () => {
+    const s = await getSession(ctx, sid)
+    const cur = standbyOf(s), now = ctx.now()
+    if (until != null && (until < now - 60_000 || until > now + 24 * 3_600_000)) throw err('PH_INVALID', 'Pick a start time within the next 24 hours.')
+    const cfg = parse<Record<string, unknown>>(s.config, {})
+    if (on) {
+      const standby = { since: cur?.since ?? now, until }
+      return {
+        stmts: [st(ctx.db, 'UPDATE sessions SET config = ?, queue_revision = queue_revision + 1 WHERE id = ?', JSON.stringify({ ...cfg, standby }), sid),
+          st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", sid),
+          audit(ctx, cur ? 'session.standby_time' : 'session.standby', sid, { until })],
+        result: { id: sid, standby: true, until, paused_minutes: 0 },
+      }
+    }
+    if (!cur) return { stmts: [], result: { id: sid, standby: false, until: null, paused_minutes: 0 } }
+    const { standby: _s, ...rest } = cfg
+    return {
+      stmts: [
+        // wait counted before standby is kept; anyone who checked in during standby starts at zero, in the order they arrived
+        st(ctx.db, "UPDATE queue_entries SET eligible_since = ? - max(0, ? - eligible_since) WHERE session_id = ? AND state = 'waiting'", now, cur.since, sid),
+        st(ctx.db, 'UPDATE sessions SET config = ?, queue_revision = queue_revision + 1 WHERE id = ?', JSON.stringify(rest), sid),
+        audit(ctx, 'session.resume', sid, { paused_minutes: Math.round((now - cur.since) / 60_000) }),
+      ],
+      result: { id: sid, standby: false, until: null, paused_minutes: Math.round((now - cur.since) / 60_000) },
+    }
+  })
+}
+
 // ---- attendance and queue ---------------------------------------------------
 /** A player signed in through their own account may act on their own queue place. */
 const self = (ctx: Ctx, pid: string) => ctx.role === 'player' && !!ctx.playerId && ctx.playerId === pid
@@ -975,6 +1021,7 @@ export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
   const reshuffle = a.reshuffle === true
   return mutate(ctx, 'generateProposal', requestId(a.request_id), async club => {
     const s = await getSession(ctx, sid)
+    notOnStandby(s)
     const cfg = sessionCfg(club, s)
     const format = a.format == null ? s.default_format : oneOf(a.format, 'Format', FORMATS)
     const seed = a.seed == null ? newSeed() : int(a.seed, 'Seed', 0, 2 ** 31 - 1)
@@ -1024,6 +1071,7 @@ export async function manualProposal(ctx: Ctx, a: Record<string, unknown>) {
   if (ta.length !== 2 || tb.length !== 2 || new Set([...ta, ...tb]).size !== 4) throw err('PH_INVALID', 'Pick 4 different players, 2 on each team.')
   return mutate(ctx, 'manualProposal', requestId(a.request_id), async club => {
     const s = await getSession(ctx, sid)
+    notOnStandby(s)
     const cfg = sessionCfg(club, s)
     const format = a.format == null ? s.default_format : oneOf(a.format, 'Format', FORMATS)
     const q = await queueRows(ctx, sid)
@@ -1060,6 +1108,7 @@ export async function assignMatch(ctx: Ctx, a: Record<string, unknown>) {
     const now = ctx.now()
     if (p.status !== 'open' || p.expires_at < now) throw err('PH_STALE', 'These teams are out of date. Draw again.')
     const s = await getSession(ctx, p.session_id)
+    notOnStandby(s)
     const cfg = sessionCfg(club, s)
     const sc = await row<{ available: number }>(ctx.db, 'SELECT available FROM session_courts WHERE id = ? AND session_id = ?', scId, s.id)
     if (!sc) throw err('PH_NOT_FOUND', 'Court not found in this session.')
@@ -1416,7 +1465,7 @@ export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
-  scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
+  scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting,
   generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>

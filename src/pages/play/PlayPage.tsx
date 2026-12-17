@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { JoinRequestsNote } from '@/pages/players/JoinRequests'
-import { Hourglass, LayoutGrid, Play as PlayIcon, QrCode, Square, Trophy, Users } from 'lucide-react'
+import { Hourglass, LayoutGrid, MoonStar, Play as PlayIcon, QrCode, Square, Trophy, Users } from 'lucide-react'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow } from '@/lib/model'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
@@ -13,6 +13,8 @@ import { ManualTeamsSheet, StartSessionSheet } from './Sheets'
 import { asset } from '@/lib/format'
 import { CourtScene } from '@/components/Court3DLazy'
 import { CheckinQrSheet, MyQueueCard, ScheduleSection } from './ScheduleAndCheckin'
+import { StandbyCard, StandbySheet, standbyOf } from './Standby'
+import { YouAreUp, type MyCall } from './YouAreUp'
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(Date.now())
@@ -29,6 +31,7 @@ export function PlayPage() {
   const [manual, setManual] = useState<null | { a: string[]; b: string[]; format?: MatchFormat }>(null)
   const [close, setClose] = useState(false)
   const [qr, setQr] = useState(false)
+  const [standbyEdit, setStandbyEdit] = useState(false)
   const s = club.data
   const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
   if (club.isLoading) return <Spinner />
@@ -66,6 +69,13 @@ export function PlayPage() {
     const pick = (t: 'A' | 'B') => mps.filter(x => x.team === t).map(x => byId.get(x.player_id)).filter(Boolean) as PlayerRow[]
     return { A: pick('A'), B: pick('B') }
   }
+  const standby = standbyOf(session.config)
+  const here = live.queue.filter(q => q.state !== 'left').sort((a, b) => a.queue_order - b.queue_order).map(q => byId.get(q.player_id)).filter(Boolean) as PlayerRow[]
+  const myMp = s.me.player_id ? live.match_players.find(x => x.player_id === s.me.player_id && x.active && liveMatches.some(m => m.id === x.match_id)) : undefined
+  const myMatch = myMp ? liveMatches.find(m => m.id === myMp.match_id) : undefined
+  const myCall: MyCall | null = myMp && myMatch ? { matchId: myMatch.id, court: live.courts.find(c => c.id === myMatch.session_court_id)?.name ?? 'Court',
+    myTeam: myMp.team, teams: teamsOf(myMatch.id), assignedAt: myMatch.assigned_at } : null
+  const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
 
   return (
     <div>
@@ -74,7 +84,7 @@ export function PlayPage() {
       <section className="live-bar card relative hidden items-center gap-4 overflow-hidden px-4 py-3 sm:flex" aria-label="Session">
         <img src={asset('images/court-hero.webp')} alt="" className="size-12 shrink-0 rounded-[10px] object-cover object-right ring-1 ring-line" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-[.12em] text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />{session.ranked_default ? 'Ranked' : 'Casual'} · Live</div>
+          <div className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-[.12em] text-lime"><span className={`size-1.5 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} />{session.ranked_default ? 'Ranked' : 'Casual'} · {standby ? 'Standby' : 'Live'}</div>
           <h1 className="display truncate text-[1.375rem] leading-tight">{session.title}</h1>
           <p className="truncate text-xs text-sub">{MODE_LABEL[session.competition_mode]} · {FORMAT_LABEL[session.default_format]} · To {session.target_points}</p>
         </div>
@@ -86,6 +96,7 @@ export function PlayPage() {
         </dl>
         <div className="flex shrink-0 items-center gap-2">
           <NewsButton s={s} />
+          {standbyBtn}
           {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
           {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
         </div>
@@ -93,7 +104,7 @@ export function PlayPage() {
       {/* phones: one slim line, so the courts show without scrolling */}
       <div className="flex items-center gap-2 sm:hidden">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5"><span className="live-dot size-1.5 shrink-0 rounded-full bg-lime" /><h1 className="truncate text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
+          <div className="flex items-center gap-1.5"><span className={`size-1.5 shrink-0 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} /><h1 className="truncate text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
           <div className="tnum mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs text-sub">
             <span className="flex items-center gap-1" title="Players here" aria-label={`${present} players here`}><Users size={13} />{present}</span>
             <span className="flex items-center gap-1 font-semibold text-lime" title="Waiting" aria-label={`${waiting} waiting`}><Hourglass size={13} />{waiting}</span>
@@ -102,17 +113,18 @@ export function PlayPage() {
           </div>
         </div>
         <NewsButton s={s} />
+        {standbyBtn}
         {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
         {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
       </div>
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
-      {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} />}
+      {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} standbyUntil={standby ? standby.until ?? 0 : null} />}
 
       <div className="mt-3 sm:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-3 sm:space-y-4">
-          <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
+          {standby ? <StandbyCard sessionId={session.id} standby={standby} canScore={scorer} here={here} onEdit={() => setStandbyEdit(true)} /> : <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
             waitingPlayers={waitingPlayers}
-            defaultFormat={session.default_format} canScore={scorer} onManual={(a, b) => setManual({ a: a ?? [], b: b ?? [], format: a ? live.proposal?.format : undefined })} />
+            defaultFormat={session.default_format} canScore={scorer} onManual={(a, b) => setManual({ a: a ?? [], b: b ?? [], format: a ? live.proposal?.format : undefined })} />}
           <section aria-label="Courts">
             <h2 className="display mb-2 hidden text-[1.125rem] sm:block">Courts</h2>
             <div className="court-grid grid gap-3">
@@ -130,12 +142,14 @@ export function PlayPage() {
           </section>
         </div>
         <div className="mt-6 lg:sticky lg:top-5 lg:mt-0">
-          <QueuePanel sessionId={session.id} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={now} />
+          <QueuePanel sessionId={session.id} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={standby ? standby.since : now} frozen={!!standby} myId={s.me.player_id} />
         </div>
       </div>
 
       <ScheduleSection s={s} />
       {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
+      {scorer && <StandbySheet open={standbyEdit} onClose={() => setStandbyEdit(false)} sessionId={session.id} current={standby} />}
+      <YouAreUp call={myCall} />
       {manual && <ManualTeamsSheet open onClose={() => setManual(null)} sessionId={session.id} queue={live.queue} byId={byId} format={manual.format ?? session.default_format} initialA={manual.a} initialB={manual.b} />}
       <Sheet open={close} onClose={() => setClose(false)} title="End session"
         footer={<><Button variant="ghost" className="flex-1" onClick={() => setClose(false)}>Keep going</Button>
@@ -149,7 +163,7 @@ export function PlayPage() {
 function LiveStat({ icon, label, value, accent }: { icon: React.ReactNode; label: string; value: React.ReactNode; accent?: boolean }) {
   return (
     <div className="flex min-w-[64px] flex-col items-center justify-center px-3 py-1.5">
-      <dd className={`display text-[1.25rem] leading-none ${accent ? 'text-lime' : ''}`}>{value}</dd>
+      <dd key={String(value)} className={`num-pop display text-[1.25rem] leading-none ${accent ? 'text-lime' : ''}`}>{value}</dd>
       <dt className="mt-1 flex items-center gap-1 text-[0.625rem] font-semibold uppercase tracking-[.1em] text-sub">{icon}{label}</dt>
     </div>
   )
