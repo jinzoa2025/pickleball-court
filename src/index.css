@@ -266,3 +266,5 @@ html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing
 @keyframes ph-flame { 0%, 100% { transform: scale(1) rotate(0) } 30% { transform: scale(1.08) rotate(-4deg) } 60% { transform: scale(.96) rotate(3deg) } }
 .streak-flame { animation: ph-flame 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
 @media (prefers-reduced-motion: reduce) { .streak-flame { animation: none; } }
+/* a search box that draws its own frame (Find a club) */
+input.bare-input, html[data-theme="light"] input.bare-input, html[data-theme="light"] input.bare-input:focus { background: transparent; border: 0; box-shadow: none; }

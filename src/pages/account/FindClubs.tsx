@@ -37,7 +37,7 @@ export function FindClubs() {
           <label className="mt-5 flex min-h-14 items-center gap-3 rounded-full bg-[#F6FAF4] px-5 shadow-[0_10px_30px_rgba(0,0,0,.35)] ring-2 ring-transparent transition focus-within:ring-[#D2F875]">
             <Search size={22} aria-hidden className="shrink-0 text-[#3c5a47]" />
             <input value={text} onChange={e => setText(e.target.value)} placeholder="Club name or town" aria-label="Search clubs by name or town" autoFocus
-              className="min-w-0 flex-1 bg-transparent text-lg text-[#0b1a10] outline-none placeholder:text-[#7d8f83]" />
+              className="bare-input min-w-0 flex-1 bg-transparent text-lg text-[#0b1a10] outline-none placeholder:text-[#7d8f83]" />
             {text && <button type="button" onClick={() => setText('')} aria-label="Clear search" className="-mr-2 flex size-10 items-center justify-center rounded-full text-[#3c5a47] hover:bg-black/5"><X size={20} /></button>}
           </label>
         </div>
