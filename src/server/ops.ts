@@ -399,6 +399,28 @@ export async function archivePlayer(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Remove (or bring back) several players in one go, the same way a single Remove does. */
+export async function archivePlayers(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  if (!Array.isArray(a.ids) || !a.ids.length) throw err('PH_INVALID', 'Pick at least one player.')
+  if (a.ids.length > 200) throw err('PH_INVALID', 'Pick at most 200 players at a time.')
+  const ids = [...new Set(a.ids.map(x => idArg(x, 'Player')))], archived = bool(a.archived, 'Archived')
+  return mutate(ctx, 'archivePlayers', null, async club => {
+    const ps = await rows<{ id: string; display_name: string }>(ctx.db, `SELECT id, display_name FROM players WHERE club_id = ? AND id IN (${ids.map(() => '?').join(',')})`, club.id, ...ids)
+    if (ps.length !== ids.length) throw err('PH_NOT_FOUND', 'One of those players is not in this club.')
+    const stmts: Stmt[] = []
+    for (const p of ps) {
+      if (archived) {
+        try { stmts.push(...await checkOutAll(ctx, club.id, p.id)) } catch { throw err('PH_CONFLICT', `${p.display_name} is on court. Finish or cancel that game first.`) }
+        stmts.push(...await accountLeaves(ctx, club.id, p.id))
+      }
+      stmts.push(st(ctx.db, 'UPDATE players SET archived_at = ?, updated_at = ? WHERE id = ? AND club_id = ?', archived ? ctx.now() : null, ctx.now(), p.id, club.id))
+    }
+    stmts.push(audit(ctx, archived ? 'player.archive_many' : 'player.restore_many', ids[0], { count: ps.length, names: ps.map(p => p.display_name).slice(0, 50) }))
+    return { stmts, result: { count: ps.length, archived } }
+  })
+}
+
 /**
  * The same person is in the roster twice. Their games and rating history move onto the player we keep,
  * the other entry is archived, and only one app account stays linked. The other account leaves the club.
@@ -1392,7 +1414,7 @@ export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
 
 export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
-  registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, removePlayerPhoto, postAnnouncement, updateAnnouncement,
+  registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting,

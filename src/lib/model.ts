@@ -53,7 +53,7 @@ export interface Announcement { id: string; title: string; body: string; pinned:
 export interface ScheduledGame {
   id: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null
   competition_mode: CompetitionMode; default_format: MatchFormat; config: Record<string, number>
-  going: { name: string; player_id: string | null }[]; going_count: number; i_am_going: boolean
+  going: { name: string; player_id: string | null; photo_key?: string | null }[]; going_count: number; i_am_going: boolean
 }
 export type MemberGender = 'male' | 'female' | 'lgbt' | 'unspecified'
 export type Level = 'beginner' | 'novice' | 'intermediate' | 'advanced'

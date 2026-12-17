@@ -28,8 +28,8 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     // games on the calendar, from 12 hours ago on, with who said they are coming
     upcoming: st(db, `SELECT id, title, scheduled_at, planned_end, location, capacity, competition_mode, default_format, ranked_default, target_points, config
       FROM sessions WHERE club_id = ? AND state = 'draft' AND scheduled_at > ? ORDER BY scheduled_at LIMIT 40`, ctx.clubId, now - 12 * 3_600_000),
-    rsvps: st(db, `SELECT r.session_id, r.member_id, m.display_name, cm.player_id FROM session_rsvps r JOIN members m ON m.id = r.member_id
-       LEFT JOIN club_members cm ON cm.club_id = r.club_id AND cm.member_id = r.member_id WHERE r.club_id = ? ORDER BY r.created_at`, ctx.clubId),
+    rsvps: st(db, `SELECT r.session_id, r.member_id, m.display_name, cm.player_id, ph.photo_key FROM session_rsvps r JOIN members m ON m.id = r.member_id
+       LEFT JOIN club_members cm ON cm.club_id = r.club_id AND cm.member_id = r.member_id LEFT JOIN member_photos ph ON ph.member_id = r.member_id WHERE r.club_id = ? ORDER BY r.created_at`, ctx.clubId),
     ...(ctx.playerId ? { myMember: st(db, "SELECT member_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", ctx.clubId, ctx.playerId),
       myGames: st(db, STREAK_SQL, ctx.playerId) } : {}),
     ...(admin ? {
@@ -56,11 +56,11 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
   const club = r.club[0] as (Record<string, unknown> & { settings: string; public_visibility: number; listed: number }) | undefined
   if (!club) throw err('PH_NOT_FOUND', 'Club not found.')
   const rankedGames = r.rankedGames as unknown as { player_id: string; n: number; w: number }[]
-  const rsvps = r.rsvps as unknown as { session_id: string; member_id: string; display_name: string; player_id: string | null }[]
+  const rsvps = r.rsvps as unknown as { session_id: string; member_id: string; display_name: string; player_id: string | null; photo_key: string | null }[]
   const myMember = (r.myMember?.[0] ?? null) as { member_id: string } | null
   const schedule = (r.upcoming as { id: string; config: string }[]).map(u => {
     const going = rsvps.filter(x => x.session_id === u.id)
-    return { ...u, config: parse(u.config, {}), going: going.map(g => ({ name: g.display_name, player_id: g.player_id })), going_count: going.length,
+    return { ...u, config: parse(u.config, {}), going: going.map(g => ({ name: g.display_name, player_id: g.player_id, photo_key: g.photo_key ?? null })), going_count: going.length,
       i_am_going: !!myMember && going.some(g => g.member_id === myMember.member_id) }
   })
   let live: Record<string, unknown> | null = null

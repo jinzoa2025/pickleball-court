@@ -67,6 +67,30 @@ describe('paste a list of players', () => {
   })
 })
 
+describe('remove several players at once', () => {
+  it('archives and restores a group, checks them out, and is only for admins', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'addPlayers', { players: [{ display_name: 'Ana' }, { display_name: 'Ben' }, { display_name: 'Cy' }] })
+    const ps = (await state(owner)).players as { id: string; display_name: string }[]
+    const ids = ps.filter(p => p.display_name !== 'Cy').map(p => p.id)
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    expect((await op(owner, 'checkIn', { session_id: sid, player_id: ids[0] })).ok).toBe(true)
+    const c = await op(owner, 'createAccessCode', { label: 'Desk', role: 'scorer' })
+    const scorer = await signIn(c.data.code)
+    expect((await op(scorer, 'archivePlayers', { ids, archived: true })).status).toBe(403)
+    expect((await op(owner, 'archivePlayers', { ids: [], archived: true })).ok).toBe(false)
+    const r = await op(owner, 'archivePlayers', { ids, archived: true })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(r.data).toEqual({ count: 2, archived: true })
+    const st = await state(owner)
+    expect(st.players.filter((p: any) => p.archived_at).map((p: any) => p.display_name).sort()).toEqual(['Ana', 'Ben'])
+    expect(st.live.queue.find((q: any) => q.player_id === ids[0]).state).toBe('left')
+    expect((await call('GET', '/api/audit', undefined, owner)).data.some((x: any) => x.action === 'player.archive_many')).toBe(true)
+    expect((await op(owner, 'archivePlayers', { ids, archived: false })).ok).toBe(true)
+    expect((await state(owner)).players.every((p: any) => !p.archived_at)).toBe(true)
+  })
+})
+
 describe('setup and sign-in', () => {
   it('lets anyone make a club without a key, and gives a working owner code', async () => {
     env.SETUP_KEY = undefined

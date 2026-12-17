@@ -24,7 +24,10 @@ export function ScheduleSection({ s }: { s: ClubState }) {
   const [adding, setAdding] = useState(false)
   const [inviting, setInviting] = useState<ScheduledGame | 'club' | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [who, setWho] = useState<ScheduledGame | null>(null)
   if (!admin && !s.schedule.length) return null
+  const photoOf = new Map(s.players.map(p => [p.id, p.photo_key]))
+  const whoNow = who && s.schedule.find(g => g.id === who.id)
   const rsvp = async (g: ScheduledGame) => {
     setBusy(g.id)
     try { await call('POST', `/api/clubs/${s.club.slug}/rsvp`, { session_id: g.id, going: !g.i_am_going }); await qc.invalidateQueries({ queryKey: ['state'] }); void qc.invalidateQueries({ queryKey: ['me'] }) }
@@ -57,7 +60,16 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                     <div className="mt-1 flex items-center gap-1 text-xs text-sub"><Users size={12} aria-hidden />{g.going_count} going{g.capacity ? ` of ${g.capacity}` : ''} · {MODE_LABEL[g.competition_mode]}</div>
                   </div>
                 </div>
-                {admin && g.going.length > 0 && <p className="mt-2 line-clamp-2 text-xs text-mute">{g.going.map(x => x.name).join(', ')}</p>}
+                {g.going.length > 0 && (
+                  <button type="button" onClick={() => setWho(g)} aria-label={`See who is going to ${g.title}`}
+                    className="mt-2.5 flex w-full items-center gap-2 rounded-[var(--radius-btn)] bg-elev/70 px-2.5 py-1.5 text-left transition hover:bg-elev">
+                    <span className="flex -space-x-2">
+                      {g.going.slice(0, 5).map((x, i) => <span key={i} className="rounded-full ring-2 ring-surf"><Avatar name={x.name} photo={x.photo_key ?? (x.player_id ? photoOf.get(x.player_id) : null)} size={28} /></span>)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-sub">{g.going.slice(0, 2).map(x => x.name.split(' ')[0]).join(', ')}{g.going.length > 2 ? ` and ${g.going.length - 2} more` : ''}</span>
+                    <span className="shrink-0 text-xs font-semibold text-lime">See all</span>
+                  </button>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
                   {admin && <Button size="sm" variant="secondary" onClick={() => setInviting(g)}><Share2 size={14} />Share</Button>}
@@ -69,6 +81,20 @@ export function ScheduleSection({ s }: { s: ClubState }) {
           })}
         </ul>
       )}
+      <Sheet open={!!whoNow} onClose={() => setWho(null)} title={whoNow ? `Going to ${whoNow.title}` : 'Going'}>
+        {whoNow && <>
+          <p className="mb-3 text-sm text-sub">{fmt(whoNow.scheduled_at)} · {whoNow.going_count} going{whoNow.capacity ? ` of ${whoNow.capacity}` : ''}</p>
+          <ul className="divide-y divide-line">
+            {whoNow.going.map((x, i) => (
+              <li key={i} className="flex items-center gap-3 py-2">
+                <Avatar name={x.name} photo={x.photo_key ?? (x.player_id ? photoOf.get(x.player_id) : null)} size={36} />
+                <span className="min-w-0 flex-1 truncate font-medium">{x.name}</span>
+                <span className="tnum text-xs text-mute">{i + 1}</span>
+              </li>
+            ))}
+          </ul>
+        </>}
+      </Sheet>
       {adding && <ScheduleSheet onClose={() => setAdding(false)} s={s} />}
       {inviting && <InviteSheet s={s} game={inviting === 'club' ? null : inviting} onClose={() => setInviting(null)} />}
     </section>

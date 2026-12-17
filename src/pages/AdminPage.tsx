@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { ChevronRight, Combine, Crown, LogIn, MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus } from 'lucide-react'
+import { Archive, Check, CheckSquare, ChevronRight, Combine, Crown, LogIn, MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
 import { useMe, useMember } from '@/lib/member'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
@@ -141,34 +141,99 @@ function AppMembers({ members }: { members: ClubMember[] }) {
 }
 
 function Roster({ players }: { players: PlayerRow[] }) {
+  const s = useClub().data
+  const { run, pending } = useOp()
   const [q, setQ] = useState('')
   const [show, setShow] = useState<'active' | 'archived'>('active')
   const [edit, setEdit] = useState<PlayerRow | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [confirming, setConfirming] = useState(false)
   const list = players.filter(p => (show === 'active' ? !p.archived_at : !!p.archived_at) && p.display_name.toLowerCase().includes(q.trim().toLowerCase()))
+  const queueOf = (id: string) => s?.live?.queue.find(x => x.player_id === id && x.state !== 'left')
+  const onCourt = (id: string) => { const x = queueOf(id); return x?.state === 'playing' || x?.state === 'reserved' }
+  const pickable = list.filter(p => show === 'archived' || !onCourt(p.id))
+  const chosen = players.filter(p => picked.has(p.id))
+  const allPicked = pickable.length > 0 && pickable.every(p => picked.has(p.id))
+  const toggle = (id: string) => setPicked(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const stop = () => { setPicking(false); setPicked(new Set()) }
+  const switchView = (v: 'active' | 'archived') => { setShow(v); setPicked(new Set()) }
+  const restoring = show === 'archived'
+  const apply = async () => {
+    const n = chosen.length
+    const done = await run('archivePlayers', { ids: chosen.map(p => p.id), archived: !restoring },
+      { success: restoring ? `${n} ${n === 1 ? 'player is' : 'players are'} back on the list.` : `${n} ${n === 1 ? 'player is' : 'players are'} off the list. Their games stay in history.` })
+    if (done) { setConfirming(false); stop() }
+  }
+  const checkedIn = chosen.filter(p => queueOf(p.id)).length
+  const accounts = chosen.filter(p => s?.members.some(m => m.player_id === p.id)).length
   return (
     <section className="card mt-4 p-3">
-      <h2 className="display px-1 text-[1.25rem]">Roster</h2>
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h2 className="display text-[1.25rem]">Roster</h2>
+        {list.length > 0 && (picking
+          ? <Button size="sm" variant="ghost" onClick={stop}><X size={15} />Done</Button>
+          : <Button size="sm" variant="secondary" onClick={() => setPicking(true)}><CheckSquare size={15} />Select</Button>)}
+      </div>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" aria-hidden />
           <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search players" aria-label="Search players" className="pl-9" />
         </div>
-        <div className="sm:w-64"><Segmented label="Show" value={show} onChange={setShow} options={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} /></div>
+        <div className="sm:w-64"><Segmented label="Show" value={show} onChange={switchView} options={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} /></div>
       </div>
+      {picking && list.length > 0 && (
+        <div className="sticky top-14 z-10 mt-2 flex flex-wrap items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-surf/95 px-3 py-2 backdrop-blur lg:top-2">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input type="checkbox" className="size-5 accent-[#D2F875]" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map(p => p.id)))} />
+            {allPicked ? 'Clear all' : 'Select all'}
+          </label>
+          <span className="tnum text-sm text-sub">{picked.size} selected</span>
+          <Button size="sm" variant={restoring ? 'primary' : 'danger'} className="ml-auto" disabled={!picked.size} onClick={() => setConfirming(true)}>
+            {restoring ? <><RotateCcw size={15} />Restore selected</> : <><Archive size={15} />Remove selected</>}
+          </Button>
+        </div>
+      )}
       {!list.length ? <p className="px-1 py-4 text-sm text-mute">{q ? `Nobody named “${q}”.` : show === 'archived' ? 'Nobody archived.' : 'No players yet. Add them on the Players tab.'}</p> : (
         <ul className="mt-2 divide-y divide-line">
-          {list.map(p => (
-            <li key={p.id} className="flex items-center gap-2 py-2">
-              <Avatar name={p.display_name} photo={p.photo_key} size={36} />
-              <Link to={`/players/${p.id}`} className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium hover:text-lime">{p.display_name}</Link>
-              <span className="tnum w-12 text-right text-sm text-sub">{p.current_rating}</span>
-              <Button size="sm" variant="ghost" aria-label={`Edit ${p.display_name}`} onClick={() => setEdit(p)}><Pencil size={15} /></Button>
-              <ArchiveButton player={p} />
-            </li>
-          ))}
+          {list.map(p => {
+            const busyCourt = !restoring && onCourt(p.id)
+            const on = picked.has(p.id)
+            return (
+              <li key={p.id} className={`flex items-center gap-2 py-2 transition-colors ${on ? 'rounded-[var(--radius-btn)] bg-lime/8' : ''}`}>
+                {picking && (
+                  <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center" title={busyCourt ? 'On court now' : undefined}>
+                    <input type="checkbox" className="size-5 accent-[#D2F875] disabled:opacity-30" checked={on} disabled={busyCourt} onChange={() => toggle(p.id)} aria-label={`Select ${p.display_name}`} />
+                  </label>
+                )}
+                <Avatar name={p.display_name} photo={p.photo_key} size={36} />
+                {picking
+                  ? <button type="button" disabled={busyCourt} onClick={() => toggle(p.id)} className="min-w-0 flex-1 truncate text-left text-[0.9375rem] font-medium disabled:text-mute">{p.display_name}{busyCourt && <span className="ml-2 text-xs text-mute">On court</span>}</button>
+                  : <Link to={`/players/${p.id}`} className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium hover:text-lime">{p.display_name}</Link>}
+                <span className="tnum w-12 text-right text-sm text-sub">{p.current_rating}</span>
+                {!picking && <>
+                  <Button size="sm" variant="ghost" aria-label={`Edit ${p.display_name}`} onClick={() => setEdit(p)}><Pencil size={15} /></Button>
+                  <ArchiveButton player={p} />
+                </>}
+              </li>
+            )
+          })}
         </ul>
       )}
       {edit && <EditPlayer player={edit} onClose={() => setEdit(null)} />}
+      <Sheet open={confirming} onClose={() => setConfirming(false)} title={restoring ? `Restore ${chosen.length} ${chosen.length === 1 ? 'player' : 'players'}?` : `Remove ${chosen.length} ${chosen.length === 1 ? 'player' : 'players'}?`}
+        footer={<><Button variant="ghost" className="flex-1" onClick={() => setConfirming(false)}>Keep them</Button>
+          <Button variant={restoring ? 'primary' : 'danger'} className="flex-1" busy={pending} onClick={() => void apply()}>{restoring ? <><RotateCcw size={16} />Restore</> : <><Archive size={16} />Remove</>}</Button></>}>
+        <p className="mb-3 line-clamp-4 rounded-[var(--radius-btn)] bg-elev px-3 py-2 text-sm">{chosen.map(p => p.display_name).join(', ')}</p>
+        {restoring ? <p className="text-sm text-sub">They go back on the player list and into the draw. Any app account they had needs to join the club again.</p> : (
+          <ul className="space-y-2 text-sm text-sub">
+            <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-lime" />They leave the player list and the draw.</li>
+            {checkedIn > 0 && <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-lime" />{checkedIn} {checkedIn === 1 ? 'is' : 'are'} checked in today, so this checks them out too.</li>}
+            {accounts > 0 && <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-lime" />{accounts} with an app account {accounts === 1 ? 'leaves' : 'leave'} the club and {accounts === 1 ? 'is' : 'are'} signed out.</li>}
+            <li className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-lime" />Past games stay in history. You can bring them back from Archived.</li>
+          </ul>
+        )}
+      </Sheet>
     </section>
   )
 }
