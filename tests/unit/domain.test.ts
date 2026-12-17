@@ -2,7 +2,7 @@ import { courtState } from '@/pages/PublicBoard'
 import { describe, expect, it } from 'vitest'
 import { eloDelta, divisionOf, expectedScore } from '@/domain/elo'
 import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
-import { bypassedIds, pickQuartet, propose, type HistoryMatch, type MatchConfig, type QueueCandidate } from '@/domain/matchmaking'
+import { bypassedIds, pickQuartet, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '@/domain/matchmaking'
 import { mulberry32 } from '@/domain/rng'
 import { csvCell, toCsv } from '@/domain/csv'
 import { DEFAULT_SETTINGS, phErrorFromMessage, type Gender } from '@/domain/types'
@@ -318,5 +318,42 @@ describe('Players back from a rest', () => {
       expect(bestPlay).toBeLessThanOrEqual(2)
       expect(bestSit).toBeLessThanOrEqual(2)
     }
+  })
+})
+
+describe('Re-draw names', () => {
+  const t = 5_000_000
+  it('picks another four only from players level in line', () => {
+    const ps = Array.from({ length: 10 }, (_, i) => mk(`p${i}`, 'male', 1400, { eligible_since: t + i, queue_order: i }))
+    const later = mk('late', 'male', 1400, { eligible_since: t + 3_600_000, queue_order: 99 })
+    const seen = new Set<string>()
+    for (let seed = 1; seed < 30; seed++) {
+      const r = redrawQuartet([...ps, later], 'open', 1, seed, [['p0', 'p1', 'p2', 'p3']])!
+      expect(r.ids).toHaveLength(4)
+      expect(r.ids).not.toContain('late')
+      expect(r.ids.slice().sort()).not.toEqual(['p0', 'p1', 'p2', 'p3'])
+      r.ids.forEach(id => seen.add(id))
+    }
+    expect(seen.size).toBeGreaterThan(4)
+  })
+  it('says no when nobody else waited as long', () => {
+    const ps = [0, 1, 2, 3].map(i => mk(`a${i}`, 'male', 1400, { eligible_since: t + i }))
+    const others = [0, 1, 2].map(i => mk(`b${i}`, 'male', 1400, { eligible_since: t + 3_600_000 + i }))
+    expect(redrawQuartet([...ps, ...others], 'open', 1, 7)).toBeNull()
+  })
+  it('keeps players who already played less', () => {
+    const fresh = [0, 1].map(i => mk(`f${i}`, 'male', 1400, { eligible_since: t + i, games_played: 0 }))
+    const rest = Array.from({ length: 6 }, (_, i) => mk(`r${i}`, 'male', 1400, { eligible_since: t + 10 + i, games_played: 1 }))
+    for (let seed = 1; seed < 15; seed++) {
+      const r = redrawQuartet([...fresh, ...rest], 'open', 1, seed)!
+      expect(r.ids).toEqual(expect.arrayContaining(['f0', 'f1']))
+    }
+  })
+  it('keeps one man and one woman per team in mixed', () => {
+    const men = Array.from({ length: 4 }, (_, i) => mk(`m${i}`, 'male', 1400, { eligible_since: t + i }))
+    const women = Array.from({ length: 4 }, (_, i) => mk(`w${i}`, 'female', 1400, { eligible_since: t + 10 + i }))
+    const r = redrawQuartet([...men, ...women], 'mixed', 1, 3)!
+    expect(r.ids.filter(id => id.startsWith('m'))).toHaveLength(2)
+    expect(r.ids.filter(id => id.startsWith('w'))).toHaveLength(2)
   })
 })

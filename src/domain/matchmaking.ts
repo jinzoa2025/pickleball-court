@@ -1,3 +1,4 @@
+import { mulberry32 } from './rng'
 /**
  * Fair random matchmaking, algorithm "mm-1". This is a line-for-line mirror of the SQL in
  * supabase/migrations/*_functions.sql (pick_quartet, pair_history, score_split, generate_match_proposal),
@@ -216,6 +217,45 @@ export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: st
   if (!chosen || chosen.skip === 0) return base
   const skipped = ordered.filter(p => !chosen.ids.includes(p.id) && bypassedIds(inp.players, chosen.ids, inp.format, inp.cfg.max_bypasses).includes(p.id)).map(p => p.id)
   return { ok: true, ids: chosen.ids, rule: `${base.rule}, ${repeatGroup ? 'mixing groups so the same four do not play together again' : `looking ${L} places further down the queue to avoid repeat pairings`}`, skipped, lookahead_cost: chosen.total }
+}
+
+/**
+ * Re-draw names: pick a different four, but only among players who share the same place in line.
+ * Anyone strictly ahead (waited longer, fewer games, or already passed over) still plays. Only the
+ * players level with the last one picked can be swapped, so the line stays fair.
+ * Returns null when nobody is level, so there is no fair other four.
+ */
+export function redrawQuartet(players: QueueCandidate[], format: MatchFormat, maxBypasses: number, seed: number, shown: string[][] = []): { ids: string[]; pool: string[] } | null {
+  const base = pickQuartet(players, format, maxBypasses)
+  if (!base.ok) return null
+  const ordered = priorityOrder(players, maxBypasses)
+  const byId = new Map(players.map(p => [p.id, p]))
+  const g0 = byId.get(base.ids[0])!.gender
+  const fmt = format === 'gender_separated' ? (g0 === 'male' ? 'mens' : 'womens') : format
+  const classes: { pool: QueueCandidate[]; picked: QueueCandidate[] }[] =
+    fmt === 'open' ? [{ pool: ordered, picked: base.ids.map(i => byId.get(i)!) }]
+    : fmt === 'mixed' ? (['male', 'female'] as const).map(g => ({ pool: ordered.filter(p => p.gender === g), picked: base.ids.map(i => byId.get(i)!).filter(p => p.gender === g) }))
+    : [{ pool: ordered.filter(p => p.gender === (fmt === 'mens' ? 'male' : 'female')), picked: base.ids.map(i => byId.get(i)!) }]
+  const level = (a: QueueCandidate, b: QueueCandidate) => a.games_played === b.games_played && Math.abs(a.eligible_since - b.eligible_since) <= SAME_GROUP_MS &&
+    a.bypass_count < maxBypasses && b.bypass_count < maxBypasses
+  const rnd = mulberry32(seed)
+  const parts = classes.map(c => {
+    const last = c.picked[c.picked.length - 1]
+    const tied = c.pool.filter(p => level(p, last))
+    const must = c.picked.filter(p => !tied.includes(p))
+    return { must, tied, need: c.picked.length - must.length }
+  })
+  if (parts.every(x => x.tied.length <= x.need)) return null
+  const pool = parts.flatMap(x => x.tied.map(p => p.id))
+  const pick = () => parts.flatMap(x => {
+    const t = [...x.tied]
+    for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [t[i], t[j]] = [t[j], t[i]] }
+    return [...x.must, ...t.slice(0, x.need)].map(p => p.id)
+  })
+  // a few tries for a four that was not shown just now
+  let ids = pick()
+  for (let i = 0; i < 12 && shown.some(s => sameSet(s, ids)); i++) ids = pick()
+  return { ids: ordered.filter(p => ids.includes(p.id)).map(p => p.id), pool }
 }
 
 export function propose(inp: ProposeInput): ProposeResult {

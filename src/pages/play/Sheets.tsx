@@ -3,6 +3,7 @@ import { FORMAT_LABEL, MODE_LABEL, type CompetitionMode, type MatchFormat } from
 import type { ClubState, PlayerRow, QueueRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { Avatar, Button, Field, Input, Segmented, Select, Sheet, Toggle } from '@/components/ui'
+import { FORMAT_HINT } from '@/components/DrawHelp'
 
 const FORMATS = Object.keys(FORMAT_LABEL) as MatchFormat[]
 const MODES = Object.keys(MODE_LABEL) as CompetitionMode[]
@@ -39,7 +40,7 @@ export function StartSessionSheet({ open, onClose, state }: { open: boolean; onC
         <Field label="How teams are made" hint={MODE_HINT[mode]}>
           <Select value={mode} onChange={e => setMode(e.target.value as CompetitionMode)}>{MODES.map(m => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}</Select>
         </Field>
-        <Field label="Format"><Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select></Field>
+        <Field label="Format" hint={FORMAT_HINT[format]}><Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select></Field>
         <Field label="Play to">
           <Segmented label="Play to" value={target} onChange={setTarget} options={['11', '15', '21'].map(v => ({ value: v, label: `${v} points` }))} />
         </Field>

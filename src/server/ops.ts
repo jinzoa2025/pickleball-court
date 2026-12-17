@@ -5,7 +5,7 @@
  * changes one-at-a-time without row locks. A request_id makes retries safe: the first result is stored and replayed.
  */
 import { DEFAULT_SETTINGS, FORMAT_LABEL, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
-import { bypassedIds, formatFits, priorityOrder, propose, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
+import { bypassedIds, formatFits, priorityOrder, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
 import { clampRating, eloDelta } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
@@ -958,8 +958,19 @@ export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
       const last = await rows<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 2", sid, ctx.now() - 30 * 60_000)
       avoid = last.map(l => ({ team_a: JSON.parse(l.team_a), team_b: JSON.parse(l.team_b) }))
     }
-    const res = propose({ players: cands, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid })
-    if (!res.ok) throw err('PH_UNAVAILABLE', res.reason)
+    // Re-draw names: a different four, chosen only among the players who share the same place in line
+    let players = cands
+    let redrawn = false
+    if (a.redraw === true) {
+      const last = await rows<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 3", sid, ctx.now() - 30 * 60_000)
+      const r = redrawQuartet(cands, format, cfg.max_bypasses, seed, last.map(l => [...JSON.parse(l.team_a), ...JSON.parse(l.team_b)]))
+      if (!r) throw err('PH_UNAVAILABLE', 'These 4 are next in line, and nobody else has waited as long. To pick other people, use Change players.')
+      players = cands.filter(c => r.ids.includes(c.id))
+      redrawn = true
+    }
+    const found = propose({ players, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid })
+    if (!found.ok) throw err('PH_UNAVAILABLE', found.reason)
+    const res = redrawn ? { ...found, rule: 'names drawn again among players with the same place in line' } : found
     const now = ctx.now()
     const bypassed = bypassedIds(cands, res.quartet, format, cfg.max_bypasses)
     const explanation = buildExplanation(res, cands, s.competition_mode, format, seed, cfg, bypassed, now)

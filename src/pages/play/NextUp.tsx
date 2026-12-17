@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Clock, Hand, HelpCircle, Shuffle, Sparkles, UserRoundCog } from 'lucide-react'
+import { ArrowRight, Clock, Dices, Hand, HelpCircle, Shuffle, Sparkles, UserRoundCog } from 'lucide-react'
+import { DrawHelp } from '@/components/DrawHelp'
 import { BouncingBall } from '@/components/PickleBall'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
@@ -43,10 +44,10 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
   const [why, setWhy] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [sending, setSending] = useState<string | null>(null)
-  const draw = async (reshuffle = false) => {
+  const draw = async (how: 'new' | 'partners' | 'names' = 'new') => {
     if (drawing) return
     setDrawing(true)
-    await Promise.all([run('generateProposal', { session_id: sessionId, format, reshuffle }), pause(700)])
+    await Promise.all([run('generateProposal', { session_id: sessionId, format, reshuffle: how === 'partners', redraw: how === 'names' }), pause(700)])
     setDrawing(false)
   }
   const assign = async (scId: string) => {
@@ -68,6 +69,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
           <div className="whitespace-nowrap text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
           <div className="truncate text-[0.6875rem] text-sub sm:text-xs">{ready ? 'Ready to draw' : `Need ${4 - waiting} more`}</div>
         </div>
+        <DrawHelp label="" className="size-10 shrink-0 px-0" />
         {canScore && <>
           <label className="hidden sm:block"><span className="sr-only">Format</span>
             <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
@@ -120,8 +122,10 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
               {sending === c.id ? <>Sending to {c.name}<ArrowRight size={16} className="nudge-right" /></> : <>Start on {c.name}</>}
             </Button>
           ))}
-          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => draw(true)}><Shuffle size={16} />Reshuffle</Button>
+          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => draw('partners')} title="Same 4 players, new partners"><Shuffle size={16} />Swap partners</Button>
+          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => draw('names')} title="Draw 4 other names from players with the same place in line"><Dices size={16} />Re-draw names</Button>
           <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => onManual(proposal.team_a, proposal.team_b)}><UserRoundCog size={16} />Change players</Button>
+          <p className="flex basis-full flex-wrap items-center gap-x-1 text-xs leading-snug text-sub">Swap partners keeps these 4. Re-draw names picks 4 others who waited as long.<DrawHelp className="-ml-2 h-7 px-2 text-xs" /></p>
         </div>
       )}
 

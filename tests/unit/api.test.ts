@@ -235,6 +235,26 @@ describe('a full open play session', () => {
     expect((await op(owner, 'assignMatch', { proposal_id: p4.data.id, session_court_id: c2.id })).error?.code).toBe('PH_STALE')
   })
 
+  it('re-draws names among players level in line and still lets the four start', async () => {
+    const { owner } = await newClub()
+    const names = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8']
+    const ids = await roster(owner, names.map(n => [n, 'male', 1400] as [string, 'male', number]))
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const n of names) await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })
+    const p1 = await op(owner, 'generateProposal', { session_id: sid, seed: 3 })
+    const four = (p: any) => [...p.data.team_a, ...p.data.team_b].sort().join()
+    let p = p1
+    let changed = false
+    for (let i = 0; i < 4 && !changed; i++) {
+      p = await op(owner, 'generateProposal', { session_id: sid, redraw: true, seed: 11 + i })
+      expect(p.ok).toBe(true)
+      changed = four(p) !== four(p1)
+    }
+    expect(changed).toBe(true)
+    const [c1] = (await state(owner)).live.courts
+    expect((await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: c1.id })).ok).toBe(true)
+  })
+
   it('keeps one match per court and per player when two devices assign at once', async () => {
     const { owner } = await newClub()
     const ids = await roster(owner, [['A1', 'male', 1400], ['A2', 'male', 1400], ['A3', 'male', 1400], ['A4', 'male', 1400], ['A5', 'male', 1400], ['A6', 'male', 1400]])
