@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react'
 import { parseRosterList, listNameKey } from '@/domain/rosterList'
 import type { PlayerRow } from '@/lib/model'
+import { LEVELS, LEVEL_NAMES, type PlayLevel as Level } from '@/domain/types'
 import { useOp } from '@/lib/session'
 import { Button, Field, Segmented, Sheet } from '@/components/ui'
 
-type Level = 'beginner' | 'intermediate' | 'advanced'
 const SAMPLE = 'Men\n1. Juan Cruz\n2. Pedro Santos\n\nWomen\n1. Maria Reyes\n2. Ana Lopez'
 
 export function PasteListSheet({ open, onClose, players }: { open: boolean; onClose: () => void; players: PlayerRow[] }) {
   const { run } = useOp()
   const [text, setText] = useState('')
-  const [level, setLevel] = useState<Level>('intermediate')
+  const [level, setLevel] = useState<Level>('beginner')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ added: string[]; skipped: string[] } | null>(null)
 
@@ -22,7 +22,7 @@ export function PasteListSheet({ open, onClose, players }: { open: boolean; onCl
   const women = fresh.filter(p => p.gender === 'female').length
   const notSet = fresh.length - men - women
 
-  const close = () => { setText(''); setDone(null); setLevel('intermediate'); onClose() }
+  const close = () => { setText(''); setDone(null); setLevel('beginner'); onClose() }
   const save = async () => {
     setBusy(true)
     try {
@@ -50,7 +50,7 @@ export function PasteListSheet({ open, onClose, players }: { open: boolean; onCl
             className="w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-base text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" />
         </Field>
         <Field label="Starting level for everyone" hint="You can change each player's rating later.">
-          <Segmented label="Starting level" value={level} onChange={setLevel} options={[{ value: 'beginner', label: 'Beginner' }, { value: 'intermediate', label: 'Intermediate' }, { value: 'advanced', label: 'Advanced' }]} />
+          <Segmented label="Starting level" value={level} onChange={setLevel} options={LEVELS.map(l => ({ value: l, label: LEVEL_NAMES[l] }))} />
         </Field>
         {parsed.players.length > 0 && (
           <section aria-label="Check the list" className="rounded-[var(--radius-card)] border border-line p-3">

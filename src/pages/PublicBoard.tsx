@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trophy } from 'lucide-react'
+import { ArrowLeft, Trophy } from 'lucide-react'
 import { api } from '@/lib/api'
 import { isGameComplete } from '@/domain/scoring'
 import { confetti } from '@/components/Confetti'
@@ -29,6 +29,9 @@ const POLL_MS = 1_200
 export function PublicBoard() {
   const { slug = '' } = useParams()
   const qc = useQueryClient()
+  const nav = useNavigate()
+  // opened from inside the app: show a way back. A TV that opened the link straight shows none.
+  const canBack = ((history.state as { idx?: number } | null)?.idx ?? 0) > 0
   const q = useQuery({
     queryKey: ['public', slug],
     queryFn: async () => {
@@ -60,6 +63,7 @@ export function PublicBoard() {
   return (
     <div className="mx-auto max-w-[1400px] p-4 lg:p-8">
       <header className="flex items-center gap-3">
+        {canBack && <button type="button" onClick={() => nav(-1)} aria-label="Back" className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-sub hover:bg-ink/5 hover:text-ink"><ArrowLeft size={22} /></button>}
         <Logo size={36} />
         <div className="min-w-0 flex-1"><div className="eyebrow">{b.session ? 'Live now' : 'Club board'}</div><h1 className="display truncate text-[2.125rem] lg:text-[3rem]">{b.club.name}</h1></div>
         {b.session && <span className="flex items-center gap-2 rounded-[4px] bg-lime/10 px-3 py-1.5 text-sm font-bold uppercase text-lime"><span className="live-dot size-2 rounded-full bg-lime" />{b.session.title}</span>}

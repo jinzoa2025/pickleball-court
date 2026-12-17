@@ -261,3 +261,8 @@ html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing
 .btn-layer.is-on { opacity: 1; transform: none; transition-delay: .06s; }
 .call-chip { transition: background-color .3s ease, border-color .3s ease; }
 @media (prefers-reduced-motion: reduce) { .serve-fade { animation: none; } .team-row, .serve-bar, .serve-chip, .score-btn, .btn-layer { transition: none; } }
+
+/* a winning streak's flame flickers softly */
+@keyframes ph-flame { 0%, 100% { transform: scale(1) rotate(0) } 30% { transform: scale(1.08) rotate(-4deg) } 60% { transform: scale(.96) rotate(3deg) } }
+.streak-flame { animation: ph-flame 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+@media (prefers-reduced-motion: reduce) { .streak-flame { animation: none; } }

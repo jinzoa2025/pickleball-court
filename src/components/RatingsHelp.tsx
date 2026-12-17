@@ -74,7 +74,7 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
 
           <section>
             <h3 className="mb-1 font-bold">New players</h3>
-            <p className="text-sub">New players start at {s?.rating_beginner ?? 1200} for beginners, {s?.rating_intermediate ?? 1400} for intermediate and {s?.rating_advanced ?? 1600} for advanced. A player appears on the Rankings list after {min} ranked games.</p>
+            <p className="text-sub">New players start at {s?.rating_beginner ?? 1200} for Beginner, {s?.rating_novice ?? 1300} for Novice, {s?.rating_intermediate ?? 1400} for Intermediate and {s?.rating_advanced ?? 1600} for Advanced. Beginner is the starting level unless the organizer picks another. A player appears on the Rankings list after {min} ranked games.</p>
           </section>
         </div>
       </Sheet>

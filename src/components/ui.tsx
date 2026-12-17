@@ -86,7 +86,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
     <div role="radiogroup" aria-label={label} className="flex rounded-[var(--radius-btn)] border border-line bg-bg p-1">
       {options.map(o => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={`min-h-9 flex-1 rounded-[4px] px-2 text-[0.8125rem] font-medium transition ${value === o.value ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:text-ink'}`}>
+          className={`min-h-9 min-w-0 flex-1 rounded-[4px] px-1 text-[0.8125rem] leading-tight font-medium transition ${value === o.value ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:text-ink'}`}>
           {o.label}
         </button>
       ))}

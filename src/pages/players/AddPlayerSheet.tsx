@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { PHError } from '@/domain/types'
+import { LEVELS, LEVEL_NAMES, PHError, type PlayLevel as Level } from '@/domain/types'
 import { can, useAuth, useOp } from '@/lib/session'
 import { Button, Field, Input, Segmented, Sheet } from '@/components/ui'
 
-type Level = 'beginner' | 'intermediate' | 'advanced'
 type G = 'male' | 'female' | 'unspecified'
 
 export function AddPlayerSheet({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded?: (id: string) => void }) {
@@ -11,13 +10,13 @@ export function AddPlayerSheet({ open, onClose, onAdded }: { open: boolean; onCl
   const { run } = useOp()
   const [name, setName] = useState('')
   const [gender, setGender] = useState<G>('unspecified')
-  const [level, setLevel] = useState<Level>('intermediate')
+  const [level, setLevel] = useState<Level>('beginner')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [dup, setDup] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const admin = can(auth?.role, 'admin')
-  const reset = () => { setName(''); setGender('unspecified'); setLevel('intermediate'); setEmail(''); setPhone(''); setDup(null) }
+  const reset = () => { setName(''); setGender('unspecified'); setLevel('beginner'); setEmail(''); setPhone(''); setDup(null) }
 
   const save = async (confirm = false) => {
     setBusy(true)
@@ -40,7 +39,7 @@ export function AddPlayerSheet({ open, onClose, onAdded }: { open: boolean; onCl
           <Segmented label="Gender" value={gender} onChange={setGender} options={[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'unspecified', label: 'Not set' }]} />
         </Field>
         <Field label="Starting level" hint="Sets the first rating. It moves with every ranked game.">
-          <Segmented label="Starting level" value={level} onChange={setLevel} options={[{ value: 'beginner', label: 'Beginner' }, { value: 'intermediate', label: 'Intermediate' }, { value: 'advanced', label: 'Advanced' }]} />
+          <Segmented label="Starting level" value={level} onChange={setLevel} options={LEVELS.map(l => ({ value: l, label: LEVEL_NAMES[l] }))} />
         </Field>
         {admin && <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Email (optional)" hint="Only admins can see this."><Input type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={120} /></Field>

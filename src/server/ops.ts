@@ -4,7 +4,7 @@
  * changed the club in between, the whole batch rolls back and the operation runs again on fresh data. That makes club
  * changes one-at-a-time without row locks. A request_id makes retries safe: the first result is stored and replayed.
  */
-import { DEFAULT_SETTINGS, FORMAT_LABEL, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
+import { DEFAULT_SETTINGS, FORMAT_LABEL, LEVELS, levelRating, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
 import { bypassedIds, formatFits, priorityOrder, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
 import { clampRating, marginFactor, playerK, ratingChange } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
@@ -176,7 +176,7 @@ const SETTING_LIMITS: Record<string, [number, number, boolean]> = {
   skill_weight: [0, 10, false], partner_weight: [0, 500, false], opponent_weight: [0, 500, false], competitive_skill_weight: [0, 10, false],
   repeat_window: [0, 100, true], near_best_tolerance: [0, 500, false], competitive_tolerance: [0, 500, false], max_bypasses: [0, 10, true],
   lookahead: [0, 6, true], skip_weight: [0, 500, false], min_rank_games: [0, 100, true], k_factor: [1, 100, true], default_target: [11, 21, true],
-  rating_beginner: [100, 3500, true], rating_intermediate: [100, 3500, true], rating_advanced: [100, 3500, true],
+  rating_beginner: [100, 3500, true], rating_novice: [100, 3500, true], rating_intermediate: [100, 3500, true], rating_advanced: [100, 3500, true],
 }
 export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
   requireRole(ctx, 'admin')
@@ -240,7 +240,7 @@ export async function registerPlayer(ctx: Ctx, a: Record<string, unknown>) {
   return mutate(ctx, 'registerPlayer', requestId(a.request_id), async club => {
     const s = clubSettings(club)
     const rating = a.rating != null ? int(a.rating, 'Starting rating', 100, 3500)
-      : a.level === 'beginner' ? s.rating_beginner : a.level === 'advanced' ? s.rating_advanced : s.rating_intermediate
+      : levelRating(s, a.level === undefined ? 'beginner' : oneOf(a.level, 'Level', LEVELS))
     const dup = await row(ctx.db, 'SELECT id FROM players WHERE club_id = ? AND name_key = ? AND archived_at IS NULL', club.id, nameKey(display_name))
     if (dup && a.confirm_duplicate !== true) throw err('PH_DUPLICATE_NAME', `A player named ${display_name} already exists. Add anyway?`)
     const id = newId(), now = ctx.now()
@@ -261,14 +261,14 @@ export async function addPlayers(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'admin')
   if (!Array.isArray(a.players) || a.players.length === 0) throw err('PH_INVALID', 'Paste at least one name.')
   if (a.players.length > 200) throw err('PH_INVALID', 'Add up to 200 players at a time.')
-  const level = a.level === undefined ? 'intermediate' : oneOf(a.level, 'Level', ['beginner', 'intermediate', 'advanced'] as const)
+  const level = a.level === undefined ? 'beginner' : oneOf(a.level, 'Level', LEVELS)
   const list = a.players.map((p, i) => {
     const o = (p ?? {}) as Record<string, unknown>
     return { display_name: str(o.display_name, `Name ${i + 1}`, 1, 40), gender: oneOf(o.gender ?? 'unspecified', 'Gender', GENDERS) }
   })
   return mutate(ctx, 'addPlayers', requestId(a.request_id), async club => {
     const s = clubSettings(club)
-    const rating = level === 'beginner' ? s.rating_beginner : level === 'advanced' ? s.rating_advanced : s.rating_intermediate
+    const rating = levelRating(s, level)
     const have = new Set((await rows<{ name_key: string }>(ctx.db, 'SELECT name_key FROM players WHERE club_id = ? AND archived_at IS NULL', club.id)).map(r => r.name_key))
     const added: string[] = [], skipped: string[] = [], stmts: Stmt[] = []
     const now = ctx.now()
@@ -637,7 +637,7 @@ async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: strin
     stmts.push(st(ctx.db, 'UPDATE players SET member_id = ?, archived_at = NULL, updated_at = ? WHERE id = ?', m.id, now, playerId))
   } else {
     playerId = newId()
-    const rating = m.level === 'beginner' ? s.rating_beginner : m.level === 'advanced' ? s.rating_advanced : s.rating_intermediate
+    const rating = levelRating(s, m.level)
     stmts.push(st(ctx.db, 'INSERT INTO players (id, club_id, display_name, name_key, gender, initial_rating, current_rating, member_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       playerId, club.id, m.display_name, nameKey(m.display_name), playerGender(m.gender), rating, rating, m.id, now, now),
       st(ctx.db, "INSERT INTO rating_history (club_id, player_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, 0, ?, 'initial', ?)", club.id, playerId, rating, rating, now))
@@ -658,7 +658,7 @@ const linkOf = (ctx: Ctx, memberId: string) => row<LinkRow>(ctx.db,
  * `claim` is a player the club added by hand that this person says is them. Only an admin's yes links it,
  * so a request with a claim always waits, even in an open club.
  */
-export async function joinClub(ctx: Ctx, m: MemberRow, opts: { message?: unknown; atCourts?: boolean; claim?: string | null }) {
+export async function joinClub(ctx: Ctx, m: MemberRow, opts: { message?: unknown; atCourts?: boolean; claim?: string | null; claimNow?: boolean }) {
   const message = optStr(opts.message, 'Message', 300)
   return mutate(ctx, 'joinClub', null, async club => {
     const link = await linkOf(ctx, m.id)
@@ -679,6 +679,11 @@ export async function joinClub(ctx: Ctx, m: MemberRow, opts: { message?: unknown
     const stmts: Stmt[] = link
       ? [st(ctx.db, "UPDATE club_members SET status = 'pending', message = ?, player_id = ?, requested_at = ?, decided_at = NULL, decided_by = NULL WHERE id = ?", message, linkPlayer, now, linkId)]
       : [st(ctx.db, "INSERT INTO club_members (id, club_id, member_id, status, message, player_id, requested_at) VALUES (?, ?, ?, 'pending', ?, ?, ?)", linkId, club.id, m.id, message, linkPlayer, now)]
+    // at the courts, a player whose name matches the account's name may be linked at once (checked by the caller)
+    if (claim && opts.atCourts && opts.claimNow) {
+      const ap = await approveStmts(ctx, club, m, linkId, claim)
+      return { stmts: [...stmts, ...ap.stmts, audit(ctx, 'member.claim_at_courts', linkId, { name: m.display_name, player: claim })], result: { status: 'approved', player_id: ap.playerId, access_code_id: ap.codeId } }
+    }
     if (!claim && (opts.atCourts || club.join_policy === 'open')) {
       const ap = await approveStmts(ctx, club, m, linkId, ownPlayer)
       return { stmts: [...stmts, ...ap.stmts], result: { status: 'approved', player_id: ap.playerId, access_code_id: ap.codeId } }

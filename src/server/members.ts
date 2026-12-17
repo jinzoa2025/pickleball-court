@@ -24,6 +24,8 @@
 import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
+import { nameMatch } from '../domain/names'
+import { STREAK_SQL, streakOf } from '../domain/streak'
 import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
@@ -36,6 +38,7 @@ export const MEMBER_LIMITS = { signupsPerAddressPerDay: 5, failedSigninsPerName:
 const ITERATIONS = 100_000 // the most that Cloudflare Workers allow for PBKDF2
 /** Players pick Male or Female. Older profiles may still hold 'lgbt' or 'unspecified'; those play in open games until they pick. */
 const MEMBER_GENDERS = ['male', 'female'] as const
+/** A player account can pick these levels for now. Novice needs a change to the accounts table first. */
 const LEVELS = ['beginner', 'intermediate', 'advanced'] as const
 const PHOTO_TYPES: Record<string, string> = { '/9j/': 'image/jpeg', iVBOR: 'image/png', UklGR: 'image/webp' }
 
@@ -141,7 +144,7 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     const { hash, salt } = await hashPassword(pw)
     const id = newId()
     try {
-      await db.batch([st(db, 'INSERT INTO members (id, username, display_name, pass_hash, pass_salt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, u, name, hash, salt, now, now)])
+      await db.batch([st(db, "INSERT INTO members (id, username, display_name, pass_hash, pass_salt, level, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'beginner', ?, ?)", id, u, name, hash, salt, now, now)])
     } catch (e) {
       if (/members\.username/.test(String((e as Error).message))) throw err('PH_CONFLICT', 'That username is taken. Pick another.')
       throw e
@@ -321,7 +324,27 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     const key = typeof a.key === 'string' && CHECKIN_KEY.test(a.key) ? a.key : ''
     const s = key ? await row<{ id: string; title: string }>(db, "SELECT id, title FROM sessions WHERE club_id = ? AND state = 'active' AND checkin_key = ?", club.id, key) : null
     if (!s) throw err('PH_FORBIDDEN', 'This check-in code is not working now. Ask the organizer to show the latest one.')
-    const j = await joinClub(clubCtx(db, club.id, m), m, { atCourts: true })
+    // someone new to the club: look for a player the club added by hand with the same or a close name, and ask "Is this you?"
+    const mine = await row<{ status: string; player_id: string | null; revoked_at: number | null }>(db,
+      'SELECT cm.status, cm.player_id, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', club.id, m.id)
+    const settled = mine?.status === 'approved' && !mine.revoked_at
+    let claim: string | undefined
+    // an account that already has a player here (from before, or one it asked for) keeps that one
+    if (!settled && !mine?.player_id) {
+      const free = await rows<{ id: string; display_name: string; current_rating: number; games: number }>(db,
+        `SELECT p.id, p.display_name, p.current_rating, (SELECT count(*) FROM match_players mp WHERE mp.player_id = p.id) AS games
+           FROM players p WHERE p.club_id = ? AND p.member_id IS NULL AND p.archived_at IS NULL LIMIT 2000`, club.id)
+      const matches = free.map(p => ({ ...p, score: nameMatch(p.display_name, m.display_name) })).filter(p => p.score > 0)
+        .sort((x, y) => y.score - x.score || y.games - x.games).slice(0, 5)
+      if (typeof a.player_id === 'string') {
+        const pid = idArg(a.player_id, 'Player')
+        if (!matches.some(p => p.id === pid)) throw err('PH_CONFLICT', 'That name does not match your account name. Ask the organizer to link you in Admin.')
+        claim = pid
+      } else if (a.new !== true && matches.length) {
+        return { data: { pick: matches.map(p => ({ id: p.id, display_name: p.display_name, rating: p.current_rating, games: p.games, exact: p.score === 2 })), session: s.title } }
+      }
+    }
+    const j = await joinClub(clubCtx(db, club.id, m), m, claim ? { atCourts: true, claim, claimNow: true } : { atCourts: true })
     const ctx = clubCtx(db, club.id, m, { actor: j.access_code_id!, playerId: j.player_id })
     const q = await checkIn(ctx, { session_id: s.id, player_id: j.player_id, checkin_key: key }) as { state: string }
     const ahead = await row<{ n: number }>(db, `SELECT count(*) n FROM queue_entries a JOIN queue_entries b ON b.session_id = a.session_id
@@ -373,12 +396,17 @@ async function bumpClubs(db: DB, memberId: string) {
 
 async function mySummary(db: DB, m: Member, now: number) {
   const clubs = await rows<{ club_id: string; status: string; revoked_at: number | null; player_id: string | null }>(db,
-    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at,
+    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at, c.public_visibility AS board,
         (SELECT title FROM sessions s WHERE s.club_id = c.id AND s.state = 'active') AS live_title,
         (SELECT q.state FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE s.club_id = c.id AND s.state = 'active' AND q.player_id = cm.player_id) AS queue_state
       FROM club_members cm JOIN clubs c ON c.id = cm.club_id LEFT JOIN access_codes ac ON ac.id = cm.access_code_id
      WHERE cm.member_id = ? AND cm.status IN ('approved', 'pending') ORDER BY c.name`, m.id)
-  const mine = clubs.filter(c => c.status === 'pending' || !c.revoked_at).map(c => ({ ...c, revoked_at: undefined }))
+  const mine = await Promise.all(clubs.filter(c => c.status === 'pending' || !c.revoked_at).map(async c => {
+    // the player's rating and winning or losing run in each club, for their own page
+    const p = c.status === 'approved' && c.player_id ? await row<{ current_rating: number }>(db, 'SELECT current_rating FROM players WHERE id = ?', c.player_id) : null
+    const games = p ? await rows<{ won: number }>(db, STREAK_SQL, c.player_id) : []
+    return { ...c, revoked_at: undefined, board: !!(c as { board?: number }).board, rating: p?.current_rating ?? null, streak: streakOf(games.map(g => !!g.won)) }
+  }))
   const ids = mine.filter(c => c.status === 'approved').map(c => c.club_id)
   const upcoming = ids.length ? await rows(db, `SELECT s.id, s.club_id, c.slug, c.name AS club_name, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,
         (SELECT count(*) FROM session_rsvps r WHERE r.session_id = s.id) AS going_count,

@@ -14,7 +14,7 @@ export interface Settings {
   repeat_window: number; near_best_tolerance: number; competitive_tolerance: number; max_bypasses: number
   lookahead: number; skip_weight: number
   min_rank_games: number; k_factor: number; default_target: number
-  rating_beginner: number; rating_intermediate: number; rating_advanced: number
+  rating_beginner: number; rating_novice: number; rating_intermediate: number; rating_advanced: number
 }
 export interface Player {
   id: string; club_id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
@@ -67,7 +67,7 @@ export interface RatingHistory {
 export const DEFAULT_SETTINGS: Omit<Settings, 'club_id'> = {
   skill_weight: 1, partner_weight: 35, opponent_weight: 8, competitive_skill_weight: 1.5, repeat_window: 12,
   near_best_tolerance: 20, competitive_tolerance: 10, max_bypasses: 1, lookahead: 2, skip_weight: 12, min_rank_games: 10, k_factor: 32, default_target: 11,
-  rating_beginner: 1200, rating_intermediate: 1400, rating_advanced: 1600,
+  rating_beginner: 1200, rating_novice: 1300, rating_intermediate: 1400, rating_advanced: 1600,
 }
 
 export const FORMAT_LABEL: Record<MatchFormat, string> = {
@@ -86,4 +86,13 @@ export function phErrorFromMessage(msg: string): PHError {
   const m = /^(PH_[A-Z_]+):\s*(.*)$/s.exec(msg)
   if (m) return new PHError(m[1] as PHError['code'], m[2])
   return new PHError('PH_NETWORK', msg)
+}
+
+/** The four starting levels, easiest first. Beginner is the default for anyone new. */
+export const LEVELS = ['beginner', 'novice', 'intermediate', 'advanced'] as const
+export type PlayLevel = typeof LEVELS[number]
+export const LEVEL_NAMES: Record<PlayLevel, string> = { beginner: 'Beginner', novice: 'Novice', intermediate: 'Intermediate', advanced: 'Advanced' }
+/** The starting rating for a level. Anything unknown counts as Beginner. */
+export function levelRating(s: Pick<Settings, 'rating_beginner' | 'rating_novice' | 'rating_intermediate' | 'rating_advanced'>, level: unknown): number {
+  return level === 'advanced' ? s.rating_advanced : level === 'intermediate' ? s.rating_intermediate : level === 'novice' ? (s.rating_novice ?? 1300) : s.rating_beginner
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Calendar, CalendarDays, Camera, Check, ChevronRight, ShieldCheck, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
+import { Calendar, CalendarDays, Camera, Check, ChevronRight, Monitor, ShieldCheck, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
 import { CourtScene } from '@/components/Court3DLazy'
 import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
 import { useAuth } from '@/lib/session'
@@ -12,6 +12,7 @@ import { useToast } from '@/components/Toast'
 import { AccountForm } from './AccountForm'
 import { AccountShell, endTime, gameTime } from './Shell'
 import { DisplayChoice } from '@/lib/display'
+import { StreakCard, StreakChip } from '@/components/StreakBadge'
 
 export const GENDER_OPTIONS: { value: 'male' | 'female'; label: string }[] = [{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]
 /** Older profiles may hold a value that is no longer offered; those read as not set. */
@@ -42,6 +43,7 @@ export function MePage() {
           <ChevronRight size={18} className="text-mute" aria-hidden />
         </Link>
       )}
+      {me.data.clubs.filter(c => c.streak).slice(0, 2).map(c => <div key={c.club_id} className="mt-4"><StreakCard s={c.streak!} club={me.data!.clubs.length > 1 ? c.name : undefined} /></div>)}
       <MyClubs />
       <Upcoming games={me.data.upcoming} />
       <h2 className="display mb-2 mt-6 text-2xl">Text and colours</h2>
@@ -149,10 +151,12 @@ function MyClubs() {
               <Link to={`/c/${c.slug}`} className="min-w-0 flex-1">
                 <div className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>
                   {c.live_title && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</div>
+                {(c.rating != null || c.streak) && <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">{c.rating != null && <span className="font-semibold tabular-nums text-ink">Rating {c.rating}</span>}{c.streak && <StreakChip s={c.streak} />}</div>}
                 <div className="mt-0.5 truncate text-xs text-mute">
                   {c.status === 'pending' ? 'Waiting for the club to say yes' : c.queue_state ? `You are ${c.queue_state === 'waiting' ? 'in the queue' : c.queue_state === 'playing' ? 'on court' : c.queue_state === 'reserved' ? 'called to a court' : c.queue_state === 'resting' ? 'resting' : 'checked out'}` : c.area ?? 'Member'}
                 </div>
               </Link>
+              {c.board && <Link to={`/c/${c.slug}/board`} aria-label={`Live board for ${c.name}`} title="Live board" className="flex size-10 items-center justify-center rounded-full text-sub hover:bg-ink/5 hover:text-ink"><Monitor size={19} aria-hidden /></Link>}
               {c.status === 'approved' && <Button size="sm" busy={busy === c.slug} onClick={() => open(c.slug)}>Open</Button>}
             </li>
           ))}

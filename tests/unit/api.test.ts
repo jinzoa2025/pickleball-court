@@ -752,6 +752,47 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('GET', `/api/checkin/${key}`)).status).toBe(404)
   })
 
+  it('asks "Is this you?" at the QR code when the club already has the name, and links the old player', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Nikki Baclayo', 'female', 1218], ['Other Person', 'male', 1400]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const key = (await op(owner, 'checkinLink', { session_id: sid })).data.key
+    const t = (await call('POST', '/api/me/signup', { username: 'nikki_b', password: 'pickle-pass-1', display_name: 'nikki baclayo' })).data.token
+    const ask = await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)
+    expect(ask.ok, JSON.stringify(ask)).toBe(true)
+    expect(ask.data.pick.map((p: any) => p.display_name)).toEqual(['Nikki Baclayo'])
+    expect(ask.data.pick[0]).toMatchObject({ id: ids['Nikki Baclayo'], rating: 1218, exact: true })
+    // nothing is made until the person answers
+    expect((await state(owner)).players).toHaveLength(2)
+    // a player whose name does not match is refused
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key, player_id: ids['Other Person'] }, t)).status).toBe(409)
+    const c = await call('POST', '/api/clubs/sunset-smash/checkin', { key, player_id: ids['Nikki Baclayo'] }, t)
+    expect(c.ok, JSON.stringify(c)).toBe(true)
+    expect(c.data.state).toBe('waiting')
+    const s = await state(owner)
+    expect(s.players.filter((p: any) => !p.archived_at)).toHaveLength(2)
+    expect(s.members[0].player_id).toBe(ids['Nikki Baclayo'])
+    expect(s.live.queue.filter((q: any) => q.state !== 'left').map((q: any) => q.player_id)).toEqual([ids['Nikki Baclayo']])
+    // scanning again just says she is here
+    const again = await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)
+    expect(again.data.pick).toBeUndefined()
+    expect((await state(owner)).players).toHaveLength(2)
+  })
+
+  it('makes a new player at the QR code when the person says "I am new", starting at Beginner', async () => {
+    const { owner } = await newClub()
+    await roster(owner, [['Nikki Baclayo', 'female', 1218]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const key = (await op(owner, 'checkinLink', { session_id: sid })).data.key
+    const t = (await call('POST', '/api/me/signup', { username: 'nikki_two', password: 'pickle-pass-1', display_name: 'Nikki Baclayo' })).data.token
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key }, t)).data.pick).toHaveLength(1)
+    const c = await call('POST', '/api/clubs/sunset-smash/checkin', { key, new: true }, t)
+    expect(c.ok, JSON.stringify(c)).toBe(true)
+    const s = await state(owner)
+    expect(s.players).toHaveLength(2)
+    expect(s.players.find((p: any) => p.id === s.members[0].player_id).current_rating).toBe(1200)
+  })
+
   it('schedules games with dates, takes RSVPs up to the limit, and starts or cancels them', async () => {
     const { owner } = await newClub()
     const at = Date.now() + 2 * 864e5

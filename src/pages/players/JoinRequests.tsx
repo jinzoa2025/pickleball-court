@@ -5,7 +5,7 @@ import { useOp } from '@/lib/session'
 import { Avatar, Button } from '@/components/ui'
 import { genderText } from '@/pages/account/MePage'
 
-const LEVEL = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' } as const
+const LEVEL = { beginner: 'Beginner', novice: 'Novice', intermediate: 'Intermediate', advanced: 'Advanced' } as const
 
 /** Players who asked to join with their own account. Saying yes adds them to the roster. */
 export function JoinRequests({ s }: { s: ClubState }) {

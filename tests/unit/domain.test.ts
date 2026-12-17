@@ -377,3 +377,33 @@ describe('Rating rules (elo-2)', () => {
     expect(ratingChange(1400, 1400, false, 24, marginFactor(11, 0, 11))).toBe(-15)
   })
 })
+
+import { nameMatch } from '../../src/domain/names'
+import { streakOf } from '../../src/domain/streak'
+import { levelRating } from '../../src/domain/types'
+describe('Name match at the QR code', () => {
+  it('finds the same name in any order or case', () => {
+    expect(nameMatch('Nikki Baclayo', 'nikki baclayo')).toBe(2)
+    expect(nameMatch('Patan, Chon', 'Chon Patan')).toBe(2)
+    expect(nameMatch('José Cruz', 'Jose Cruz')).toBe(2)
+  })
+  it('finds a close name, and not a different one', () => {
+    expect(nameMatch('Nikki Baclayo', 'Nikki')).toBe(1)
+    expect(nameMatch('Nikki Baclayo', 'Niki Baclayo')).toBe(1)
+    expect(nameMatch('Nikki Baclayo', 'Arnel Laurena')).toBe(0)
+  })
+})
+describe('Streaks and levels', () => {
+  it('counts the run at the end, two or more', () => {
+    expect(streakOf([true, true, true, false])).toEqual({ kind: 'win', count: 3 })
+    expect(streakOf([false, false, true])).toEqual({ kind: 'loss', count: 2 })
+    expect(streakOf([true, false])).toBeNull()
+    expect(streakOf([])).toBeNull()
+  })
+  it('starts new players at Beginner, with Novice between', () => {
+    expect(levelRating(DEFAULT_SETTINGS, undefined)).toBe(1200)
+    expect(levelRating(DEFAULT_SETTINGS, 'novice')).toBe(1300)
+    expect(levelRating(DEFAULT_SETTINGS, 'intermediate')).toBe(1400)
+    expect(levelRating(DEFAULT_SETTINGS, 'advanced')).toBe(1600)
+  })
+})

@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, QrCode, RotateCcw } from 'lucide-react'
+import { ArrowRight, Check, QrCode, RotateCcw, UserPlus } from 'lucide-react'
 import { useMember, type ClubAuthReply } from '@/lib/member'
 import { useAuth } from '@/lib/session'
-import { Button, Spinner } from '@/components/ui'
+import { Avatar, Button, Spinner } from '@/components/ui'
 import { CourtScene } from '@/components/Court3DLazy'
 import { confetti } from '@/components/Confetti'
 import { AccountForm } from './AccountForm'
 import { AccountShell } from './Shell'
 
 interface Done { session: string; state: string; ahead: number; auth: ClubAuthReply }
+interface Match { id: string; display_name: string; rating: number; games: number; exact: boolean }
+interface Pick { pick: Match[]; session: string }
 
 /** Where the check-in QR code leads: sign in once, and you are in the queue. */
 export function CheckinPage() {
@@ -24,13 +26,16 @@ export function CheckinPage() {
   const [done, setDone] = useState<Done | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pick, setPick] = useState<Pick | null>(null)
   const tried = useRef<string | null>(null)
 
-  const go = useCallback(async () => {
+  const go = useCallback(async (as?: { player_id: string } | { new: true }) => {
     setBusy(true); setErr(null)
     try {
-      const r = await call<Done>('POST', `/api/clubs/${encodeURIComponent(slug)}/checkin`, { key })
-      setDone(r); void qc.invalidateQueries({ queryKey: ['me'] })
+      const r = await call<Done | Pick>('POST', `/api/clubs/${encodeURIComponent(slug)}/checkin`, { key, ...as })
+      // the club already has a player with a name like this one: ask before making a new one
+      if ('pick' in r) { setPick(r); return }
+      setPick(null); setDone(r); void qc.invalidateQueries({ queryKey: ['me'] })
       setTimeout(() => confetti({ y: 0.3 }), 250)
       navigator.vibrate?.([30, 40, 30])
     } catch (x) { setErr(x instanceof Error ? x.message : 'Could not check you in.') } finally { setBusy(false) }
@@ -73,10 +78,29 @@ export function CheckinPage() {
           <div className="mb-4 flex items-center gap-3"><QrCode size={28} className="text-lime" aria-hidden /><div><h1 className="display text-[2rem] leading-none">Check in to play</h1><p className="mt-1 text-sm text-sub">Sign in once, then you go straight into the queue.</p></div></div>
           <AccountForm />
         </>
+      ) : pick && !err ? (
+        <div className="rise-in">
+          <p className="eyebrow">{pick.session}</p>
+          <h1 className="display mt-1 text-[2.5rem] leading-none">Is this you?</h1>
+          <p className="mt-2 text-lg text-sub">The club already has {pick.pick.length === 1 ? 'a player' : 'players'} with a name like yours. Pick your name so your games and rating stay together.</p>
+          <ul className="mt-4 space-y-2">
+            {pick.pick.map(p => (
+              <li key={p.id} className="card flex items-center gap-3 p-3.5">
+                <Avatar name={p.display_name} size={44} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-lg font-semibold">{p.display_name}</div>
+                  <div className="text-sm text-mute">Rating {p.rating} · {p.games} {p.games === 1 ? 'game' : 'games'}</div>
+                </div>
+                <Button busy={busy} onClick={() => void go({ player_id: p.id })}><Check size={18} />That's me</Button>
+              </li>
+            ))}
+          </ul>
+          <Button variant="secondary" size="lg" className="mt-4 w-full" disabled={busy} onClick={() => void go({ new: true })}><UserPlus size={18} />No, I'm new here</Button>
+        </div>
       ) : busy ? <Spinner label="Checking you in" /> : err ? (
         <div className="card space-y-3 p-4 text-center">
           <p className="text-sm text-err" role="alert">{err}</p>
-          <Button variant="secondary" onClick={() => void go()}><RotateCcw size={16} />Try again</Button>
+          <Button variant="secondary" onClick={() => { setPick(null); void go() }}><RotateCcw size={16} />Try again</Button>
         </div>
       ) : <Spinner label="Checking you in" />}
     </AccountShell>

@@ -1,3 +1,4 @@
+import type { Streak } from '@/domain/streak'
 /** Shapes the API returns (times are epoch milliseconds), plus adapters to the domain types used by stats. */
 import type { CompetitionMode, Explanation, Gender, Match, MatchFormat, MatchPlayer, Player, QueueState, RatingHistory, Role, Settings, Team } from '@/domain/types'
 import type { Result } from '@/domain/stats'
@@ -37,7 +38,7 @@ export interface ClubState {
   club: { id: string; name: string; slug: string; timezone: string; public_visibility: boolean; created_at: number
     listed: boolean; area: string | null; about: string | null; join_policy: 'request' | 'open' }
   settings: Omit<Settings, 'club_id'>
-  me: { role: Role; label: string; code_id: string; player_id: string | null }
+  me: { role: Role; label: string; code_id: string; player_id: string | null; streak?: Streak | null }
   schedule: ScheduledGame[]; join_requests: JoinRequest[]; members: ClubMember[]
   players: PlayerRow[]; courts: CourtRow[]; sessions: SessionRow[]
   live: null | {
@@ -55,7 +56,7 @@ export interface ScheduledGame {
   going: { name: string; player_id: string | null }[]; going_count: number; i_am_going: boolean
 }
 export type MemberGender = 'male' | 'female' | 'lgbt' | 'unspecified'
-export type Level = 'beginner' | 'intermediate' | 'advanced'
+export type Level = 'beginner' | 'novice' | 'intermediate' | 'advanced'
 export interface JoinRequest { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null; message: string | null; requested_at: number; claim_id?: string | null; claim_name?: string | null; claim_rating?: number | null }
 export interface ClubMember { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; player_id: string | null; photo_key: string | null; decided_at: number | null; signed_out?: number }
 export interface Results { matches: MatchRow[]; match_players: MatchPlayerRow[]; rating_history: (Omit<RatingHistory, 'created_at' | 'club_id'> & { created_at: number; note?: string | null })[] }

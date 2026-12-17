@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown } from 'lucide-react'
+import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown, Monitor } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
 import { can, useAuth, useClub } from '@/lib/session'
@@ -32,6 +32,9 @@ export function Layout() {
   // the site owner gets Site admin in the menu, so it is never hidden away
   const owner = !!useMe().data?.site_admin
   const live = !!club.data?.live
+  // the big-screen board: open for everyone once the club turns it on; admins see where to turn it on
+  const boardOn = !!club.data?.club.public_visibility
+  const boardTo = boardOn && club.data ? `/c/${club.data.club.slug}/board` : can(auth?.role, 'admin') ? '/settings' : null
   const name = club.data?.club.name ?? auth?.club.name ?? 'PickleHub'
   // owners and admins get a Club admin tab next to Settings
   const nav = can(auth?.role, 'admin') ? [...NAV.slice(0, 4), ADMIN, NAV[4]] : NAV
@@ -51,6 +54,7 @@ export function Layout() {
           ))}
         </nav>
         <div className="mt-6 flex flex-col gap-1 border-t border-line pt-4">
+          {boardTo && <Link to={boardTo} className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Monitor size={19} aria-hidden />Live board{!boardOn && <span className="ml-auto text-[0.6875rem] text-mute">Off</span>}</Link>}
           <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
           <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
           {owner && <Link to="/site" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-semibold text-lime hover:bg-lime/10"><Crown size={19} aria-hidden />Site admin</Link>}
@@ -68,6 +72,7 @@ export function Layout() {
             <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{name}</span>
             {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
             {owner && <Link to="/site" aria-label="Site admin" className="flex h-9 items-center gap-1 rounded-full bg-lime/12 px-2.5 text-xs font-semibold text-lime"><Crown size={16} aria-hidden />Site admin</Link>}
+            {boardOn && boardTo && <Link to={boardTo} aria-label="Live board" className="flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><Monitor size={20} /></Link>}
             <Link to="/me" aria-label="My profile" className="-mr-2 flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><UserRound size={21} /></Link>
           </div>
         </header>

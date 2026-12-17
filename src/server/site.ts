@@ -92,7 +92,7 @@ export async function handleSite(req: Request, db: DB, path: string, now: number
     if (await row(db, 'SELECT 1 FROM members WHERE username = ?', u)) throw err('PH_CONFLICT', 'That username is taken.')
     const { hash, salt } = await hashPassword(pw)
     const id = newId()
-    await db.batch([st(db, 'INSERT INTO members (id, username, display_name, pass_hash, pass_salt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, u, name, hash, salt, now, now)])
+    await db.batch([st(db, "INSERT INTO members (id, username, display_name, pass_hash, pass_salt, level, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'beginner', ?, ?)", id, u, name, hash, salt, now, now)])
     return { data: { id, username: u, display_name: name }, status: 201 }
   }
 

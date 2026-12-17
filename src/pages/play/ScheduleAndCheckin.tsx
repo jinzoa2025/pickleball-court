@@ -7,6 +7,7 @@ import { useMember } from '@/lib/member'
 import { can, useAuth, useOp } from '@/lib/session'
 import { Avatar, Button, Field, Input, Segmented, Select, Sheet } from '@/components/ui'
 import { useToast } from '@/components/Toast'
+import { StreakChip } from '@/components/StreakBadge'
 import { MODE_LABEL, FORMAT_LABEL, type CompetitionMode, type MatchFormat } from '@/domain/types'
 
 const fmt = (ms: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms)
@@ -201,6 +202,7 @@ export function MyQueueCard({ s, byId }: { s: ClubState; byId: Map<string, Playe
           {!q ? 'Not checked in. Scan the QR code at the courts.' : q.state === 'waiting' ? (place === 1 ? 'Next in line' : `Number ${place} in the queue`)
             : q.state === 'reserved' ? 'You are called to a court' : q.state === 'playing' ? 'On court now' : 'Resting'}
         </div>
+        {s.me.streak && <div className="mt-1"><StreakChip s={s.me.streak} /></div>}
       </div>
       {q?.state === 'waiting' && <Button size="sm" variant="secondary" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: true }, { success: 'Resting. Tap Back in when you are ready.' })}><Pause size={14} />Rest</Button>}
       {q?.state === 'resting' && <Button size="sm" busy={pendingName === 'setResting'} onClick={() => run('setResting', { ...args, resting: false }, { success: 'You are back in the queue.' })}><PlayIcon size={14} />Back in</Button>}

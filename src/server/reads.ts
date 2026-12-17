@@ -2,6 +2,7 @@ import type { Ctx } from './ops'
 import { clubSettings, newsOf, requireRole } from './ops'
 import type { DB, Stmt } from './db'
 import { err, idArg, parse, row, rows, st } from './util'
+import { STREAK_SQL, streakOf } from '../domain/streak'
 
 const RANKED_ADMIN = (ctx: Ctx) => ctx.role === 'owner' || ctx.role === 'admin'
 
@@ -29,7 +30,8 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
       FROM sessions WHERE club_id = ? AND state = 'draft' AND scheduled_at > ? ORDER BY scheduled_at LIMIT 40`, ctx.clubId, now - 12 * 3_600_000),
     rsvps: st(db, `SELECT r.session_id, r.member_id, m.display_name, cm.player_id FROM session_rsvps r JOIN members m ON m.id = r.member_id
        LEFT JOIN club_members cm ON cm.club_id = r.club_id AND cm.member_id = r.member_id WHERE r.club_id = ? ORDER BY r.created_at`, ctx.clubId),
-    ...(ctx.playerId ? { myMember: st(db, "SELECT member_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", ctx.clubId, ctx.playerId) } : {}),
+    ...(ctx.playerId ? { myMember: st(db, "SELECT member_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", ctx.clubId, ctx.playerId),
+      myGames: st(db, STREAK_SQL, ctx.playerId) } : {}),
     ...(admin ? {
       joinRequests: st(db, `SELECT cm.id, cm.status, cm.message, cm.requested_at, m.display_name, m.username, m.area, m.gender, m.level, ph.photo_key,
           CASE WHEN p.member_id IS NULL THEN p.id END AS claim_id, CASE WHEN p.member_id IS NULL THEN p.display_name END AS claim_name,
@@ -75,7 +77,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     club: { ...club, public_visibility: !!club.public_visibility, listed: !!club.listed, settings: undefined },
     settings: clubSettings(club),
     announcements: newsOf(club),
-    me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null },
+    me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null, streak: r.myGames ? streakOf(r.myGames.map(x => !!x.won)) : null },
     schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
     players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),
     courts: r.courts, sessions: r.sessions, live, seq: club.write_seq as number, server_time: now,
