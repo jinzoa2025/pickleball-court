@@ -43,12 +43,13 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
             </ul>
             <p className="mt-3 text-sm font-semibold">Examples for a regular player</p>
             <ul className="mt-1.5 space-y-1.5">
-              <li className={row}><span>Even teams, win 11 to 9</span><b className="tnum text-lime">+{even}</b></li>
-              <li className={row}><span>Even teams, win 11 to 2</span><b className="tnum text-lime">+{evenBig}</b></li>
+              <li className={row}><span>Teams with about the same rating, win 11 to 9</span><b className="tnum text-lime">+{even}</b></li>
+              <li className={row}><span>Teams with about the same rating, win 11 to 2</span><b className="tnum text-lime">+{evenBig}</b></li>
               <li className={row}><span>Beat a stronger team, 11 to 9</span><b className="tnum text-lime">+{upset}</b></li>
               <li className={row}><span>Beat a weaker team, 11 to 9</span><b className="tnum text-lime">+{easy}</b></li>
-              <li className={row}><span>New player, even teams, 11 to 9</span><b className="tnum text-lime">+{newEven}</b></li>
+              <li className={row}><span>New player, teams with about the same rating, 11 to 9</span><b className="tnum text-lime">+{newEven}</b></li>
             </ul>
+            <p className="mt-3 rounded-xl bg-lime/10 px-3 py-2 text-sm text-ink">Why only +{easy} for beating a weaker team? Your team was expected to win, so the win earns only a few points. If you lose to that team, you lose more points.</p>
             <p className="mt-2 text-sm text-mute">The stronger and weaker examples use teams 200 points apart. A loss takes away points the same way. Partners can get different points when one of them is still new. One game can move a rating by at most {most} points.</p>
           </section>
 
