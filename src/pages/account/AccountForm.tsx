@@ -13,9 +13,9 @@ export function usernameFrom(name: string) {
 }
 
 /** Sign in, or make a player account, in one small form. New players type their name first and get a username made for them. */
-export function AccountForm({ intro, onDone }: { intro?: string; onDone?: () => void }) {
+export function AccountForm({ intro, onDone, start = 'new' }: { intro?: string; onDone?: () => void; start?: 'new' | 'in' }) {
   const { signIn, signUp } = useMember()
-  const [mode, setMode] = useState<'new' | 'in'>('new')
+  const [mode, setMode] = useState<'new' | 'in'>(start)
   const [username, setUsername] = useState('')
   const [ownUsername, setOwnUsername] = useState(false)
   const [name, setName] = useState('')

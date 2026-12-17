@@ -27,7 +27,7 @@ export function SitePage() {
     <AccountShell back={{ to: '/me', label: 'Me' }}>
       <p className="eyebrow flex items-center gap-1.5"><ShieldCheck size={14} aria-hidden />Site owner</p>
       <h1 className="display mb-4 mt-1 text-[2.25rem]">Site admin</h1>
-      <AccountForm intro="Sign in with the site owner's account to see every club and account. Tap I have an account first." />
+      <AccountForm start="in" intro="Sign in as @christianb, the site owner's account, to see every club and account." />
     </AccountShell>
   )
   if (me.isLoading) return <AccountShell back={{ to: '/me', label: 'Me' }}><Spinner /></AccountShell>
