@@ -1,3 +1,4 @@
+import { AccountForm } from './AccountForm'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -22,7 +23,13 @@ export function SitePage() {
   const { call, member } = useMember()
   const site = useQuery({ queryKey: ['site'], queryFn: () => call<Site>('GET', '/api/site'), enabled: !!me.data?.site_admin })
   const [tab, setTab] = useState<'clubs' | 'accounts'>('clubs')
-  if (!member) return <AccountShell back={{ to: '/me', label: 'Me' }}><Empty title="Sign in first" body="Sign in to your player account to open Site admin." /></AccountShell>
+  if (!member) return (
+    <AccountShell back={{ to: '/me', label: 'Me' }}>
+      <p className="eyebrow flex items-center gap-1.5"><ShieldCheck size={14} aria-hidden />Site owner</p>
+      <h1 className="display mb-4 mt-1 text-[2.25rem]">Site admin</h1>
+      <AccountForm intro="Sign in with the site owner's account to see every club and account. Tap I have an account first." />
+    </AccountShell>
+  )
   if (me.isLoading) return <AccountShell back={{ to: '/me', label: 'Me' }}><Spinner /></AccountShell>
   if (!me.data?.site_admin) return <AccountShell back={{ to: '/me', label: 'Me' }}><Empty title="Not for this account" body="Only the site owner can open this page." /></AccountShell>
   const d = site.data

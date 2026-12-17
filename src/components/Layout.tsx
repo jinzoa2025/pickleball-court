@@ -1,9 +1,10 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search } from 'lucide-react'
+import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
 import { can, useAuth, useClub } from '@/lib/session'
 import { UpdatePrompt } from './UpdatePrompt'
+import { useMe } from '@/lib/member'
 
 const NAV = [
   { to: '/play', label: 'Play', icon: Zap },
@@ -28,6 +29,8 @@ export function Layout() {
   const { auth } = useAuth()
   const club = useClub()
   const online = useOnline()
+  // the site owner gets Site admin in the menu, so it is never hidden away
+  const owner = !!useMe().data?.site_admin
   const live = !!club.data?.live
   const name = club.data?.club.name ?? auth?.club.name ?? 'PickleHub'
   // owners and admins get a Club admin tab next to Settings
@@ -50,6 +53,7 @@ export function Layout() {
         <div className="mt-6 flex flex-col gap-1 border-t border-line pt-4">
           <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
           <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
+          {owner && <Link to="/site" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-semibold text-lime hover:bg-lime/10"><Crown size={19} aria-hidden />Site admin</Link>}
         </div>
         <div className="mt-auto px-2 text-xs text-mute">
           <div className="truncate text-sub">{name}</div>
@@ -63,6 +67,7 @@ export function Layout() {
             <Logo size={28} />
             <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{name}</span>
             {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
+            {owner && <Link to="/site" aria-label="Site admin" className="flex h-9 items-center gap-1 rounded-full bg-lime/12 px-2.5 text-xs font-semibold text-lime"><Crown size={16} aria-hidden />Site admin</Link>}
             <Link to="/me" aria-label="My profile" className="-mr-2 flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><UserRound size={21} /></Link>
           </div>
         </header>
