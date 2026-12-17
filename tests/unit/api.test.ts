@@ -184,7 +184,8 @@ describe('a full open play session', () => {
     const fin = await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v, request_id: 'finalize-1' })
     expect(fin.ok).toBe(true)
     expect(fin.data.winning_team).toBe('A')
-    expect(fin.data.changes.map((c: any) => Math.abs(c.delta))).toEqual([16, 16, 16, 16])
+    // new players, 11-5: 40 x 0.97 x 0.5 = 19
+    expect(fin.data.changes.map((c: any) => Math.abs(c.delta))).toEqual([19, 19, 19, 19])
     expect(fin.data.changes.reduce((s: number, c: any) => s + c.delta, 0)).toBe(0)
     expect((await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v, request_id: 'finalize-1' })).data).toEqual(fin.data)
 
@@ -306,7 +307,7 @@ describe('formats and ratings', () => {
     const g = (await state(owner)).players.reduce((m: any, p: any) => ({ ...m, [p.id]: p.gender }), {})
     for (const t of [ok.data.team_a, ok.data.team_b]) expect(t.map((i: string) => g[i]).sort()).toEqual(['female', 'male'])
   })
-  it('gives the underdogs +24 for an upset and leaves casual games unrated', async () => {
+  it('gives new underdogs +38 for an 11-0 upset and leaves casual games unrated', async () => {
     const { owner } = await newClub()
     const ids = await roster(owner, [['L1', 'male', 1500], ['L2', 'male', 1500], ['H1', 'male', 1700], ['H2', 'male', 1700]])
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
@@ -317,7 +318,7 @@ describe('formats and ratings', () => {
     let v = 0
     for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
     const f = await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })
-    expect(Object.fromEntries(f.data.changes.map((c: any) => [c.player_id, c.delta]))).toEqual({ [ids.L1]: 24, [ids.L2]: 24, [ids.H1]: -24, [ids.H2]: -24 })
+    expect(Object.fromEntries(f.data.changes.map((c: any) => [c.player_id, c.delta]))).toEqual({ [ids.L1]: 38, [ids.L2]: 38, [ids.H1]: -38, [ids.H2]: -38 })
 
     const p2 = await op(owner, 'generateProposal', { session_id: sid })
     const m2 = await op(owner, 'assignMatch', { proposal_id: p2.data.id, session_court_id: court, ranked: false })
@@ -327,6 +328,26 @@ describe('formats and ratings', () => {
     expect(f2.data.changes.every((c: any) => c.delta === 0)).toBe(true)
     const audit = await call('GET', '/api/audit', undefined, owner)
     expect(audit.data.some((x: any) => x.action === 'match.assign_manual' && JSON.parse(x.details).reason === 'Grudge match')).toBe(true)
+  })
+  it('moves a settled player slower than a new partner in the same game', async () => {
+    const { owner } = await newClub()
+    expect((await op(owner, 'updateSettings', { settings: { min_rank_games: 1 } })).ok).toBe(true)
+    const ids = await roster(owner, [['S1', 'male', 1400], ['S2', 'male', 1400], ['S3', 'male', 1400], ['S4', 'male', 1400], ['N1', 'male', 1400]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of Object.values(ids)) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const play = async (a: string[], b: string[]) => {
+      const p = await op(owner, 'manualProposal', { session_id: sid, team_a: a, team_b: b, reason: 'Test game' })
+      const m = await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })
+      let v = 0
+      for (let i = 0; i < 9; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'B', delta: 1, expected_version: v })).data.version
+      for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
+      return (await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })).data
+    }
+    await play([ids.S1, ids.S2], [ids.S3, ids.S4])
+    const f = await play([ids.S1, ids.N1], [ids.S3, ids.S4])
+    const d = Object.fromEntries(f.changes.map((c: any) => [c.player_id, c.delta]))
+    expect(Math.abs(d[ids.N1])).toBeGreaterThan(Math.abs(d[ids.S1]))
   })
   it('records admin rating changes with a reason, but not during a match', async () => {
     const { owner } = await newClub()

@@ -1,6 +1,6 @@
 import { courtState } from '@/pages/PublicBoard'
 import { describe, expect, it } from 'vitest'
-import { eloDelta, divisionOf, expectedScore } from '@/domain/elo'
+import { eloDelta, divisionOf, expectedScore, marginFactor, playerK, ratingChange } from '@/domain/elo'
 import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
 import { bypassedIds, pickQuartet, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '@/domain/matchmaking'
 import { mulberry32 } from '@/domain/rng'
@@ -355,5 +355,25 @@ describe('Re-draw names', () => {
     const r = redrawQuartet([...men, ...women], 'mixed', 1, 3)!
     expect(r.ids.filter(id => id.startsWith('m'))).toHaveLength(2)
     expect(r.ids.filter(id => id.startsWith('w'))).toHaveLength(2)
+  })
+})
+
+describe('Rating rules (elo-2)', () => {
+  it('counts the score gap with a cap', () => {
+    expect(marginFactor(11, 9, 11)).toBe(0.75)
+    expect(marginFactor(13, 11, 11)).toBe(0.75)
+    expect(marginFactor(11, 0, 11)).toBe(1.25)
+    expect(marginFactor(21, 0, 21)).toBe(1.25)
+    expect(marginFactor(11, 4, 11)).toBeCloseTo(1.028, 2)
+  })
+  it('moves new players faster and settled players steadier', () => {
+    expect(playerK(32, 0, 10)).toBe(40)
+    expect(playerK(32, 9, 10)).toBe(40)
+    expect(playerK(32, 10, 10)).toBe(24)
+  })
+  it('gives a settled player +9 for a close even win and +15 for a shutout', () => {
+    expect(ratingChange(1400, 1400, true, 24, marginFactor(11, 9, 11))).toBe(9)
+    expect(ratingChange(1400, 1400, true, 24, marginFactor(11, 0, 11))).toBe(15)
+    expect(ratingChange(1400, 1400, false, 24, marginFactor(11, 0, 11))).toBe(-15)
   })
 })

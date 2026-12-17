@@ -158,7 +158,7 @@ const KNOBS: { key: string; label: string; hint: string; step?: number }[] = [
   { key: 'lookahead', label: 'Look further down the queue', hint: 'Extra players the draw may consider to mix groups. 0 keeps strict order.' },
   { key: 'max_bypasses', label: 'Most times a player can wait extra', hint: 'After this many, they must play next.' },
   { key: 'min_rank_games', label: 'Games before ranking', hint: 'Players are provisional until then.' },
-  { key: 'k_factor', label: 'Rating speed (K)', hint: 'How much one game moves a rating. 32 is standard.' },
+  { key: 'k_factor', label: 'Rating speed (K)', hint: 'How much one game moves a rating. 32 is standard. New players move 25% faster, and regulars 25% slower.' },
 ]
 function MatchmakingCard() {
   const s = useClub().data!

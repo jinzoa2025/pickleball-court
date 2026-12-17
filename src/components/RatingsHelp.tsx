@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, HelpCircle } from 'lucide-react'
-import { DIVISIONS, eloDelta } from '@/domain/elo'
+import { DIVISIONS, marginFactor, playerK, ratingChange } from '@/domain/elo'
 import { useClub } from '@/lib/session'
 import { Button, DivisionBadge, Sheet } from './ui'
 
@@ -11,9 +11,15 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
   const s = club.data?.settings
   const k = s?.k_factor ?? 32
   const min = s?.min_rank_games ?? 10
-  const even = eloDelta(1400, 1400, true, k)
-  const upset = eloDelta(1300, 1500, true, k)
-  const easy = eloDelta(1500, 1300, true, k)
+  const steady = playerK(k, min, min), fresh = playerK(k, 0, min)
+  const close = marginFactor(11, 9, 11), big = marginFactor(11, 2, 11)
+  const even = ratingChange(1400, 1400, true, steady, close)
+  const evenBig = ratingChange(1400, 1400, true, steady, big)
+  const upset = ratingChange(1300, 1500, true, steady, close)
+  const easy = ratingChange(1500, 1300, true, steady, close)
+  const newEven = ratingChange(1400, 1400, true, fresh, close)
+  const most = Math.round(fresh * 1.25)
+  const row = 'flex items-center justify-between gap-3 rounded-[var(--radius-btn)] bg-ink/5 px-3 py-2'
   return (
     <>
       {variant === 'card' ? (
@@ -29,13 +35,21 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
 
           <section>
             <h3 className="mb-1 font-bold">How many points?</h3>
-            <p className="text-sub">Before the game, the app adds up each team's ratings and compares them. The winners gain points, and the losers lose the same number.</p>
-            <ul className="mt-2 space-y-1.5">
-              <li className="flex items-center justify-between gap-3 rounded-[var(--radius-btn)] bg-ink/5 px-3 py-2"><span>Two even teams</span><b className="tnum text-lime">+{even}</b></li>
-              <li className="flex items-center justify-between gap-3 rounded-[var(--radius-btn)] bg-ink/5 px-3 py-2"><span>You beat a stronger team</span><b className="tnum text-lime">+{upset}</b></li>
-              <li className="flex items-center justify-between gap-3 rounded-[var(--radius-btn)] bg-ink/5 px-3 py-2"><span>You beat a weaker team</span><b className="tnum text-lime">+{easy}</b></li>
+            <p className="text-sub">Three things decide it. Who you played, how big the win was, and how many ranked games you have played.</p>
+            <ul className="mt-2 space-y-1.5 text-sub">
+              <li><b className="text-ink">Who you played.</b> The app compares the two teams' average ratings. Beating a stronger team gives more points. Losing to a weaker team costs more.</li>
+              <li><b className="text-ink">The score gap.</b> A bigger win moves more points, up to a limit. An 11 to 9 win counts a bit less, and a shutout counts a bit more.</li>
+              <li><b className="text-ink">New players.</b> For their first {min} ranked games, ratings move faster so new players reach their real level sooner. After that, ratings move more steadily.</li>
             </ul>
-            <p className="mt-2 text-sm text-mute">The examples use teams 200 points apart. The most a game can give is {k} points. The final score, like 11-3 or 12-10, does not change the points.</p>
+            <p className="mt-3 text-sm font-semibold">Examples for a regular player</p>
+            <ul className="mt-1.5 space-y-1.5">
+              <li className={row}><span>Even teams, win 11 to 9</span><b className="tnum text-lime">+{even}</b></li>
+              <li className={row}><span>Even teams, win 11 to 2</span><b className="tnum text-lime">+{evenBig}</b></li>
+              <li className={row}><span>Beat a stronger team, 11 to 9</span><b className="tnum text-lime">+{upset}</b></li>
+              <li className={row}><span>Beat a weaker team, 11 to 9</span><b className="tnum text-lime">+{easy}</b></li>
+              <li className={row}><span>New player, even teams, 11 to 9</span><b className="tnum text-lime">+{newEven}</b></li>
+            </ul>
+            <p className="mt-2 text-sm text-mute">The stronger and weaker examples use teams 200 points apart. A loss takes away points the same way. Partners can get different points when one of them is still new. One game can move a rating by at most {most} points.</p>
           </section>
 
           <section>

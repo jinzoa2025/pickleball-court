@@ -6,7 +6,7 @@
  */
 import { DEFAULT_SETTINGS, FORMAT_LABEL, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
 import { bypassedIds, formatFits, priorityOrder, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
-import { clampRating, eloDelta } from '../domain/elo'
+import { clampRating, marginFactor, playerK, ratingChange } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
 import { newSeed } from '../domain/rng'
@@ -1188,7 +1188,14 @@ export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
     const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; wait_seconds: number }>(ctx.db, 'SELECT id, player_id, team, rating_before, wait_seconds FROM match_players WHERE match_id = ? AND active = 1', id)
     const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
     const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / 2
-    const dA = m.ranked ? eloDelta(avg('A'), avg('B'), winner === 'A', cfg.k_factor) : 0
+    // rating speed per player: faster for new players, steadier after; a bigger score gap moves more
+    const played = new Map((m.ranked ? await rows<{ player_id: string; n: number }>(ctx.db, `SELECT mp.player_id, count(*) n FROM match_players mp JOIN matches mm ON mm.id = mp.match_id
+      WHERE mm.club_id = ? AND mm.status = 'completed' AND mm.ranked = 1 AND mp.player_id IN (${mps.map(() => '?').join(',')}) GROUP BY mp.player_id`, club.id, ...mps.map(x => x.player_id)) : []).map(r => [r.player_id, r.n]))
+    const gap = marginFactor(Math.max(m.score_a, m.score_b), Math.min(m.score_a, m.score_b), m.target_points)
+    const change = (x: { player_id: string; team: Team }) => {
+      const other: Team = x.team === 'A' ? 'B' : 'A'
+      return ratingChange(avg(x.team), avg(other), x.team === winner, playerK(cfg.k_factor, played.get(x.player_id) ?? 0, cfg.min_rank_games), gap)
+    }
     const now = ctx.now()
     const stmts: Stmt[] = [st(ctx.db, "UPDATE matches SET status = 'completed', winning_team = ?, ended_at = ?, version = version + 1 WHERE id = ?", winner, now, id)]
     const changes: { player_id: string; before: number; delta: number; after: number }[] = []
@@ -1196,7 +1203,7 @@ export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
     const order = [...mps].sort((x, y) => Number(y.team === winner) - Number(x.team === winner) || (x.player_id < y.player_id ? -1 : 1))
     order.forEach((x, i) => {
       const before = cur.get(x.player_id) ?? x.rating_before
-      const d = m.ranked ? (x.team === 'A' ? dA : -dA) : 0
+      const d = m.ranked ? change(x) : 0
       const after = clampRating(before + d)
       changes.push({ player_id: x.player_id, before, delta: after - before, after })
       stmts.push(st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, active = 0 WHERE id = ?', after, after - before, x.id))
