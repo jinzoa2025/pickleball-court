@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown, Monitor } from 'lucide-react'
+import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown, Monitor, MessageCircle } from 'lucide-react'
+import { useChatUnread } from '@/lib/chat'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
 import { can, useAuth, useClub } from '@/lib/session'
@@ -14,6 +15,7 @@ const NAV = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 const ADMIN = { to: '/admin', label: 'Admin', icon: ShieldCheck }
+const CHAT = { to: '/chat', label: 'Chat', icon: MessageCircle }
 
 export function useOnline() {
   const [on, setOn] = useState(navigator.onLine)
@@ -40,14 +42,20 @@ export function Layout() {
   const nav = can(auth?.role, 'admin') ? [...NAV.slice(0, 4), ADMIN, NAV[4]] : NAV
   // people waiting for a yes show as a number on the Admin tab, so nobody is left waiting
   const asking = can(auth?.role, 'admin') ? club.data?.join_requests.length ?? 0 : 0
+  // the chat sits in the side menu on big screens and as an icon in the top bar on phones
+  const chatOn = club.data?.settings.chat_on !== 0
+  const unread = useChatUnread()
+  const side = chatOn ? [nav[0], CHAT, ...nav.slice(1)] : nav
+  const dot = <span className="chat-dot size-2 rounded-full bg-lime" aria-label="New messages" />
   const badge = (to: string) => to === '/admin' && asking > 0
-    ? <span className="tnum ml-auto rounded-full bg-lime px-1.5 text-[0.75rem] font-bold leading-5 text-on-lime" aria-label={`${asking} want to join`}>{asking}</span> : null
+    ? <span className="tnum ml-auto rounded-full bg-lime px-1.5 text-[0.75rem] font-bold leading-5 text-on-lime" aria-label={`${asking} want to join`}>{asking}</span>
+    : to === '/chat' && unread ? <span className="ml-auto">{dot}</span> : null
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="side-nav sticky top-0 hidden h-dvh flex-col border-r border-line bg-nav px-3 py-5 lg:flex">
         <div className="mb-7 flex items-center gap-2.5 px-2"><Logo size={34} /><span className="display text-[1.375rem] text-ink">PickleHub</span></div>
         <nav aria-label="Main" className="flex flex-col gap-1">
-          {nav.map(({ to, label, icon: I }) => (
+          {side.map(({ to, label, icon: I }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium transition ${isActive ? 'bg-elev text-lime shadow-[var(--shadow-glow)]' : 'text-sub hover:bg-ink/5 hover:text-ink'}`}>
               <I size={19} aria-hidden />{label}{badge(to)}
             </NavLink>
@@ -72,6 +80,7 @@ export function Layout() {
             <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{name}</span>
             {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
             {owner && <Link to="/site" aria-label="Site admin" className="flex h-9 items-center gap-1 rounded-full bg-lime/12 px-2.5 text-xs font-semibold text-lime"><Crown size={16} aria-hidden />Site admin</Link>}
+            {chatOn && <Link to="/chat" aria-label={unread ? 'Club chat, new messages' : 'Club chat'} className="relative flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><MessageCircle size={21} />{unread && <span className="absolute right-2 top-2">{dot}</span>}</Link>}
             {boardOn && boardTo && <Link to={boardTo} aria-label="Live board" className="flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><Monitor size={20} /></Link>}
             <Link to="/me" aria-label="My profile" className="-mr-2 flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><UserRound size={21} /></Link>
           </div>

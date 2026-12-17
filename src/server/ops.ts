@@ -177,6 +177,7 @@ const SETTING_LIMITS: Record<string, [number, number, boolean]> = {
   repeat_window: [0, 100, true], near_best_tolerance: [0, 500, false], competitive_tolerance: [0, 500, false], max_bypasses: [0, 10, true],
   lookahead: [0, 6, true], skip_weight: [0, 500, false], min_rank_games: [0, 100, true], k_factor: [1, 100, true], default_target: [11, 21, true],
   rating_beginner: [100, 3500, true], rating_novice: [100, 3500, true], rating_intermediate: [100, 3500, true], rating_advanced: [100, 3500, true],
+  player_scoring: [0, 1, true], chat_on: [0, 1, true],
 }
 export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
   requireRole(ctx, 'admin')
@@ -709,7 +710,7 @@ export async function decideJoin(ctx: Ctx, a: Record<string, unknown>) {
   const id = idArg(a.id, 'Request'), approve = bool(a.approve, 'Approve')
   return mutate(ctx, 'decideJoin', null, async club => {
     const r = await row<LinkRow & MemberRow & { member_id: string }>(ctx.db,
-      'SELECT cm.id, cm.status, cm.player_id, cm.access_code_id, cm.member_id, m.display_name, m.gender, m.level FROM club_members cm JOIN members m ON m.id = cm.member_id WHERE cm.id = ? AND cm.club_id = ?', id, club.id)
+      'SELECT cm.id, cm.status, cm.player_id, cm.access_code_id, cm.member_id, m.display_name, m.gender, coalesce(m.play_level, m.level) AS level FROM club_members cm JOIN members m ON m.id = cm.member_id WHERE cm.id = ? AND cm.club_id = ?', id, club.id)
     if (!r) throw err('PH_NOT_FOUND', 'Request not found.')
     if (r.status !== 'pending') throw err('PH_CONFLICT', 'This request was already answered.')
     if (!approve) return { stmts: [st(ctx.db, "UPDATE club_members SET status = 'declined', decided_at = ?, decided_by = ? WHERE id = ?", ctx.now(), ctx.actorLabel, id), audit(ctx, 'member.decline', id, { name: r.display_name })], result: { id, status: 'declined' as string, player_id: null as string | null } }
@@ -1090,10 +1091,10 @@ function serveMap(s: { config: string }): Record<string, unknown> {
 
 /** Who serves. "lost": the serving team lost the rally (second server or side out). "set": pick the server by hand. "off"/"on": rally scoring. */
 export async function setServe(ctx: Ctx, a: Record<string, unknown>) {
-  requireRole(ctx, 'scorer')
   const id = idArg(a.match_id, 'Match'), action = oneOf(a.action, 'Action', ['lost', 'set', 'off', 'on'] as const)
   const expected = int(a.expected_version, 'Version', 0, 1e9)
-  return mutate(ctx, 'setServe', requestId(a.request_id), async () => {
+  return mutate(ctx, 'setServe', requestId(a.request_id), async club => {
+    await scoreAccess(ctx, club, id)
     const m = await liveMatch(ctx, id)
     if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. It has been refreshed.')
     const s = await getSession(ctx, m.session_id)
@@ -1158,12 +1159,29 @@ export async function swapPlayer(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/**
+ * Who may keep score on a live game. Scorers and admins always can.
+ * A player can too when the club allows player scoring and the player is in this game.
+ * Returns the player's team, or null for staff.
+ */
+async function scoreAccess(ctx: Ctx, club: ClubRow, matchId: string): Promise<Team | null> {
+  if (RANK[ctx.role] >= RANK.scorer) return null
+  const t = await myTeam(ctx, club, matchId)
+  if (!t) throw err('PH_FORBIDDEN', 'Only the players in this game, or a scorer, can keep its score.')
+  return t
+}
+async function myTeam(ctx: Ctx, club: ClubRow, matchId: string): Promise<Team | null> {
+  if (!ctx.playerId || !clubSettings(club).player_scoring) return null
+  const mp = await row<{ team: Team }>(ctx.db, 'SELECT team FROM match_players WHERE match_id = ? AND player_id = ? AND active = 1', matchId, ctx.playerId)
+  return mp?.team ?? null
+}
+
 export async function recordScore(ctx: Ctx, a: Record<string, unknown>) {
-  requireRole(ctx, 'scorer')
   const id = idArg(a.match_id, 'Match'), team = oneOf(a.team, 'Team', ['A', 'B'] as const)
   const delta = a.delta === -1 ? -1 : a.delta === 1 ? 1 : (() => { throw err('PH_INVALID', 'Delta must be 1 or -1.') })()
   const expected = int(a.expected_version, 'Version', 0, 1e9)
   return mutate(ctx, 'recordScore', requestId(a.request_id), async club => {
+    await scoreAccess(ctx, club, id)
     const m = await liveMatch(ctx, id)
     if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. It has been refreshed.')
     const r = applyPoint(m.score_a, m.score_b, m.target_points, team, delta)
@@ -1180,6 +1198,59 @@ export async function recordScore(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** A score a player sent, waiting for the other team to confirm. Kept in the session config by match id. */
+export interface ScoreClaim { team: Team; by: string; name: string; score_a: number; score_b: number; version: number; at: number }
+function claimsOf(s: { config: string }): Record<string, ScoreClaim> {
+  const c = parse<{ claims?: unknown }>(s.config, {}).claims
+  return c && typeof c === 'object' && !Array.isArray(c) ? c as Record<string, ScoreClaim> : {}
+}
+/** The session config with this match's claim set (or removed), dropping claims for games that are over. */
+async function configWithClaim(ctx: Ctx, s: SessionRow, matchId: string, claim: ScoreClaim | null) {
+  const liveIds = new Set((await rows<{ id: string }>(ctx.db, "SELECT id FROM matches WHERE session_id = ? AND status IN ('assigned', 'in_progress')", s.id)).map(x => x.id))
+  const kept: Record<string, ScoreClaim> = Object.fromEntries(Object.entries(claimsOf(s)).filter(([k]) => liveIds.has(k) && k !== matchId))
+  if (claim) kept[matchId] = claim
+  return JSON.stringify({ ...parse<Record<string, unknown>>(s.config, {}), claims: kept })
+}
+
+/** The statements that finish a game: ratings, history, and players back in the queue. */
+async function finishPlan(ctx: Ctx, club: ClubRow, m: MatchRow, s: SessionRow, how: string, extra: Record<string, unknown> = {}) {
+  const id = m.id
+  const cfg = sessionCfg(club, s)
+  const winner: Team = m.score_a > m.score_b ? 'A' : 'B'
+  const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; wait_seconds: number }>(ctx.db, 'SELECT id, player_id, team, rating_before, wait_seconds FROM match_players WHERE match_id = ? AND active = 1', id)
+  const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
+  const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / 2
+  // rating speed per player: faster for new players, steadier after; a bigger score gap moves more
+  const played = new Map((m.ranked ? await rows<{ player_id: string; n: number }>(ctx.db, `SELECT mp.player_id, count(*) n FROM match_players mp JOIN matches mm ON mm.id = mp.match_id
+    WHERE mm.club_id = ? AND mm.status = 'completed' AND mm.ranked = 1 AND mp.player_id IN (${mps.map(() => '?').join(',')}) GROUP BY mp.player_id`, club.id, ...mps.map(x => x.player_id)) : []).map(r => [r.player_id, r.n]))
+  const gap = marginFactor(Math.max(m.score_a, m.score_b), Math.min(m.score_a, m.score_b), m.target_points)
+  const change = (x: { player_id: string; team: Team }) => {
+    const other: Team = x.team === 'A' ? 'B' : 'A'
+    return ratingChange(avg(x.team), avg(other), x.team === winner, playerK(cfg.k_factor, played.get(x.player_id) ?? 0, cfg.min_rank_games), gap)
+  }
+  const now = ctx.now()
+  const stmts: Stmt[] = [st(ctx.db, "UPDATE matches SET status = 'completed', winning_team = ?, ended_at = ?, version = version + 1 WHERE id = ?", winner, now, id)]
+  const changes: { player_id: string; before: number; delta: number; after: number }[] = []
+  // finished players rejoin the back of the queue: winners first, then the other team
+  const order = [...mps].sort((x, y) => Number(y.team === winner) - Number(x.team === winner) || (x.player_id < y.player_id ? -1 : 1))
+  order.forEach((x, i) => {
+    const before = cur.get(x.player_id) ?? x.rating_before
+    const d = m.ranked ? change(x) : 0
+    const after = clampRating(before + d)
+    changes.push({ player_id: x.player_id, before, delta: after - before, after })
+    stmts.push(st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, active = 0 WHERE id = ?', after, after - before, x.id))
+    if (m.ranked) {
+      stmts.push(st(ctx.db, 'UPDATE players SET current_rating = ?, updated_at = ? WHERE id = ?', after, now, x.player_id))
+      stmts.push(st(ctx.db, "INSERT INTO rating_history (club_id, player_id, match_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, 'match', ?)", club.id, x.player_id, id, before, after - before, after, now))
+    }
+    stmts.push(st(ctx.db, "UPDATE queue_entries SET state = CASE WHEN state = 'left' THEN 'left' ELSE 'waiting' END, eligible_since = ?, queue_order = ?, games_played = games_played + 1, total_wait_seconds = total_wait_seconds + ?, reserved_match_id = NULL WHERE session_id = ? AND player_id = ?",
+      now, s.queue_seq + 1 + i, x.wait_seconds, s.id, x.player_id))
+  })
+  stmts.push(st(ctx.db, 'UPDATE sessions SET queue_seq = queue_seq + ?, queue_revision = queue_revision + 1, config = ? WHERE id = ?', order.length, await configWithClaim(ctx, s, id, null), s.id))
+  stmts.push(audit(ctx, 'score.final', id, { how, score_a: m.score_a, score_b: m.score_b, winner, ...extra }))
+  return { stmts, result: { id, winning_team: winner, score_a: m.score_a, score_b: m.score_b, ranked: !!m.ranked, changes } }
+}
+
 export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'scorer')
   const id = idArg(a.match_id, 'Match'), expected = int(a.expected_version, 'Version', 0, 1e9)
@@ -1188,39 +1259,114 @@ export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
     if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. Check it and save again.')
     if (!isGameComplete(m.score_a, m.score_b, m.target_points)) throw err('PH_INVALID', `The game isn't finished. Play to ${m.target_points}, Slide 2 (win by 2).`)
     const s = await getSession(ctx, m.session_id)
-    const cfg = sessionCfg(club, s)
-    const winner: Team = m.score_a > m.score_b ? 'A' : 'B'
-    const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; wait_seconds: number }>(ctx.db, 'SELECT id, player_id, team, rating_before, wait_seconds FROM match_players WHERE match_id = ? AND active = 1', id)
-    const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
-    const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / 2
-    // rating speed per player: faster for new players, steadier after; a bigger score gap moves more
-    const played = new Map((m.ranked ? await rows<{ player_id: string; n: number }>(ctx.db, `SELECT mp.player_id, count(*) n FROM match_players mp JOIN matches mm ON mm.id = mp.match_id
-      WHERE mm.club_id = ? AND mm.status = 'completed' AND mm.ranked = 1 AND mp.player_id IN (${mps.map(() => '?').join(',')}) GROUP BY mp.player_id`, club.id, ...mps.map(x => x.player_id)) : []).map(r => [r.player_id, r.n]))
-    const gap = marginFactor(Math.max(m.score_a, m.score_b), Math.min(m.score_a, m.score_b), m.target_points)
-    const change = (x: { player_id: string; team: Team }) => {
-      const other: Team = x.team === 'A' ? 'B' : 'A'
-      return ratingChange(avg(x.team), avg(other), x.team === winner, playerK(cfg.k_factor, played.get(x.player_id) ?? 0, cfg.min_rank_games), gap)
+    return finishPlan(ctx, club, m, s, 'saved by scorer')
+  })
+}
+
+/** A player in the game sends the final score. A player on the other team then confirms it. */
+export async function submitScore(ctx: Ctx, a: Record<string, unknown>) {
+  const id = idArg(a.match_id, 'Match'), expected = int(a.expected_version, 'Version', 0, 1e9)
+  return mutate(ctx, 'submitScore', requestId(a.request_id), async club => {
+    const team = await myTeam(ctx, club, id)
+    if (!team) throw err('PH_FORBIDDEN', 'Only a player in this game can send its score.')
+    const m = await liveMatch(ctx, id)
+    if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. Check it and send again.')
+    if (!isGameComplete(m.score_a, m.score_b, m.target_points)) throw err('PH_INVALID', `The game isn't finished. Play to ${m.target_points}, Slide 2 (win by 2).`)
+    const s = await getSession(ctx, m.session_id)
+    const v = m.version + 1, now = ctx.now()
+    const claim: ScoreClaim = { team, by: ctx.playerId!, name: ctx.actorLabel, score_a: m.score_a, score_b: m.score_b, version: v, at: now }
+    return {
+      stmts: [
+        st(ctx.db, 'UPDATE sessions SET config = ? WHERE id = ?', await configWithClaim(ctx, s, id, claim), s.id),
+        st(ctx.db, 'UPDATE matches SET version = ? WHERE id = ?', v, id),
+        audit(ctx, 'score.submit', id, { team, score_a: m.score_a, score_b: m.score_b }),
+      ],
+      result: { id, version: v, claim },
     }
+  })
+}
+
+async function liveClaim(ctx: Ctx, id: string) {
+  const m = await liveMatch(ctx, id)
+  const s = await getSession(ctx, m.session_id)
+  const c = claimsOf(s)[id]
+  if (!c || c.version !== m.version || c.score_a !== m.score_a || c.score_b !== m.score_b) throw err('PH_STALE', 'No score is waiting to be confirmed. It may have changed.')
+  return { m, s, c }
+}
+
+/** A player on the other team confirms the sent score. The game is saved and its score is locked. */
+export async function confirmScore(ctx: Ctx, a: Record<string, unknown>) {
+  const id = idArg(a.match_id, 'Match')
+  return mutate(ctx, 'confirmScore', requestId(a.request_id), async club => {
+    const staff = RANK[ctx.role] >= RANK.scorer
+    const team = await myTeam(ctx, club, id)
+    if (!staff && !team) throw err('PH_FORBIDDEN', 'Only a player on the other team, or a scorer, can confirm this score.')
+    const { m, s, c } = await liveClaim(ctx, id)
+    if (team && team === c.team && !staff) throw err('PH_FORBIDDEN', 'A player on the other team has to confirm this score.')
+    return finishPlan(ctx, club, m, s, 'confirmed', { sent_by: c.name, sent_team: c.team })
+  })
+}
+
+/** The other team says the sent score is wrong, or the sender takes it back. Play goes on and the score can be fixed. */
+export async function rejectScore(ctx: Ctx, a: Record<string, unknown>) {
+  const id = idArg(a.match_id, 'Match')
+  return mutate(ctx, 'rejectScore', requestId(a.request_id), async club => {
+    const staff = RANK[ctx.role] >= RANK.scorer
+    const team = await myTeam(ctx, club, id)
+    if (!staff && !team) throw err('PH_FORBIDDEN', 'Only the players in this game, or a scorer, can do this.')
+    const { m, s, c } = await liveClaim(ctx, id)
+    const v = m.version + 1
+    return {
+      stmts: [
+        st(ctx.db, 'UPDATE sessions SET config = ? WHERE id = ?', await configWithClaim(ctx, s, id, null), s.id),
+        st(ctx.db, 'UPDATE matches SET version = ? WHERE id = ?', v, id),
+        audit(ctx, team && team === c.team ? 'score.withdraw' : 'score.reject', id, { sent_by: c.name, score_a: c.score_a, score_b: c.score_b }),
+      ],
+      result: { id, version: v },
+    }
+  })
+}
+
+/** Admins fix the score of a finished game. Ratings move by the difference, and the change is logged. */
+export async function correctResult(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.match_id, 'Match'), reason = str(a.reason, 'Reason', 3, 200)
+  const sa = int(a.score_a, 'Team A score', 0, 99), sb = int(a.score_b, 'Team B score', 0, 99)
+  return mutate(ctx, 'correctResult', requestId(a.request_id), async club => {
+    const m = await row<MatchRow & { winning_team: Team | null; ended_at: number }>(ctx.db, 'SELECT * FROM matches WHERE id = ? AND club_id = ?', id, ctx.clubId)
+    if (!m) throw err('PH_NOT_FOUND', 'Match not found.')
+    if (m.status !== 'completed') throw err('PH_CONFLICT', 'Only a finished game can be fixed here.')
+    if (!isGameComplete(sa, sb, m.target_points)) throw err('PH_INVALID', `That is not a finished score. Play to ${m.target_points}, win by 2.`)
+    if (sa === m.score_a && sb === m.score_b) throw err('PH_INVALID', 'That is the same score.')
+    const s = await getSession(ctx, m.session_id, false)
+    const cfg = sessionCfg(club, s)
+    const winner: Team = sa > sb ? 'A' : 'B'
+    const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; rating_delta: number | null }>(ctx.db, 'SELECT id, player_id, team, rating_before, rating_delta FROM match_players WHERE match_id = ?', id)
     const now = ctx.now()
-    const stmts: Stmt[] = [st(ctx.db, "UPDATE matches SET status = 'completed', winning_team = ?, ended_at = ?, version = version + 1 WHERE id = ?", winner, now, id)]
-    const changes: { player_id: string; before: number; delta: number; after: number }[] = []
-    // finished players rejoin the back of the queue: winners first, then the other team
-    const order = [...mps].sort((x, y) => Number(y.team === winner) - Number(x.team === winner) || (x.player_id < y.player_id ? -1 : 1))
-    order.forEach((x, i) => {
-      const before = cur.get(x.player_id) ?? x.rating_before
-      const d = m.ranked ? change(x) : 0
-      const after = clampRating(before + d)
-      changes.push({ player_id: x.player_id, before, delta: after - before, after })
-      stmts.push(st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, active = 0 WHERE id = ?', after, after - before, x.id))
-      if (m.ranked) {
+    const stmts: Stmt[] = [st(ctx.db, 'UPDATE matches SET score_a = ?, score_b = ?, winning_team = ?, override_reason = ?, version = version + 1 WHERE id = ?', sa, sb, winner, reason, id)]
+    const changes: { player_id: string; delta: number }[] = []
+    if (m.ranked && mps.length) {
+      const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / Math.max(1, mps.filter(x => x.team === t).length)
+      // games each player had finished before this one, so the rating speed matches the first time
+      const played = new Map((await rows<{ player_id: string; n: number }>(ctx.db, `SELECT mp.player_id, count(*) n FROM match_players mp JOIN matches mm ON mm.id = mp.match_id
+        WHERE mm.club_id = ? AND mm.status = 'completed' AND mm.ranked = 1 AND mm.ended_at < ? AND mp.player_id IN (${mps.map(() => '?').join(',')}) GROUP BY mp.player_id`, club.id, m.ended_at, ...mps.map(x => x.player_id))).map(r => [r.player_id, r.n]))
+      const gap = marginFactor(Math.max(sa, sb), Math.min(sa, sb), m.target_points)
+      const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
+      for (const x of mps) {
+        const other: Team = x.team === 'A' ? 'B' : 'A'
+        const want = clampRating(x.rating_before + ratingChange(avg(x.team), avg(other), x.team === winner, playerK(cfg.k_factor, played.get(x.player_id) ?? 0, cfg.min_rank_games), gap)) - x.rating_before
+        const fix = want - (x.rating_delta ?? 0)
+        stmts.push(st(ctx.db, 'UPDATE match_players SET rating_delta = ?, rating_after = ? WHERE id = ?', want, x.rating_before + want, x.id))
+        if (!fix) continue
+        const before = cur.get(x.player_id) ?? x.rating_before, after = clampRating(before + fix)
+        changes.push({ player_id: x.player_id, delta: after - before })
         stmts.push(st(ctx.db, 'UPDATE players SET current_rating = ?, updated_at = ? WHERE id = ?', after, now, x.player_id))
-        stmts.push(st(ctx.db, "INSERT INTO rating_history (club_id, player_id, match_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, 'match', ?)", club.id, x.player_id, id, before, after - before, after, now))
+        stmts.push(st(ctx.db, "INSERT INTO rating_history (club_id, player_id, match_id, rating_before, delta, rating_after, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin_adjustment', ?, ?)",
+          club.id, x.player_id, id, before, after - before, after, `Score fixed: ${reason}`, now))
       }
-      stmts.push(st(ctx.db, "UPDATE queue_entries SET state = CASE WHEN state = 'left' THEN 'left' ELSE 'waiting' END, eligible_since = ?, queue_order = ?, games_played = games_played + 1, total_wait_seconds = total_wait_seconds + ?, reserved_match_id = NULL WHERE session_id = ? AND player_id = ?",
-        now, s.queue_seq + 1 + i, x.wait_seconds, s.id, x.player_id))
-    })
-    stmts.push(st(ctx.db, 'UPDATE sessions SET queue_seq = queue_seq + ?, queue_revision = queue_revision + 1 WHERE id = ?', order.length, s.id))
-    return { stmts, result: { id, winning_team: winner, score_a: m.score_a, score_b: m.score_b, ranked: !!m.ranked, changes } }
+    }
+    stmts.push(audit(ctx, 'score.correct', id, { before: { score_a: m.score_a, score_b: m.score_b, winner: m.winning_team }, after: { score_a: sa, score_b: sb, winner }, reason, changes }))
+    return { stmts, result: { id, score_a: sa, score_b: sb, winning_team: winner, changes } }
   })
 }
 
@@ -1250,7 +1396,7 @@ export const OPS = {
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting,
-  generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, cancelMatch,
+  generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
 export type OpName = keyof typeof OPS
 

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Ban, Check, Minus, MoreHorizontal, Plus, Power, Repeat2, UserRoundCog } from 'lucide-react'
+import { ArrowLeftRight, Ban, Check, Hourglass, Minus, MoreHorizontal, Plus, Power, Repeat2, Send, ShieldCheck, Undo2, UserRoundCog, X } from 'lucide-react'
 import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
 import { scoreCall, serveLost, serveOf, type Serve } from '@/domain/serve'
 import { FORMAT_LABEL } from '@/domain/types'
-import type { ClubState, MatchRow, PlayerRow, SessionCourtRow } from '@/lib/model'
+import type { ClubState, MatchRow, PlayerRow, ScoreClaim, SessionCourtRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
 import { Avatar, Button, Field, IconButton, Input, Segmented, Sheet } from '@/components/ui'
@@ -18,12 +18,18 @@ interface Props {
   serveSaved?: unknown
   /** players waiting in the queue, to swap onto this court before the first point */
   waitingPlayers?: PlayerRow[]
+  /** the signed-in player's team in this game, when the club lets players keep score */
+  myTeam?: 'A' | 'B' | null
+  /** a score a player sent, waiting for the other team */
+  claim?: ScoreClaim
 }
 
 type Step = { k: 'pt'; team: 'A' | 'B'; delta: 1 | -1 } | { k: 'lost' }
 type Reply = { score_a: number; score_b: number; version: number; status: MatchRow['status']; serve?: Serve }
 
-export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, placing, serveSaved, waitingPlayers = [] }: Props) {
+export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHere, placing, serveSaved, waitingPlayers = [], myTeam = null, claim }: Props) {
+  // scorers keep score on every court; a player keeps score on their own game when the club allows it
+  const canScore = staff || !!myTeam
   const { run } = useOp()
   const qc = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
@@ -113,6 +119,18 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
   const sa = view ? view.a : match?.score_a ?? 0, sb = view ? view.b : match?.score_b ?? 0
   const saving = !!view
   const done = match ? isGameComplete(sa, sb, match.target_points) : false
+  // a sent score counts only while the score on court still matches it
+  const sent = match && claim && !view && claim.version === match.version && claim.score_a === sa && claim.score_b === sb ? claim : null
+  const other = (t: 'A' | 'B') => (t === 'A' ? 'B' : 'A')
+  const said = sent ? `${sent.team === 'A' ? sent.score_a : sent.score_b}–${sent.team === 'A' ? sent.score_b : sent.score_a}` : ''
+  const claimOp = async (name: 'submitScore' | 'confirmScore' | 'rejectScore', success: string) => {
+    if (!match) return
+    setBusy(name)
+    const box = ref.current?.getBoundingClientRect()
+    const ok = await run(name, { match_id: match.id, expected_version: match.version }, { success })
+    setBusy(null)
+    if (ok && name === 'confirmScore' && box) confetti({ x: (box.left + box.width / 2) / innerWidth, y: (box.top + box.height / 3) / innerHeight, count: 90 })
+  }
 
   return (
     <article ref={ref} key={arrive} className={`card relative overflow-hidden ${arrive ? 'court-arrive' : ''} ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
@@ -126,7 +144,7 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
             <span className="live-dot size-1.5 rounded-full bg-lime" />{match.status === 'assigned' ? 'Starting' : 'Live'} · {minutes(now - (match.started_at ?? match.assigned_at))}
           </span>
         ) : <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-sub">{off ? 'Closed' : 'Open'}</span>}
-        {canScore && <IconButton label={`${court.name} options`} className="-mr-2 size-9" onClick={() => setMenu(true)}><MoreHorizontal size={18} /></IconButton>}
+        {(staff || (canScore && !!match)) && <IconButton label={`${court.name} options`} className="-mr-2 size-9" onClick={() => setMenu(true)}><MoreHorizontal size={18} /></IconButton>}
       </header>
 
       {match ? (
@@ -184,8 +202,26 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
           <div className="flex items-center gap-2 pt-1">
             <p className={`flex-1 text-[0.8125rem] ${done ? 'font-semibold text-lime' : 'text-sub'}`}>
               {scoreStatus(sa, sb, match.target_points)}</p>
-            {canScore && done && <Button size="sm" busy={busy === 'save' || saving} onClick={finish}><Check size={16} />Save result</Button>}
+            {staff && done && <Button size="sm" busy={busy === 'save' || saving} onClick={finish}><Check size={16} />Save result</Button>}
+            {!staff && myTeam && done && !sent && <Button size="sm" busy={busy === 'submitScore' || saving} onClick={() => claimOp('submitScore', `Score sent. Team ${other(myTeam)} confirms it.`)}><Send size={15} />Send score</Button>}
           </div>
+          {sent && (!myTeam || staff ? (
+            <p className="claim-in mt-1.5 flex items-center gap-1.5 text-[0.75rem] text-sub"><Hourglass size={13} className="text-lime" />{sent.name} sent this score. Waiting for Team {other(sent.team)} to confirm.</p>
+          ) : myTeam === sent.team ? (
+            <div className="claim-in mt-1.5 flex items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-elev/60 px-2.5 py-2">
+              <Hourglass size={16} className="shrink-0 text-lime" />
+              <p className="flex-1 text-[0.8125rem] leading-snug">Sent. Waiting for Team {other(sent.team)} to confirm.</p>
+              <Button size="sm" variant="ghost" busy={busy === 'rejectScore'} onClick={() => claimOp('rejectScore', 'Score taken back. Fix it and send again.')}><Undo2 size={15} />Take back</Button>
+            </div>
+          ) : (
+            <div className="claim-in mt-1.5 rounded-[var(--radius-btn)] border border-lime/50 bg-lime/10 p-2.5">
+              <p className="flex items-center gap-1.5 text-[0.875rem] font-semibold"><ShieldCheck size={17} className="text-lime" />{sent.name} says Team {sent.team} won {said}. Is that right?</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" variant="secondary" className="flex-1" busy={busy === 'rejectScore'} onClick={() => claimOp('rejectScore', 'Score sent back. Fix it together and send again.')}><X size={15} />Not right</Button>
+                <Button size="sm" className="flex-1" busy={busy === 'confirmScore'} onClick={() => claimOp('confirmScore', `${court.name} result saved.`)}><Check size={16} />Confirm</Button>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="flex min-h-[148px] flex-col items-center justify-center gap-3 p-4 text-center">
@@ -202,14 +238,15 @@ export function CourtCard({ court, match, teams, canScore, now, onPlaceHere, pla
           {match && serve && <ServeChooser serve={serve} teams={teams} busy={saving || busy === 'serve'} onSet={async (args) => {
             setBusy('serve'); await run('setServe', { match_id: match.id, expected_version: match.version, ...args }, { success: args.action === 'off' ? 'Serve is not tracked in this game.' : 'Serve updated.' }); setBusy(null)
           }} />}
-          {match && sa === 0 && sb === 0 && <Button variant="secondary" className="w-full" onClick={() => { setMenu(false); setSwap({}) }}><UserRoundCog size={17} />Change players</Button>}
-          {match && <Button variant="danger" className="w-full" onClick={() => { setMenu(false); setCancel(true) }}><Ban size={17} />Cancel this match</Button>}
-          {!match && (
+          {staff && match && sa === 0 && sb === 0 && <Button variant="secondary" className="w-full" onClick={() => { setMenu(false); setSwap({}) }}><UserRoundCog size={17} />Change players</Button>}
+          {staff && match && <Button variant="danger" className="w-full" onClick={() => { setMenu(false); setCancel(true) }}><Ban size={17} />Cancel this match</Button>}
+          {staff && !match && (
             <Button variant="secondary" className="w-full" onClick={async () => { setMenu(false); await run('setCourtAvailable', { session_court_id: court.id, available: !court.available }, { success: court.available ? `${court.name} closed.` : `${court.name} open.` }) }}>
               <Power size={17} />{court.available ? 'Close this court' : 'Open this court'}
             </Button>
           )}
-          {match && <p className="text-xs text-mute">Players go back to the queue in their old places. Cancelled games never count for ratings.</p>}
+          {staff && match && <p className="text-xs text-mute">Players go back to the queue in their old places. Cancelled games never count for ratings.</p>}
+          {!staff && <p className="text-xs text-mute">You keep score for your own game. When it ends, tap Send score and a player on the other team confirms it.</p>}
         </div>
       </Sheet>
 

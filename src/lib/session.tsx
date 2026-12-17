@@ -4,6 +4,7 @@ import { PHError } from '@/domain/types'
 import { api, apiReply, loadAuth, requestId, saveAuth, signOutEverything, type Auth, type Backend } from './api'
 import type { ClubState, Results } from './model'
 import { useToast } from '@/components/Toast'
+import { setChatMark } from './chat'
 
 interface AuthCtx {
   auth: Auth | null
@@ -68,7 +69,8 @@ export function useClub() {
     const tick = async () => {
       if (stop || document.hidden || !navigator.onLine) return
       try {
-        const s = await call<{ seq: number }>('GET', '/api/sync')
+        const s = await call<{ seq: number; chat?: number }>('GET', '/api/sync')
+        if (s.chat != null && setChatMark(s.chat)) { void qc.invalidateQueries({ queryKey: ['chat'], refetchType: 'active' }) }
         if (seqRef.current != null && s.seq !== seqRef.current) {
           await qc.invalidateQueries({ queryKey: ['state'] }); void qc.invalidateQueries({ queryKey: ['results'] })
         }

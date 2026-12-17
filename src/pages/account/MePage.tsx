@@ -114,7 +114,7 @@ function ProfileCard({ p }: { p: Profile }) {
           </Field>
           <Field label="Level" hint="Clubs use this for your starting rating.">
             <Select value={level} onChange={e => setLevel(e.target.value as Level)}>
-              <option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option>
+              <option value="beginner">Beginner</option><option value="novice">Novice</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option>
             </Select>
           </Field>
           <p className="text-xs text-mute">Only clubs you join or ask to join see your area and gender. Your password is never shown to anyone.</p>

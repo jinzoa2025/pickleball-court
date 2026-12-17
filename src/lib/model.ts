@@ -42,7 +42,7 @@ export interface ClubState {
   schedule: ScheduledGame[]; join_requests: JoinRequest[]; members: ClubMember[]
   players: PlayerRow[]; courts: CourtRow[]; sessions: SessionRow[]
   live: null | {
-    session: SessionRow & { config: { [k: string]: unknown; serve?: Record<string, unknown> } }
+    session: SessionRow & { config: { [k: string]: unknown; serve?: Record<string, unknown>; claims?: Record<string, ScoreClaim> } }
     courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
   }
   /** Club news from the admins. Pinned first, then newest. Older servers send none. */
@@ -85,3 +85,6 @@ export function toResults(r: Results): Result[] {
 export function toHistory(r: Results): RatingHistory[] {
   return r.rating_history.map(h => ({ ...h, club_id: '', created_at: iso(h.created_at)! }))
 }
+
+/** A score a player sent from the court, waiting for a player on the other team to confirm. */
+export interface ScoreClaim { team: 'A' | 'B'; by: string; name: string; score_a: number; score_b: number; version: number; at: number }

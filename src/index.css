@@ -268,3 +268,13 @@ html[data-size="large"] .eyebrow { font-family: var(--font-sans); letter-spacing
 @media (prefers-reduced-motion: reduce) { .streak-flame { animation: none; } }
 /* a search box that draws its own frame (Find a club) */
 input.bare-input, html[data-theme="light"] input.bare-input, html[data-theme="light"] input.bare-input:focus { background: transparent; border: 0; box-shadow: none; }
+
+/* a sent score slides in under the court */
+@keyframes claim-in { from { opacity: 0; transform: translateY(-4px) scale(.98) } to { opacity: 1; transform: none } }
+.claim-in { animation: claim-in .22s cubic-bezier(.2,.8,.2,1) both }
+@media (prefers-reduced-motion: reduce) { .claim-in { animation: none } }
+
+/* chat bubbles rise in */
+@keyframes chat-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+.chat-in { animation: chat-in .2s ease-out both }
+@media (prefers-reduced-motion: reduce) { .chat-in { animation: none } }

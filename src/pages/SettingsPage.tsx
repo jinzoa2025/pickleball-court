@@ -72,6 +72,10 @@ export function ClubCard() {
         <Toggle checked={s.club.public_visibility} onChange={v => run('updateClub', { public_visibility: v }, { success: v ? 'Public board is on.' : 'Public board is off.' })}
           label="Public board" hint="Anyone with the link sees live courts, the queue and the top 10. Names and scores only." />
         {s.club.public_visibility && <a href={link} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 break-all text-sm text-lime underline-offset-4 hover:underline">{link}<ExternalLink size={14} /></a>}
+        <Toggle checked={s.settings.player_scoring !== 0} onChange={v => run('updateSettings', { settings: { player_scoring: v ? 1 : 0 } }, { success: v ? 'Players can keep score for their own games.' : 'Only scorers and admins keep score now.' })}
+          label="Players keep score" hint="Players tap points for their own game and send the final score. A player on the other team confirms it, and it locks. Only admins can fix it after." />
+        <Toggle checked={s.settings.chat_on !== 0} onChange={v => run('updateSettings', { settings: { chat_on: v ? 1 : 0 } }, { success: v ? 'Club chat is on.' : 'Club chat is off.' })}
+          label="Club chat" hint="Everyone in the club can chat. Admins can remove any message." />
         <p className="text-xs text-mute">Time zone: {s.club.timezone}</p>
       </div>
     </Card>

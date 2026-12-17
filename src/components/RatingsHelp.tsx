@@ -53,6 +53,15 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
           </section>
 
           <section>
+            <h3 className="mb-1 font-bold">Who keeps score</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sub">
+              <li>Players in a game can tap the points for their own game, if the club allows it.</li>
+              <li>When the game ends, a player taps <b className="text-ink">Send score</b>. A player on the other team taps <b className="text-ink">Confirm</b>, and the score locks.</li>
+              <li>If the score is wrong, tap <b className="text-ink">Not right</b>, fix it together, and send it again. After it locks, only an admin can fix it. Every change goes in the club log.</li>
+            </ul>
+          </section>
+
+          <section>
             <h3 className="mb-1 font-bold">Casual games</h3>
             <p className="text-sub">Casual games are just for fun. They never change anyone's rating.</p>
           </section>

@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Download, Trophy } from 'lucide-react'
+import { ChevronRight, Download, PencilLine, Trophy } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { clubSummary } from '@/domain/stats'
 import { downloadCsv, toCsv } from '@/domain/csv'
 import { FORMAT_LABEL } from '@/domain/types'
-import { useClub, useResults } from '@/lib/session'
+import { can, useAuth, useClub, useOp, useResults } from '@/lib/session'
 import { toPlayer, toResults } from '@/lib/model'
 import { dayKey, dayLabel, minutes, shortName, signed, when } from '@/lib/format'
-import { Avatar, Button, Empty, Select, Sheet, Spinner, Stat } from '@/components/ui'
+import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner, Stat } from '@/components/ui'
+import { isGameComplete } from '@/domain/scoring'
 import type { MatchRow, PlayerRow } from '@/lib/model'
 import { RatingsHelp } from '@/components/RatingsHelp'
 
@@ -115,6 +117,9 @@ export function HistoryPage() {
 function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
   byId: Map<string, PlayerRow>; tz?: string; onClose: () => void }) {
   const cancelled = m.status === 'cancelled'
+  const { auth } = useAuth()
+  const admin = can(auth?.role, 'admin')
+  const [fix, setFix] = useState(false)
   const took = m.ended_at && m.ended_at - (m.started_at ?? m.assigned_at) >= 60_000 ? minutes(m.ended_at - (m.started_at ?? m.assigned_at)) : null
   return (
     <Sheet open onClose={onClose} title={cancelled ? 'Cancelled game' : 'Game result'}>
@@ -152,7 +157,39 @@ function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; players: { 
         })}
       </div>
       {cancelled && m.cancel_reason && <p className="mt-3 text-sm text-sub">Reason: {m.cancel_reason}</p>}
+      {!cancelled && m.override_reason && <p className="mt-3 flex items-start gap-1.5 text-sm text-sub"><PencilLine size={15} className="mt-0.5 shrink-0 text-lime" />An admin fixed this score: {m.override_reason}</p>}
       {!m.ranked && !cancelled && <p className="mt-3 text-xs text-mute">Casual games do not change ratings.</p>}
+      {!cancelled && m.status === 'completed' && (admin
+        ? (fix ? <FixScore m={m} onDone={() => setFix(false)} /> : <Button variant="secondary" size="sm" className="mt-3" onClick={() => setFix(true)}><PencilLine size={15} />Fix score</Button>)
+        : <p className="mt-3 text-xs text-mute">This score is locked. Ask an admin if it is wrong.</p>)}
     </Sheet>
+  )
+}
+
+/** Admins fix a locked score. Ratings move to match the new result, and the change is kept in the club log. */
+function FixScore({ m, onDone }: { m: MatchRow; onDone: () => void }) {
+  const { run, pendingName } = useOp()
+  const qc = useQueryClient()
+  const [a, setA] = useState(String(m.score_a)), [b, setB] = useState(String(m.score_b)), [reason, setReason] = useState('')
+  const na = Number(a), nb = Number(b)
+  const okScore = a !== '' && b !== '' && isGameComplete(na, nb, m.target_points) && (na !== m.score_a || nb !== m.score_b)
+  const save = async () => {
+    const r = await run('correctResult', { match_id: m.id, score_a: na, score_b: nb, reason: reason.trim() }, { success: 'Score fixed. Ratings updated.' })
+    if (r) { await qc.invalidateQueries({ queryKey: ['results'] }); onDone() }
+  }
+  return (
+    <div className="claim-in card mt-3 space-y-2 p-3">
+      <p className="text-sm font-semibold">Fix the score</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Team A"><Input inputMode="numeric" value={a} onChange={e => setA(e.target.value.replace(/\D/g, '').slice(0, 2))} /></Field>
+        <Field label="Team B"><Input inputMode="numeric" value={b} onChange={e => setB(e.target.value.replace(/\D/g, '').slice(0, 2))} /></Field>
+      </div>
+      <Field label="Reason" hint="Kept in the club log."><Input value={reason} maxLength={200} onChange={e => setReason(e.target.value)} placeholder="For example: teams were swapped" /></Field>
+      {a !== '' && b !== '' && !isGameComplete(na, nb, m.target_points) && <p className="text-xs text-err">That is not a finished score. Play to {m.target_points}, win by 2.</p>}
+      <div className="flex gap-2 pt-1">
+        <Button variant="ghost" className="flex-1" onClick={onDone}>Keep it</Button>
+        <Button className="flex-1" disabled={!okScore || reason.trim().length < 3} busy={pendingName === 'correctResult'} onClick={save}>Save fix</Button>
+      </div>
+    </div>
   )
 }

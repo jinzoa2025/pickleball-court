@@ -33,7 +33,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     ...(ctx.playerId ? { myMember: st(db, "SELECT member_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", ctx.clubId, ctx.playerId),
       myGames: st(db, STREAK_SQL, ctx.playerId) } : {}),
     ...(admin ? {
-      joinRequests: st(db, `SELECT cm.id, cm.status, cm.message, cm.requested_at, m.display_name, m.username, m.area, m.gender, m.level, ph.photo_key,
+      joinRequests: st(db, `SELECT cm.id, cm.status, cm.message, cm.requested_at, m.display_name, m.username, m.area, m.gender, coalesce(m.play_level, m.level) AS level, ph.photo_key,
           CASE WHEN p.member_id IS NULL THEN p.id END AS claim_id, CASE WHEN p.member_id IS NULL THEN p.display_name END AS claim_name,
           CASE WHEN p.member_id IS NULL THEN p.current_rating END AS claim_rating
         FROM club_members cm JOIN members m ON m.id = cm.member_id LEFT JOIN member_photos ph ON ph.member_id = m.id LEFT JOIN players p ON p.id = cm.player_id

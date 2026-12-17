@@ -98,7 +98,7 @@ export async function handleSite(req: Request, db: DB, path: string, now: number
 
   const m = /^\/api\/site\/members\/([a-f0-9]{32})(?:\/(delete))?$/.exec(path)
   if (POST && m) {
-    const who = await row<{ id: string; username: string; display_name: string; gender: string; level: string }>(db, 'SELECT id, username, display_name, gender, level FROM members WHERE id = ?', m[1])
+    const who = await row<{ id: string; username: string; display_name: string; gender: string; level: string }>(db, 'SELECT id, username, display_name, gender, coalesce(play_level, level) AS level FROM members WHERE id = ?', m[1])
     if (!who) throw err('PH_NOT_FOUND', 'Account not found.')
     const a = await readBody()
     if (m[2] === 'delete') {

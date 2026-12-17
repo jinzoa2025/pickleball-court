@@ -18,6 +18,7 @@ import { OPS, createClub, type Ctx, type OpName } from './ops'
 import { accessCodes, auditLog, clubState, publicBoard, results } from './reads'
 import { handleMember } from './members'
 import { handleSite } from './site'
+import { chatDelete, chatList, chatMark, chatPost } from './chat'
 import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -123,7 +124,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     }
     if (req.method === 'GET' && path === '/api/sync') {
       const c = await row<{ write_seq: number }>(env.DB, 'SELECT write_seq FROM clubs WHERE id = ?', ctx.clubId)
-      return ok({ seq: c?.write_seq ?? 0 })
+      return ok({ seq: c?.write_seq ?? 0, chat: await chatMark(ctx).catch(() => 0) })
     }
     if (req.method === 'GET' && path === '/api/state') return ok(await clubState(ctx, url.searchParams.get('session')))
     if (req.method === 'GET' && path === '/api/results') {
@@ -132,6 +133,9 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     }
     if (req.method === 'GET' && path === '/api/codes') return ok(await accessCodes(ctx))
     if (req.method === 'GET' && path === '/api/audit') return ok(await auditLog(ctx))
+    if (req.method === 'GET' && path === '/api/chat') return ok(await chatList(ctx, Number(url.searchParams.get('before')) || undefined))
+    if (req.method === 'POST' && path === '/api/chat') return ok(await chatPost(ctx, await body(req)))
+    if (req.method === 'POST' && path === '/api/chat/delete') return ok(await chatDelete(ctx, await body(req)))
     const op = /^\/api\/op\/([A-Za-z]+)$/.exec(path)
     if (req.method === 'POST' && op && Object.hasOwn(OPS, op[1])) {
       const a = await body(req)

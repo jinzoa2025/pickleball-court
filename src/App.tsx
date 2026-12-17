@@ -8,6 +8,7 @@ import { WelcomePage } from '@/pages/WelcomePage'
 import { PublicBoard } from '@/pages/PublicBoard'
 import { CheckinPage } from '@/pages/account/CheckinPage'
 import { ShortCheckin } from '@/pages/account/ShortCheckin'
+import { ChatPage } from './pages/chat/ChatPage'
 
 const PlayersPage = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayersPage })))
 const PlayerProfile = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayerProfile })))
@@ -45,6 +46,7 @@ export function App() {
             <Route path="/rankings" element={<RankingsPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/history" element={<HistoryPage />} />
+            <Route path="/chat" element={<ChatPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/play" replace />} />
           </Route>

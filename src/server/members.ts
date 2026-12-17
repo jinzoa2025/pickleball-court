@@ -26,6 +26,7 @@ import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
 import { nameMatch } from '../domain/names'
 import { STREAK_SQL, streakOf } from '../domain/streak'
+import { LEVELS } from '../domain/types'
 import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
@@ -38,8 +39,6 @@ export const MEMBER_LIMITS = { signupsPerAddressPerDay: 5, failedSigninsPerName:
 const ITERATIONS = 100_000 // the most that Cloudflare Workers allow for PBKDF2
 /** Players pick Male or Female. Older profiles may still hold 'lgbt' or 'unspecified'; those play in open games until they pick. */
 const MEMBER_GENDERS = ['male', 'female'] as const
-/** A player account can pick these levels for now. Novice needs a change to the accounts table first. */
-const LEVELS = ['beginner', 'intermediate', 'advanced'] as const
 const PHOTO_TYPES: Record<string, string> = { '/9j/': 'image/jpeg', iVBOR: 'image/png', UklGR: 'image/webp' }
 
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('')
@@ -79,7 +78,7 @@ async function note(db: DB, kind: string, key: string, now: number) {
 }
 
 interface Member extends MemberRow { username: string; area: string | null; pass_hash: string; pass_salt: string }
-const PROFILE = 'm.id, m.username, m.display_name, m.area, m.gender, m.level, ph.photo_key'
+const PROFILE = 'm.id, m.username, m.display_name, m.area, m.gender, coalesce(m.play_level, m.level) AS level, ph.photo_key'
 const profileOf = (db: DB, id: string) => row(db, `SELECT ${PROFILE} FROM members m LEFT JOIN member_photos ph ON ph.member_id = m.id WHERE m.id = ?`, id)
 
 async function newMemberToken(db: DB, memberId: string, now: number) {
@@ -97,7 +96,9 @@ export async function signedIn(req: Request, db: DB, now: number, required: bool
   const m = await row<Member & { expires_at: number }>(db,
     'SELECT m.*, s.expires_at FROM member_sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ?', await sha256(h.slice(7)))
   if (!m || m.expires_at < now) { if (required) throw err('PH_AUTH', 'Your sign-in has ended. Sign in to your player account again.'); return null }
-  return m
+  // play_level holds what the player picked, Novice included; the older level column only knows three
+  const pl = (m as { play_level?: string | null }).play_level
+  return pl ? { ...m, level: pl } : m
 }
 
 const clubBySlug = async (db: DB, slug: string) => {
@@ -185,7 +186,8 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
         gender: a.gender === undefined ? m.gender : oneOf(a.gender, 'Gender', MEMBER_GENDERS),
         level: a.level === undefined ? m.level : oneOf(a.level, 'Level', LEVELS),
       }
-      await db.batch([st(db, 'UPDATE members SET display_name = ?, area = ?, gender = ?, level = ?, updated_at = ? WHERE id = ?', next.display_name, next.area, next.gender, next.level, now, m.id)])
+      await db.batch([st(db, 'UPDATE members SET display_name = ?, area = ?, gender = ?, level = ?, play_level = ?, updated_at = ? WHERE id = ?',
+        next.display_name, next.area, next.gender, next.level === 'novice' ? 'beginner' : next.level, next.level, now, m.id)])
       await syncMemberToClubs(db, { id: m.id, display_name: next.display_name, gender: next.gender, level: next.level }, now)
       return { data: await profileOf(db, m.id) }
     }

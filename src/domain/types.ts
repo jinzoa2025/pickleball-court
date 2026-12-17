@@ -15,6 +15,10 @@ export interface Settings {
   lookahead: number; skip_weight: number
   min_rank_games: number; k_factor: number; default_target: number
   rating_beginner: number; rating_novice: number; rating_intermediate: number; rating_advanced: number
+  /** 1: players in a game may keep score and send the final score for the other team to confirm. 0: scorers only. */
+  player_scoring: number
+  /** 1: the club chat is on. 0: off. */
+  chat_on: number
 }
 export interface Player {
   id: string; club_id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
@@ -68,6 +72,7 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'club_id'> = {
   skill_weight: 1, partner_weight: 35, opponent_weight: 8, competitive_skill_weight: 1.5, repeat_window: 12,
   near_best_tolerance: 20, competitive_tolerance: 10, max_bypasses: 1, lookahead: 2, skip_weight: 12, min_rank_games: 10, k_factor: 32, default_target: 11,
   rating_beginner: 1200, rating_novice: 1300, rating_intermediate: 1400, rating_advanced: 1600,
+  player_scoring: 1, chat_on: 1,
 }
 
 export const FORMAT_LABEL: Record<MatchFormat, string> = {

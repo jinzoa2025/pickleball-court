@@ -699,6 +699,118 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).data.role).toBe('player')
   })
 
+  it('lets players keep score, the other team confirm, admins fix it later, and logs each step', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'updateClub', { listed: true, join_policy: 'request' })
+    const tok: Record<string, string> = {}
+    for (const n of ['pam_a', 'pat_b', 'pia_c', 'pol_d']) {
+      const t = await account(n)
+      await call('POST', '/api/me/profile', { gender: 'female' }, t)
+      await call('POST', '/api/clubs/sunset-smash/join', {}, t)
+      const jr = (await state(owner)).join_requests.find((j: any) => j.display_name === n.toUpperCase())
+      expect((await op(owner, 'decideJoin', { id: jr.id, approve: true })).ok).toBe(true)
+      tok[n] = (await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).data.token
+    }
+    const sid = (await op(owner, 'createSession', { title: 'Play', court_count: 1, mode: 'balanced', format: 'open' })).data.id
+    for (const p of (await state(owner)).players) expect((await op(owner, 'checkIn', { session_id: sid, player_id: p.id })).ok).toBe(true)
+    const prop = await op(owner, 'generateProposal', { session_id: sid, seed: 3 })
+    const court = (await state(owner)).live.courts[0]
+    const mid = (await op(owner, 'assignMatch', { proposal_id: prop.data.id, session_court_id: court.id })).data.id
+    const mps = (await state(owner)).live.match_players
+    const pid: Record<string, string> = {}
+    for (const n of Object.keys(tok)) pid[n] = (await state(tok[n])).me.player_id
+    const on = (team: 'A' | 'B') => Object.keys(tok).filter(n => mps.find((x: any) => x.player_id === pid[n]).team === team)
+    const [a1, a2] = on('A'), [b1] = on('B')
+
+    // a player in the game taps points; scorer access is not needed
+    let v = 0
+    v = (await op(tok[b1], 'recordScore', { match_id: mid, team: 'B', delta: 1, expected_version: v })).data.version
+    for (let i = 0; i < 11; i++) { const r = await op(tok[a1], 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v }); expect(r.ok, JSON.stringify(r)).toBe(true); v = r.data.version }
+    // players save only by sending the score; the same team cannot confirm its own score
+    expect((await op(tok[a1], 'finalizeMatch', { match_id: mid, expected_version: v })).error?.code).toBe('PH_FORBIDDEN')
+    const sent = await op(tok[a1], 'submitScore', { match_id: mid, expected_version: v })
+    expect(sent.ok, JSON.stringify(sent)).toBe(true)
+    expect((await state(owner)).live.session.config.claims[mid]).toMatchObject({ team: 'A', score_a: 11, score_b: 1 })
+    expect((await op(tok[a2], 'confirmScore', { match_id: mid })).error?.code).toBe('PH_FORBIDDEN')
+    // the other team says it is wrong; the score is fixed and sent again
+    expect((await op(tok[b1], 'rejectScore', { match_id: mid })).ok).toBe(true)
+    expect((await op(tok[b1], 'confirmScore', { match_id: mid })).error?.code).toBe('PH_STALE')
+    v = (await state(owner)).live.matches[0].version
+    v = (await op(tok[b1], 'recordScore', { match_id: mid, team: 'A', delta: -1, expected_version: v })).data.version
+    v = (await op(tok[b1], 'recordScore', { match_id: mid, team: 'B', delta: 1, expected_version: v })).data.version
+    v = (await op(tok[a2], 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v })).data.version
+    v = (await op(tok[a2], 'submitScore', { match_id: mid, expected_version: v })).data.version
+    const conf = await op(tok[b1], 'confirmScore', { match_id: mid })
+    expect(conf.ok, JSON.stringify(conf)).toBe(true)
+    expect(conf.data).toMatchObject({ winning_team: 'A', score_a: 11, score_b: 2 })
+    // locked: no more points, and players cannot fix it
+    expect((await op(tok[a1], 'recordScore', { match_id: mid, team: 'A', delta: -1, expected_version: v + 1 })).ok).toBe(false)
+    expect((await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: -1, expected_version: v + 1 })).error?.code).toBe('PH_CONFLICT')
+    expect((await op(tok[b1], 'correctResult', { match_id: mid, score_a: 9, score_b: 11, reason: 'wrong side' })).error?.code).toBe('PH_FORBIDDEN')
+    // an admin fixes it: the winner flips and ratings move to match the new result
+    const before = Object.fromEntries((await state(owner)).players.map((p: any) => [p.id, p.current_rating]))
+    const fix = await op(owner, 'correctResult', { match_id: mid, score_a: 9, score_b: 11, reason: 'Teams were swapped' })
+    expect(fix.ok, JSON.stringify(fix)).toBe(true)
+    const after = (await state(owner)).players
+    for (const p of after) {
+      const won = mps.find((x: any) => x.player_id === p.id).team === 'B'
+      expect(won ? p.current_rating > before[p.id] : p.current_rating < before[p.id]).toBe(true)
+    }
+    const res = await call('GET', '/api/results', undefined, owner)
+    expect(res.data.matches[0]).toMatchObject({ score_a: 9, score_b: 11, winning_team: 'B' })
+    const log = (await call('GET', '/api/audit', undefined, owner)).data.map((x: any) => x.action)
+    for (const a of ['score.submit', 'score.reject', 'score.final', 'score.correct']) expect(log).toContain(a)
+
+    // a club can turn player scoring off
+    expect((await op(owner, 'updateSettings', { settings: { player_scoring: 0 } })).ok).toBe(true)
+    const p2 = await op(owner, 'generateProposal', { session_id: sid, seed: 4 })
+    const m2 = (await op(owner, 'assignMatch', { proposal_id: p2.data.id, session_court_id: court.id })).data.id
+    expect((await op(tok[a1], 'recordScore', { match_id: m2, team: 'A', delta: 1, expected_version: 0 })).error?.code).toBe('PH_FORBIDDEN')
+  })
+
+  it('lets a player pick Novice in their profile, and the club uses the Novice rating', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'updateClub', { listed: true, join_policy: 'request' })
+    const t = await account('nina_n')
+    const p = await call('POST', '/api/me/profile', { level: 'novice', gender: 'female' }, t)
+    expect(p.data.level).toBe('novice')
+    expect((await call('GET', '/api/me', undefined, t)).data.level ?? (await call('POST', '/api/me/profile', {}, t)).data.level).toBe('novice')
+    await call('POST', '/api/clubs/sunset-smash/join', {}, t)
+    const jr = (await state(owner)).join_requests[0]
+    expect(jr.level).toBe('novice')
+    await op(owner, 'decideJoin', { id: jr.id, approve: true })
+    expect((await state(owner)).players.find((x: any) => x.display_name === 'NINA_N').current_rating).toBe(1300)
+  })
+
+  it('runs a club chat: players and admins post, writers and admins remove, and a club can turn it off', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'updateClub', { listed: true, join_policy: 'request' })
+    const t = await account('chat_c')
+    await call('POST', '/api/clubs/sunset-smash/join', {}, t)
+    await op(owner, 'decideJoin', { id: (await state(owner)).join_requests[0].id, approve: true })
+    const pt = (await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).data.token
+    const m1 = await call('POST', '/api/chat', { body: '  Who is playing tonight?  ' }, pt)
+    expect(m1.data).toMatchObject({ author: 'CHAT_C', body: 'Who is playing tonight?', mine: true })
+    expect((await call('POST', '/api/chat', { body: '   ' }, pt)).status).toBe(400)
+    expect((await call('POST', '/api/chat', { body: 'x'.repeat(501) }, pt)).status).toBe(400)
+    const m2 = await call('POST', '/api/chat', { body: 'Courts open at 6.' }, owner)
+    const sync = await call('GET', '/api/sync', undefined, pt)
+    expect(sync.data.chat).toBeGreaterThan(0)
+    const list = await call('GET', '/api/chat', undefined, pt)
+    expect(list.data.messages.map((x: any) => [x.body, x.mine])).toEqual([['Who is playing tonight?', true], ['Courts open at 6.', false]])
+    expect(list.data.can_moderate).toBe(false)
+    // a player cannot remove someone else's message; the admin can, and it is logged
+    expect((await call('POST', '/api/chat/delete', { id: m2.data.id }, pt)).status).toBe(403)
+    expect((await call('POST', '/api/chat/delete', { id: m1.data.id }, owner)).ok).toBe(true)
+    expect((await call('GET', '/api/chat', undefined, pt)).data.messages).toHaveLength(1)
+    expect((await call('GET', '/api/audit', undefined, owner)).data.some((x: any) => x.action === 'chat.remove')).toBe(true)
+    // too many at once is slowed down
+    for (let i = 0; i < 7; i++) await call('POST', '/api/chat', { body: `msg ${i}` }, pt)
+    expect((await call('POST', '/api/chat', { body: 'one more' }, pt)).ok).toBe(false)
+    await op(owner, 'updateSettings', { settings: { chat_on: 0 } })
+    expect((await call('GET', '/api/chat', undefined, pt)).status).toBe(403)
+  })
+
   it('lets a player delete their own account and keeps their games under Former player', async () => {
     const { owner } = await newClub()
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id

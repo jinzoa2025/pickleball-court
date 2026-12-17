@@ -118,7 +118,9 @@ export function PlayPage() {
             <div className="court-grid grid gap-3">
               {live.courts.map(c => {
                 const m = liveMatches.find(x => x.session_court_id === c.id) ?? null
+                const mine = m && s.me.player_id ? live.match_players.find(x => x.match_id === m.id && x.player_id === s.me.player_id && x.active)?.team ?? null : null
                 return <CourtCard key={c.id} court={c} match={m} teams={m ? teamsOf(m.id) : { A: [], B: [] }} canScore={scorer} now={now}
+                  myTeam={s.settings.player_scoring === 0 ? null : mine} claim={m ? session.config.claims?.[m.id] : undefined}
                   serveSaved={m ? session.config.serve?.[m.id] : undefined} waitingPlayers={waitingPlayers}
                   placing={pendingName === 'assignMatch'}
                   onPlaceHere={scorer && live.proposal ? () => run('assignMatch', { proposal_id: live.proposal!.id, session_court_id: c.id }, { success: 'Match is on court.' }) : undefined} />
