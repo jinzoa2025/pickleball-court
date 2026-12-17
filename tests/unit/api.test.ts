@@ -640,6 +640,24 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, tB)).data.role).toBe('player')
   })
 
+  it('joins two entries when Admin picks the account to keep by its club membership', async () => {
+    const { owner } = await newClub()
+    await op(owner, 'updateClub', { listed: true, join_policy: 'request' })
+    const ids = await roster(owner, [['Christian', 'male', 1400]])
+    const t = await account('christian_keep')
+    await call('POST', '/api/clubs/sunset-smash/join', {}, t)
+    const req = (await state(owner)).join_requests.find((r: any) => r.username === 'christian_keep')
+    expect((await op(owner, 'decideJoin', { id: req.id, approve: true })).ok).toBe(true)
+    const mem = (await state(owner)).members.find((m: any) => m.username === 'christian_keep')
+    // the screen sends the membership id, as it did when this failed with "That account is not linked to either player"
+    const r = await op(owner, 'mergePlayers', { keep: mem.player_id, remove: ids.Christian, account: mem.id })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    const s = await state(owner)
+    expect(s.players.find((p: any) => p.id === ids.Christian).archived_at).toBeTruthy()
+    expect(s.members.map((m: any) => m.username)).toEqual(['christian_keep'])
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).data.role).toBe('player')
+  })
+
   it('lets a player delete their own account and keeps their games under Former player', async () => {
     const { owner } = await newClub()
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id

@@ -406,8 +406,11 @@ export async function mergePlayers(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'admin')
   const keep = idArg(a.keep, 'Player'), drop = idArg(a.remove, 'Player')
   if (keep === drop) throw err('PH_INVALID', 'Pick two different players.')
-  const account = a.account == null ? null : idArg(a.account, 'Account')
+  const picked = a.account == null ? null : idArg(a.account, 'Account')
   return mutate(ctx, 'mergePlayers', null, async club => {
+    // the Admin screen sends the club membership id; older callers sent the account id itself
+    const link = picked ? await row<{ member_id: string }>(ctx.db, 'SELECT member_id FROM club_members WHERE id = ? AND club_id = ?', picked, club.id) : null
+    const account = link?.member_id ?? picked
     type P = { id: string; display_name: string; member_id: string | null; archived_at: number | null }
     const ps = await rows<P>(ctx.db, 'SELECT id, display_name, member_id, archived_at FROM players WHERE club_id = ? AND id IN (?, ?)', club.id, keep, drop)
     const k = ps.find(p => p.id === keep), d = ps.find(p => p.id === drop)
