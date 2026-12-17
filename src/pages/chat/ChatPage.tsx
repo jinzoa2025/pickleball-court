@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { MessageCircle, SendHorizontal, Trash2 } from 'lucide-react'
 import { can, useAuth, useClub } from '@/lib/session'
-import { markChatSeen, useChat, type ChatList, type ChatMessage } from '@/lib/chat'
+import { markChatSeen, useChat, useChatLive, type ChatList, type ChatMessage } from '@/lib/chat'
 import { dayKey, dayLabel } from '@/lib/format'
 import { Avatar, Button, Empty, Sheet, Spinner } from '@/components/ui'
 import { useToast } from '@/components/Toast'
@@ -15,10 +15,11 @@ export function ChatPage() {
   const s = useClub().data
   const on = !!s && s.settings.chat_on !== 0
   const chat = useChat(on)
+  useChatLive(on)
   const qc = useQueryClient()
   const toast = useToast()
   const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
+  const queue = useRef<Promise<void>>(Promise.resolve())
   const [remove, setRemove] = useState<ChatMessage | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -41,18 +42,25 @@ export function ChatPage() {
     </Empty>
   }
 
-  const send = async () => {
+  // Your message shows at once, marked Sending. The sends go out one after another, in order.
+  const send = () => {
     const body = text.trim()
-    if (!body || sending) return
-    setSending(true)
-    try {
-      const m = await call<ChatMessage>('POST', '/api/chat', { body })
-      qc.setQueryData<ChatList>(key, c => (c ? { ...c, messages: [...c.messages.filter(x => x.id !== m.id), m] } : c))
-      setText('')
-      navigator.vibrate?.(6)
-    } catch (e) { toast.show(e instanceof Error ? e.message : 'Could not send. Try again.', 'error') }
-    setSending(false)
+    if (!body || !auth) return
+    const tmp: ChatMessage = { id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`, player_id: null, author: auth.label ?? 'You', role: auth.role, body, created_at: Date.now(), mine: true, pending: true }
+    qc.setQueryData<ChatList>(key, c => (c ? { ...c, messages: [...c.messages, tmp] } : c))
+    setText('')
+    navigator.vibrate?.(6)
     box.current?.focus()
+    queue.current = queue.current.then(async () => {
+      try {
+        const m = await call<ChatMessage>('POST', '/api/chat', { body })
+        qc.setQueryData<ChatList>(key, c => (c ? { ...c, messages: c.messages.some(x => x.id === m.id) ? c.messages.filter(x => x.id !== tmp.id) : c.messages.map(x => (x.id === tmp.id ? m : x)) } : c))
+      } catch (e) {
+        qc.setQueryData<ChatList>(key, c => (c ? { ...c, messages: c.messages.filter(x => x.id !== tmp.id) } : c))
+        toast.show(e instanceof Error ? e.message : 'Could not send. Try again.', 'error')
+        setText(t => t || body)
+      }
+    })
   }
   const drop = async (m: ChatMessage) => {
     try {
@@ -84,7 +92,7 @@ export function ChatPage() {
           const prev = msgs[i - 1]
           const newDay = !prev || dayKey(prev.created_at, tz) !== dayKey(m.created_at, tz)
           const grouped = !newDay && prev && prev.author === m.author && prev.mine === m.mine && m.created_at - prev.created_at < 5 * 60_000
-          const canDrop = m.mine || !!chat.data?.can_moderate
+          const canDrop = !m.pending && (m.mine || !!chat.data?.can_moderate)
           return (
             <div key={m.id}>
               {newDay && <div className="my-3 flex items-center gap-3 text-[0.6875rem] font-semibold uppercase tracking-wider text-mute"><span className="h-px flex-1 bg-line" />{dayLabel(m.created_at, tz)}<span className="h-px flex-1 bg-line" /></div>}
@@ -93,8 +101,8 @@ export function ChatPage() {
                 <div className={`flex max-w-[78%] flex-col ${m.mine ? 'items-end' : 'items-start'}`}>
                   {!grouped && !m.mine && <div className="mb-0.5 flex items-center gap-1.5 px-1 text-[0.75rem] font-semibold text-sub">{m.author}
                     {ROLE[m.role] && <span className="rounded-full bg-lime/12 px-1.5 text-[0.625rem] font-bold uppercase tracking-wider text-lime">{ROLE[m.role]}</span>}</div>}
-                  <div className={`whitespace-pre-wrap break-words px-3 py-2 text-[0.9375rem] leading-snug ${m.mine ? 'rounded-[16px_16px_4px_16px] bg-lime text-on-lime' : 'rounded-[16px_16px_16px_4px] bg-elev text-ink'}`}>{m.body}</div>
-                  <div className="mt-0.5 flex items-center gap-1 px-1 text-[0.6875rem] text-mute">{time(m.created_at)}
+                  <div className={`whitespace-pre-wrap break-words px-3 py-2 text-[0.9375rem] leading-snug transition-opacity ${m.pending ? 'opacity-60' : ''} ${m.mine ? 'rounded-[16px_16px_4px_16px] bg-lime text-on-lime' : 'rounded-[16px_16px_16px_4px] bg-elev text-ink'}`}>{m.body}</div>
+                  <div className="mt-0.5 flex items-center gap-1 px-1 text-[0.6875rem] text-mute">{m.pending ? 'Sending' : time(m.created_at)}
                     {canDrop && <button type="button" aria-label="Remove message" onClick={() => setRemove(m)} className="ml-1 flex size-7 items-center justify-center rounded-full text-mute opacity-60 hover:bg-ink/5 hover:text-err group-hover:opacity-100"><Trash2 size={13} /></button>}
                   </div>
                 </div>
@@ -110,7 +118,7 @@ export function ChatPage() {
           onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); void send() } }}
           className="min-h-12 flex-1 resize-none rounded-[22px] border border-line bg-surf px-4 py-3 text-[1rem] leading-snug text-ink placeholder:text-mute focus:border-lime/60 focus:outline-none" />
-        <button type="submit" aria-label="Send" disabled={!text.trim() || sending}
+        <button type="submit" aria-label="Send" disabled={!text.trim()}
           className="tap-press flex size-12 shrink-0 items-center justify-center rounded-full bg-lime text-on-lime shadow-[var(--shadow-glow)] transition disabled:opacity-40"><SendHorizontal size={21} /></button>
       </form>
 

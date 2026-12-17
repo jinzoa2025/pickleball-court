@@ -804,8 +804,15 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('POST', '/api/chat/delete', { id: m1.data.id }, owner)).ok).toBe(true)
     expect((await call('GET', '/api/chat', undefined, pt)).data.messages).toHaveLength(1)
     expect((await call('GET', '/api/audit', undefined, owner)).data.some((x: any) => x.action === 'chat.remove')).toBe(true)
-    // too many at once is slowed down
-    for (let i = 0; i < 7; i++) await call('POST', '/api/chat', { body: `msg ${i}` }, pt)
+    // the fast poll returns only what is newer than the last message seen, plus the marker
+    const since = list.data.messages[list.data.messages.length - 1].created_at
+    const m3 = await call('POST', '/api/chat', { body: 'See you there' }, owner)
+    const fresh = await call('GET', `/api/chat?after=${since}`, undefined, pt)
+    expect(fresh.data.messages.map((x: any) => x.id)).toContain(m3.data.id)
+    expect(fresh.data.messages.every((x: any) => x.created_at >= since)).toBe(true)
+    expect(fresh.data.mark).toBeGreaterThanOrEqual(m3.data.created_at)
+    // quick back and forth is fine; only a flood is stopped
+    for (let i = 0; i < 29; i++) expect((await call('POST', '/api/chat', { body: `msg ${i}` }, pt)).ok).toBe(true)
     expect((await call('POST', '/api/chat', { body: 'one more' }, pt)).ok).toBe(false)
     await op(owner, 'updateSettings', { settings: { chat_on: 0 } })
     expect((await call('GET', '/api/chat', undefined, pt)).status).toBe(403)

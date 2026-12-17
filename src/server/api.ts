@@ -133,7 +133,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     }
     if (req.method === 'GET' && path === '/api/codes') return ok(await accessCodes(ctx))
     if (req.method === 'GET' && path === '/api/audit') return ok(await auditLog(ctx))
-    if (req.method === 'GET' && path === '/api/chat') return ok(await chatList(ctx, Number(url.searchParams.get('before')) || undefined))
+    if (req.method === 'GET' && path === '/api/chat') return ok(await chatList(ctx, Number(url.searchParams.get('before')) || undefined, Number(url.searchParams.get('after')) || undefined))
     if (req.method === 'POST' && path === '/api/chat') return ok(await chatPost(ctx, await body(req)))
     if (req.method === 'POST' && path === '/api/chat/delete') return ok(await chatDelete(ctx, await body(req)))
     const op = /^\/api\/op\/([A-Za-z]+)$/.exec(path)
