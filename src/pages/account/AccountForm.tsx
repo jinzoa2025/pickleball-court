@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { useMember } from '@/lib/member'
 import { Button, Field, Input, Segmented } from '@/components/ui'
 
@@ -24,6 +24,7 @@ export function AccountForm({ intro, onDone, start = 'new' }: { intro?: string; 
   const [website, setWebsite] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [forgot, setForgot] = useState(false)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(null); setBusy(true)
     try {
@@ -56,6 +57,19 @@ export function AccountForm({ intro, onDone, start = 'new' }: { intro?: string; 
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label>Leave this empty<input tabIndex={-1} autoComplete="off" value={website} onChange={e => setWebsite(e.target.value)} /></label>
       </div>
+      {mode === 'in' && (
+        <div>
+          <button type="button" onClick={() => setForgot(!forgot)} aria-expanded={forgot} className="flex min-h-11 items-center gap-1.5 text-sm font-semibold text-lime">
+            <KeyRound size={16} aria-hidden />Forgot your password?
+          </button>
+          {forgot && (
+            <div className="mt-1 space-y-2 rounded-[var(--radius-btn)] bg-elev p-3 text-base text-sub">
+              <p>Tell your club admin. They will ask the PickleHub owner to set a new password for you.</p>
+              <p>Sign in with the new password, then change it in My profile under <b className="text-ink">Change password</b>.</p>
+            </div>
+          )}
+        </div>
+      )}
       {err && <p className="rounded-[var(--radius-btn)] bg-err-bg p-3 text-base text-err" role="alert">{err}</p>}
       <Button type="submit" size="lg" className="w-full text-lg" busy={busy} disabled={username.length < 3 || password.length < 8 || (mode === 'new' && !name.trim())}>
         {mode === 'new' ? 'Make my account' : 'Sign in'}<ArrowRight size={20} />
