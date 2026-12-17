@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/lib/session'
 import { Layout } from '@/components/Layout'
 import { Spinner } from '@/components/ui'
+import { UpdatePrompt } from '@/components/UpdatePrompt'
 import { PlayPage } from '@/pages/play/PlayPage'
 import { WelcomePage } from '@/pages/WelcomePage'
 import { PublicBoard } from '@/pages/PublicBoard'
@@ -23,7 +24,7 @@ const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ defa
 
 export function App() {
   const { auth } = useAuth()
-  return (
+  return (<>
     <Suspense fallback={<Spinner />}>
       <Routes>
         <Route path="/c/:slug" element={<ClubPage />} />
@@ -53,5 +54,7 @@ export function App() {
         )}
       </Routes>
     </Suspense>
-  )
+    {/* registers the offline worker on every page, which phones need before they offer Install */}
+    <UpdatePrompt />
+  </>)
 }

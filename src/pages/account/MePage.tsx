@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/session'
 import type { Level, MemberGender } from '@/lib/model'
 import { squarePhoto } from '@/lib/photo'
 import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner } from '@/components/ui'
+import { InstallEntry } from '@/components/Install'
 import { useToast } from '@/components/Toast'
 import { AccountForm } from './AccountForm'
 import { AccountShell, endTime, gameTime } from './Shell'
@@ -29,6 +30,7 @@ export function MePage() {
       <p className="mb-5 mt-1 text-sub">One account for every club. Join clubs, check in with a QR code and see your games.</p>
       <AccountForm />
       <DisplayChoice className="mt-5" />
+      <div className="mt-4"><InstallEntry variant="card" /></div>
       <PlayerPerks />
     </AccountShell>
   )
@@ -43,6 +45,7 @@ export function MePage() {
           <ChevronRight size={18} className="text-mute" aria-hidden />
         </Link>
       )}
+      <div className="mt-4"><InstallEntry variant="card" /></div>
       {me.data.clubs.filter(c => c.streak).slice(0, 2).map(c => <div key={c.club_id} className="mt-4"><StreakCard s={c.streak!} club={me.data!.clubs.length > 1 ? c.name : undefined} /></div>)}
       <MyClubs />
       <Upcoming games={me.data.upcoming} />

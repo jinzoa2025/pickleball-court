@@ -4,7 +4,7 @@ import { useChatUnread } from '@/lib/chat'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
 import { can, useAuth, useClub } from '@/lib/session'
-import { UpdatePrompt } from './UpdatePrompt'
+import { InstallEntry } from './Install'
 import { useMe } from '@/lib/member'
 
 const NAV = [
@@ -65,6 +65,7 @@ export function Layout() {
           {boardTo && <Link to={boardTo} className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Monitor size={19} aria-hidden />Live board{!boardOn && <span className="ml-auto text-[0.6875rem] text-mute">Off</span>}</Link>}
           <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
           <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
+          <InstallEntry variant="nav" />
           {owner && <Link to="/site" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-semibold text-lime hover:bg-lime/10"><Crown size={19} aria-hidden />Site admin</Link>}
         </div>
         <div className="mt-auto px-2 text-xs text-mute">
@@ -82,6 +83,7 @@ export function Layout() {
             {owner && <Link to="/site" aria-label="Site admin" className="flex h-9 items-center gap-1 rounded-full bg-lime/12 px-2.5 text-xs font-semibold text-lime"><Crown size={16} aria-hidden />Site admin</Link>}
             {chatOn && <Link to="/chat" aria-label={unread ? 'Club chat, new messages' : 'Club chat'} className="relative flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><MessageCircle size={21} />{unread && <span className="absolute right-2 top-2">{dot}</span>}</Link>}
             {boardOn && boardTo && <Link to={boardTo} aria-label="Live board" className="flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><Monitor size={20} /></Link>}
+            <InstallEntry variant="icon" />
             <Link to="/me" aria-label="My profile" className="-mr-2 flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><UserRound size={21} /></Link>
           </div>
         </header>
@@ -108,7 +110,6 @@ export function Layout() {
           ))}
         </div>
       </nav>
-      <UpdatePrompt />
     </div>
   )
 }
