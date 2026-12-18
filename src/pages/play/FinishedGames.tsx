@@ -7,8 +7,8 @@ import { shortName, signed } from '@/lib/format'
 const SHOW = 3
 
 /** Games already finished in this session, newest first, one slim line each. Tap a line to see the full game in History. */
-export function FinishedGames({ matches, mps, courts, byId, myId, now }: {
-  matches: MatchRow[]; mps: MatchPlayerRow[]; courts: SessionCourtRow[]; byId: Map<string, PlayerRow>; myId: string | null; now: number
+export function FinishedGames({ matches, mps, courts, byId, myId, now, tz }: {
+  tz?: string; matches: MatchRow[]; mps: MatchPlayerRow[]; courts: SessionCourtRow[]; byId: Map<string, PlayerRow>; myId: string | null; now: number
 }) {
   const [all, setAll] = useState(false)
   const done = matches.filter(m => m.status === 'completed' && m.winning_team).sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0))
@@ -19,7 +19,9 @@ export function FinishedGames({ matches, mps, courts, byId, myId, now }: {
   const ago = (ms: number | null) => {
     if (!ms) return ''
     const m = Math.max(0, Math.round((now - ms) / 60_000))
-    return m < 1 ? 'now' : m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`
+    if (m < 1) return 'just now'
+    if (m < 60) return `${m}m ago`
+    return new Intl.DateTimeFormat(undefined, { timeZone: tz, ...(m < 12 * 60 ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' }).format(ms)
   }
 
   return (
