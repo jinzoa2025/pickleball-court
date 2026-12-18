@@ -37,15 +37,18 @@ export function IconButton({ label, children, className = '', ...rest }: ButtonH
 export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const id = useId()
   const box = useRef<HTMLDivElement>(null)
+  // Keep the latest onClose without re-running the effect. Re-running it on every keystroke moved focus away and back, so the phone keyboard kept hiding.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     if (!open) return
     const prev = document.activeElement as HTMLElement | null
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current() }
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     setTimeout(() => box.current?.querySelector<HTMLElement>('input,select,textarea,button:not([data-close])')?.focus(), 30)
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.() }
-  }, [open, onClose])
+  }, [open])
   if (!open) return null
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center lg:items-center" role="dialog" aria-modal="true" aria-labelledby={id}>
