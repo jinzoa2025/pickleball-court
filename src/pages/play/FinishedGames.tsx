@@ -3,14 +3,16 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight, History, Trophy } from 'lucide-react'
 import type { MatchPlayerRow, MatchRow, PlayerRow, SessionCourtRow } from '@/lib/model'
 import { shortName, signed } from '@/lib/format'
+import { GameSheet } from '@/components/GameSheet'
 
 const SHOW = 3
 
-/** Games already finished in this session, newest first, one slim line each. Tap a line to see the full game in History. */
-export function FinishedGames({ matches, mps, courts, byId, myId, now, tz }: {
-  tz?: string; matches: MatchRow[]; mps: MatchPlayerRow[]; courts: SessionCourtRow[]; byId: Map<string, PlayerRow>; myId: string | null; now: number
+/** Games already finished in this session, newest first, one slim line each. Tap a line to see the result in a sheet, right here on Play. */
+export function FinishedGames({ matches, mps, courts, byId, myId, now, tz, sessionTitle }: {
+  tz?: string; sessionTitle?: string; matches: MatchRow[]; mps: MatchPlayerRow[]; courts: SessionCourtRow[]; byId: Map<string, PlayerRow>; myId: string | null; now: number
 }) {
   const [all, setAll] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
   const done = matches.filter(m => m.status === 'completed' && m.winning_team).sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0))
   if (!done.length) return null
   const list = all ? done : done.slice(0, SHOW)
@@ -39,8 +41,8 @@ export function FinishedGames({ matches, mps, courts, byId, myId, now, tz }: {
           const won = mine?.team === w
           return (
             <li key={m.id} className="fin-row" style={{ animationDelay: `${i * 40}ms` }}>
-              <Link to={`/history?game=${m.id}`} aria-label={`${names(w)} beat ${names(l)}, ${Math.max(m.score_a, m.score_b)} to ${Math.min(m.score_a, m.score_b)}, on ${court(m.session_court_id)}`}
-                className={`group grid grid-cols-[2.25rem_minmax(0,1fr)_auto_12px] items-center gap-2 px-3 py-1.5 transition-colors hover:bg-lime/5 active:bg-lime/10 ${mine ? (won ? 'bg-lime/[.06]' : 'bg-err/[.04]') : ''}`}>
+              <button type="button" onClick={() => setOpen(m.id)} aria-label={`${names(w)} beat ${names(l)}, ${Math.max(m.score_a, m.score_b)} to ${Math.min(m.score_a, m.score_b)}, on ${court(m.session_court_id)}`}
+                className={`group grid w-full text-left grid-cols-[2.25rem_minmax(0,1fr)_auto_12px] items-center gap-2 px-3 py-1.5 transition-colors hover:bg-lime/5 active:bg-lime/10 ${mine ? (won ? 'bg-lime/[.06]' : 'bg-err/[.04]') : ''}`}>
                 <span className="rounded-md border border-line bg-elev px-1 py-0.5 text-center text-[0.625rem] font-bold uppercase leading-tight text-sub" title={court(m.session_court_id)}>
                   {court(m.session_court_id).replace(/^court\s*/i, 'C')}
                 </span>
@@ -55,7 +57,7 @@ export function FinishedGames({ matches, mps, courts, byId, myId, now, tz }: {
                   </span>
                 </span>
                 <ChevronRight size={12} aria-hidden className="text-mute transition-transform group-hover:translate-x-0.5" />
-              </Link>
+              </button>
             </li>
           )
         })}
@@ -65,6 +67,11 @@ export function FinishedGames({ matches, mps, courts, byId, myId, now, tz }: {
           {all ? 'Show less' : `Show all ${done.length}`}<ChevronDown size={13} className={`transition-transform ${all ? 'rotate-180' : ''}`} aria-hidden />
         </button>
       )}
+      {open && (() => {
+        const m = done.find(x => x.id === open)
+        return m ? <GameSheet m={{ ...m, court_name: m.court_name ?? court(m.session_court_id), session_title: m.session_title ?? sessionTitle }}
+          players={mps.filter(x => x.match_id === m.id && x.active !== 0)} byId={byId} tz={tz} onClose={() => setOpen(null)} /> : null
+      })()}
     </section>
   )
 }

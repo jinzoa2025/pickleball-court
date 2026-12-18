@@ -1,19 +1,17 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Download, PencilLine, Trophy } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { ChevronRight, Download } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { clubSummary } from '@/domain/stats'
 import { downloadCsv, toCsv } from '@/domain/csv'
 import { FORMAT_LABEL } from '@/domain/types'
-import { can, useAuth, useClub, useOp, useResults } from '@/lib/session'
+import { useClub, useResults } from '@/lib/session'
 import { toPlayer, toResults } from '@/lib/model'
-import { dayKey, dayLabel, minutes, shortName, signed, when } from '@/lib/format'
-import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner, Stat } from '@/components/ui'
-import { isGameComplete } from '@/domain/scoring'
-import type { MatchRow, PlayerRow } from '@/lib/model'
+import { dayKey, dayLabel, shortName, signed } from '@/lib/format'
+import { Button, Empty, Select, Spinner, Stat } from '@/components/ui'
 import { RatingsHelp } from '@/components/RatingsHelp'
 import { Highlights } from './history/Highlights'
+import { GameSheet } from '@/components/GameSheet'
 
 export function HistoryPage() {
   const club = useClub()
@@ -114,87 +112,6 @@ export function HistoryPage() {
         const m = res.data!.matches.find(x => x.id === open)
         return m ? <GameSheet m={m} players={res.data!.match_players.filter(x => x.match_id === m.id)} byId={new Map(s.players.map(p => [p.id, p]))} tz={tz} onClose={() => setOpen(null)} /> : null
       })()}
-    </div>
-  )
-}
-
-/** One finished game: full names, the score, and each player's rating change. */
-function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
-  byId: Map<string, PlayerRow>; tz?: string; onClose: () => void }) {
-  const cancelled = m.status === 'cancelled'
-  const { auth } = useAuth()
-  const admin = can(auth?.role, 'admin')
-  const [fix, setFix] = useState(false)
-  const took = m.ended_at && m.ended_at - (m.started_at ?? m.assigned_at) >= 60_000 ? minutes(m.ended_at - (m.started_at ?? m.assigned_at)) : null
-  return (
-    <Sheet open onClose={onClose} title={cancelled ? 'Cancelled game' : 'Game result'}>
-      <p className="text-xs text-sub">{when(m.ended_at ?? m.assigned_at, tz)}{m.court_name ? ` · ${m.court_name}` : ''}{took ? ` · ${took}` : ''}</p>
-      <p className="mb-3 text-xs text-mute">{FORMAT_LABEL[m.format]} · {m.ranked ? 'Ranked' : 'Casual'} · To {m.target_points}{m.session_title ? ` · ${m.session_title}` : ''}</p>
-      <div className="space-y-2">
-        {(['A', 'B'] as const).map(t => {
-          const won = m.winning_team === t
-          return (
-            <section key={t} className={`rounded-[var(--radius-btn)] border px-3 py-2 ${t === 'A' ? 'border-team-a-line bg-team-a/60' : 'border-team-b-line bg-team-b/60'} ${won ? 'ring-1 ring-lime/50' : ''}`}>
-              <div className="mb-1 flex items-center gap-2">
-                <span className={`flex-1 text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
-                {won && <span className="flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><Trophy size={12} />Won</span>}
-                {!cancelled && <span className={`display tnum text-[1.5rem] leading-none ${won ? 'text-lime' : ''}`}>{t === 'A' ? m.score_a : m.score_b}</span>}
-              </div>
-              <ul>
-                {players.filter(x => x.team === t).map(x => {
-                  const p = byId.get(x.player_id)
-                  return (
-                    <li key={x.player_id} className="flex items-center gap-2 py-1">
-                      <Avatar name={p?.display_name ?? '?'} photo={p?.photo_key} team={t} size={28} />
-                      <span className="min-w-0 flex-1 text-sm font-medium">{p?.display_name ?? 'Former player'}</span>
-                      {m.ranked && x.rating_delta != null && (
-                        <span className="tnum text-right text-xs">
-                          <span className={`font-semibold ${x.rating_delta >= 0 ? 'text-lime' : 'text-err'}`}>{signed(x.rating_delta)}</span>
-                          <span className="ml-1.5 text-mute">{Math.round(x.rating_before)} → {Math.round(x.rating_after ?? x.rating_before)}</span>
-                        </span>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )
-        })}
-      </div>
-      {cancelled && m.cancel_reason && <p className="mt-3 text-sm text-sub">Reason: {m.cancel_reason}</p>}
-      {!cancelled && m.override_reason && <p className="mt-3 flex items-start gap-1.5 text-sm text-sub"><PencilLine size={15} className="mt-0.5 shrink-0 text-lime" />An admin fixed this score: {m.override_reason}</p>}
-      {!m.ranked && !cancelled && <p className="mt-3 text-xs text-mute">Casual games do not change ratings.</p>}
-      {!cancelled && m.status === 'completed' && (admin
-        ? (fix ? <FixScore m={m} onDone={() => setFix(false)} /> : <Button variant="secondary" size="sm" className="mt-3" onClick={() => setFix(true)}><PencilLine size={15} />Fix score</Button>)
-        : <p className="mt-3 text-xs text-mute">This score is locked. Ask an admin if it is wrong.</p>)}
-    </Sheet>
-  )
-}
-
-/** Admins fix a locked score. Ratings move to match the new result, and the change is kept in the club log. */
-function FixScore({ m, onDone }: { m: MatchRow; onDone: () => void }) {
-  const { run, pendingName } = useOp()
-  const qc = useQueryClient()
-  const [a, setA] = useState(String(m.score_a)), [b, setB] = useState(String(m.score_b)), [reason, setReason] = useState('')
-  const na = Number(a), nb = Number(b)
-  const okScore = a !== '' && b !== '' && isGameComplete(na, nb, m.target_points) && (na !== m.score_a || nb !== m.score_b)
-  const save = async () => {
-    const r = await run('correctResult', { match_id: m.id, score_a: na, score_b: nb, reason: reason.trim() }, { success: 'Score fixed. Ratings updated.' })
-    if (r) { await qc.invalidateQueries({ queryKey: ['results'] }); onDone() }
-  }
-  return (
-    <div className="claim-in card mt-3 space-y-2 p-3">
-      <p className="text-sm font-semibold">Fix the score</p>
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Team A"><Input inputMode="numeric" value={a} onChange={e => setA(e.target.value.replace(/\D/g, '').slice(0, 2))} /></Field>
-        <Field label="Team B"><Input inputMode="numeric" value={b} onChange={e => setB(e.target.value.replace(/\D/g, '').slice(0, 2))} /></Field>
-      </div>
-      <Field label="Reason" hint="Kept in the club log."><Input value={reason} maxLength={200} onChange={e => setReason(e.target.value)} placeholder="For example: teams were swapped" /></Field>
-      {a !== '' && b !== '' && !isGameComplete(na, nb, m.target_points) && <p className="text-xs text-err">That is not a finished score. Play to {m.target_points}, win by 2.</p>}
-      <div className="flex gap-2 pt-1">
-        <Button variant="ghost" className="flex-1" onClick={onDone}>Keep it</Button>
-        <Button className="flex-1" disabled={!okScore || reason.trim().length < 3} busy={pendingName === 'correctResult'} onClick={save}>Save fix</Button>
-      </div>
     </div>
   )
 }
