@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PencilLine, Trophy } from 'lucide-react'
+import { PencilLine, RotateCcw, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { FORMAT_LABEL } from '@/domain/types'
 import { can, useAuth, useOp } from '@/lib/session'
@@ -9,11 +9,12 @@ import { isGameComplete } from '@/domain/scoring'
 import type { MatchRow, PlayerRow } from '@/lib/model'
 
 /** One finished game: full names, the score, and each player's rating change. */
-export function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
-  byId: Map<string, PlayerRow>; tz?: string; onClose: () => void }) {
+export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
+  byId: Map<string, PlayerRow>; tz?: string; onClose: () => void; reopen?: boolean }) {
   const cancelled = m.status === 'cancelled'
   const { auth } = useAuth()
   const admin = can(auth?.role, 'admin')
+  const staff = can(auth?.role, 'scorer')
   const [fix, setFix] = useState(false)
   const took = m.ended_at && m.ended_at - (m.started_at ?? m.assigned_at) >= 60_000 ? minutes(m.ended_at - (m.started_at ?? m.assigned_at)) : null
   return (
@@ -57,7 +58,29 @@ export function GameSheet({ m, players, byId, tz, onClose }: { m: MatchRow; play
       {!cancelled && m.status === 'completed' && (admin
         ? (fix ? <FixScore m={m} onDone={() => setFix(false)} /> : <Button variant="secondary" size="sm" className="mt-3" onClick={() => setFix(true)}><PencilLine size={15} />Fix score</Button>)
         : <p className="mt-3 text-xs text-mute">This score is locked. Ask an admin if it is wrong.</p>)}
+      {!cancelled && m.status === 'completed' && reopen && staff && !fix && <UndoFinish m={m} onDone={onClose} inline={admin} />}
     </Sheet>
+  )
+}
+
+/** Put a game saved by mistake back on its court, with the same score. The ratings it moved go back. */
+function UndoFinish({ m, onDone, inline }: { m: MatchRow; onDone: () => void; inline?: boolean }) {
+  const { run, pendingName } = useOp()
+  const [ask, setAsk] = useState(false)
+  if (!ask) return <Button variant="secondary" size="sm" className={`mt-3 ${inline ? 'ml-2' : ''}`} onClick={() => setAsk(true)}><RotateCcw size={15} />Undo finish</Button>
+  const go = async () => {
+    const r = await run('undoFinish', { match_id: m.id }, { success: `The game is back on ${m.court_name ?? 'its court'} at ${m.score_a}–${m.score_b}.` })
+    if (r) onDone()
+  }
+  return (
+    <div className="claim-in card mt-3 space-y-2 p-3">
+      <p className="text-sm font-semibold">Put this game back on court?</p>
+      <p className="text-xs text-sub">It goes back to {m.court_name ?? 'its court'} at {m.score_a}–{m.score_b}, so the players can keep playing. The rating change from this game is taken back.</p>
+      <div className="flex gap-2 pt-1">
+        <Button variant="ghost" className="flex-1" onClick={() => setAsk(false)}>Keep it finished</Button>
+        <Button className="flex-1" busy={pendingName === 'undoFinish'} onClick={go}>Undo finish</Button>
+      </div>
+    </div>
   )
 }
 

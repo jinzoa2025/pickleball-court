@@ -49,7 +49,7 @@ export function RankingsPage() {
           <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </Select>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. "New" means fewer than ${club.data.settings.min_rank_games} ranked games, so the rating is still settling.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
+      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. A tag like "3 of ${club.data.settings.min_rank_games} games" means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
 
       {!board.ranked.length ? (
         <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
@@ -100,16 +100,18 @@ function Podium({ r, place, metric, need }: { r: BoardRow; place: number; metric
         <Avatar name={r.player.display_name} photo={photoOf(r)} size={place === 1 ? 56 : 44} />
         <span className="mt-1.5 line-clamp-2 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
         <span className={`display tnum mt-1 ${place === 1 ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
+        <span className="tnum mt-0.5 text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <DivisionBadge division={r.division} size="sm" />
-        {r.provisional && need > 0 && <NewTag left={need - r.games} />}
+        {r.provisional && need > 0 && <NewTag games={r.games} need={need} />}
       </Link>
     </li>
   )
 }
 
 /** Marks a player whose rating is still settling: fewer ranked games than the club asks for. */
-function NewTag({ left }: { left: number }) {
-  return <span className="mt-1 inline-flex items-center rounded-full border border-warn/40 bg-warn-bg px-1.5 py-px text-[0.625rem] font-semibold text-warn" title={`${left} more ranked ${left === 1 ? 'game' : 'games'} to settle the rating`}>New · {left} more</span>
+function NewTag({ games, need }: { games: number; need: number }) {
+  const left = need - games
+  return <span className="mt-1 inline-flex items-center rounded-full border border-warn/40 bg-warn-bg px-1.5 py-px text-[0.625rem] font-semibold text-warn" title={`${games} of ${need} ranked games played. ${left} more to settle the rating.`}>{games} of {need} games</span>
 }
 
 function BoardLine({ r, metric, need = 0, unplaced }: { r: BoardRow; metric: 'rating' | 'change'; need?: number; unplaced?: boolean }) {
@@ -119,7 +121,7 @@ function BoardLine({ r, metric, need = 0, unplaced }: { r: BoardRow; metric: 'ra
         <span className={`display tnum w-10 text-center text-[1.0625rem] ${unplaced ? 'text-mute' : 'text-sub'}`}>{unplaced ? '·' : ordinal(r.rank)}</span>
         <Avatar name={r.player.display_name} photo={photoOf(r)} size={34} />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5"><span className="truncate text-[0.9375rem] font-medium">{r.player.display_name}</span>{r.provisional && need > 0 && !unplaced && <NewTag left={need - r.games} />}</div>
+          <div className="flex min-w-0 items-center gap-1.5"><span className="truncate text-[0.9375rem] font-medium">{r.player.display_name}</span>{r.provisional && need > 0 && !unplaced && <NewTag games={r.games} need={need} />}</div>
           <div className="tnum text-xs text-sub">{unplaced ? 'No ranked games yet' : `${r.wins}–${r.losses} · ${pct(r.win_rate)}`}</div>
         </div>
         <DivisionBadge division={r.division} size="sm" />

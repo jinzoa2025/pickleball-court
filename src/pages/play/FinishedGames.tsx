@@ -70,7 +70,7 @@ export function FinishedGames({ matches, mps, courts, byId, myId, now, tz, sessi
       {open && (() => {
         const m = done.find(x => x.id === open)
         return m ? <GameSheet m={{ ...m, court_name: m.court_name ?? court(m.session_court_id), session_title: m.session_title ?? sessionTitle }}
-          players={mps.filter(x => x.match_id === m.id)} byId={byId} tz={tz} onClose={() => setOpen(null)} /> : null
+          players={mps.filter(x => x.match_id === m.id)} byId={byId} tz={tz} onClose={() => setOpen(null)} reopen /> : null
       })()}
     </section>
   )

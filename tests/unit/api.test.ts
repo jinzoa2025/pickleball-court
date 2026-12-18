@@ -1229,3 +1229,45 @@ describe('change play to mid-session', () => {
     expect((await op(owner, 'setTarget', { session_id: sid, target: 12 })).error?.code).toBe('PH_INVALID')
   })
 })
+
+describe('undo finish', () => {
+  it('puts a game saved by mistake back on court and takes back its rating change', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Ana', 'female', 1500], ['Ben', 'male', 1500], ['Cai', 'male', 1500], ['Dee', 'female', 1500], ['Eli', 'male', 1500], ['Fay', 'female', 1500], ['Gus', 'male', 1500], ['Hal', 'male', 1500]])
+    const sid = (await op(owner, 'createSession', { title: 'Oops night', court_count: 1, mode: 'balanced', format: 'open', target: 11 })).data.id
+    for (const n of Object.keys(ids)) await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })
+    const p = await op(owner, 'generateProposal', { session_id: sid, seed: 1 })
+    const court = (await state(owner)).live.courts[0].id
+    const mid = (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })).data.id
+    const start = Object.fromEntries((await state(owner)).players.map((x: any) => [x.id, x.current_rating]))
+    let v = 0
+    for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v })).data.version
+    expect((await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v })).ok).toBe(true)
+    const moved = (await state(owner)).players.filter((x: any) => x.current_rating !== start[x.id])
+    expect(moved.length).toBe(4)
+
+    const r = await op(owner, 'undoFinish', { match_id: mid })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    const st1 = await state(owner)
+    const m = st1.live.matches.find((x: any) => x.id === mid)
+    expect(m).toMatchObject({ status: 'in_progress', score_a: 11, score_b: 0 })
+    for (const x of st1.players) expect(x.current_rating).toBe(start[x.id])
+    expect((await call('GET', '/api/results', undefined, owner)).data.matches.find((x: any) => x.id === mid && x.status === 'completed')).toBeFalsy()
+    // the game goes on and can be saved again; then it cannot be put back once the players played again
+    v = m.version
+    // a point was tapped for the wrong team: take it back, then the game goes on
+    v = (await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: -1, expected_version: v })).data.version
+    v = (await op(owner, 'recordScore', { match_id: mid, team: 'B', delta: 1, expected_version: v })).data.version
+    v = (await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v })).data.version
+    expect((await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v })).ok).toBe(true)
+    expect((await op(owner, 'undoFinish', { match_id: mid })).ok).toBe(true)
+    expect((await op(owner, 'undoFinish', { match_id: mid })).error?.code).toBe('PH_CONFLICT')
+    v = (await state(owner)).live.matches.find((x: any) => x.id === mid).version
+    expect((await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v })).ok).toBe(true)
+    const p2 = await op(owner, 'generateProposal', { session_id: sid, seed: 2 })
+    await op(owner, 'assignMatch', { proposal_id: p2.data.id, session_court_id: court })
+    expect((await op(owner, 'undoFinish', { match_id: mid })).error?.code).toBe('PH_CONFLICT')
+    const log = (await call('GET', '/api/audit', undefined, owner)).data.map((x: any) => x.action)
+    expect(log).toContain('match.reopen')
+  })
+})

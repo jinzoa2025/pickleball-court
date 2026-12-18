@@ -1495,6 +1495,43 @@ export async function correctResult(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Undo a game saved by mistake: it goes back on its court with the same score, and the ratings it moved go back. */
+export async function undoFinish(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.match_id, 'Match')
+  return mutate(ctx, 'undoFinish', requestId(a.request_id), async () => {
+    const m = await row<MatchRow & { winning_team: Team | null; ended_at: number | null }>(ctx.db, 'SELECT * FROM matches WHERE id = ? AND club_id = ?', id, ctx.clubId)
+    if (!m) throw err('PH_NOT_FOUND', 'Match not found.')
+    if (m.status !== 'completed') throw err('PH_CONFLICT', 'Only a finished game can be put back.')
+    const s = await getSession(ctx, m.session_id, false)
+    if (s.state !== 'active') throw err('PH_CONFLICT', 'This session has ended, so its games cannot go back on court. An admin can still fix the score.')
+    const sc = await row<{ available: number }>(ctx.db, 'SELECT available FROM session_courts WHERE id = ? AND session_id = ?', m.session_court_id, s.id)
+    if (!sc?.available) throw err('PH_CONFLICT', 'That court is closed now. Open it first.')
+    if (await row(ctx.db, "SELECT 1 FROM matches WHERE session_court_id = ? AND status IN ('assigned', 'in_progress')", m.session_court_id)) throw err('PH_CONFLICT', 'That court already has a new game. Finish or cancel it first.')
+    const mps = await rows<{ id: string; player_id: string; display_name: string; rating_delta: number | null; wait_seconds: number }>(ctx.db,
+      'SELECT mp.id, mp.player_id, p.display_name, mp.rating_delta, mp.wait_seconds FROM match_players mp JOIN players p ON p.id = mp.player_id WHERE mp.match_id = ?', id)
+    const ids = mps.map(x => x.player_id), qs = ids.map(() => '?').join(',')
+    const later = await rows<{ display_name: string }>(ctx.db, `SELECT DISTINCT p.display_name FROM match_players mp JOIN matches mm ON mm.id = mp.match_id JOIN players p ON p.id = mp.player_id
+      WHERE mp.player_id IN (${qs}) AND mm.id <> ? AND mm.club_id = ? AND (mm.status IN ('assigned', 'in_progress') OR (mm.status = 'completed' AND mm.ended_at > ?))`, ...ids, id, ctx.clubId, m.ended_at ?? 0)
+    if (later.length) throw err('PH_CONFLICT', `${later.map(x => x.display_name).join(', ')} already played or started another game. Use Fix score instead.`)
+    const q = await rows<{ player_id: string; state: string; reserved_match_id: string | null }>(ctx.db, `SELECT player_id, state, reserved_match_id FROM queue_entries WHERE session_id = ? AND player_id IN (${qs})`, s.id, ...ids)
+    const gone = mps.filter(x => { const e = q.find(y => y.player_id === x.player_id); return !e || e.state === 'left' || e.reserved_match_id })
+    if (gone.length) throw err('PH_CONFLICT', `${gone.map(x => x.display_name).join(', ')} left or is in another game. Use Fix score instead.`)
+    const now = ctx.now(), started = m.started_at != null
+    const stmts: Stmt[] = [st(ctx.db, 'UPDATE matches SET status = ?, winning_team = NULL, ended_at = NULL, version = version + 1 WHERE id = ?', started ? 'in_progress' : 'assigned', id)]
+    for (const x of mps) {
+      stmts.push(st(ctx.db, 'UPDATE match_players SET active = 1, rating_after = NULL, rating_delta = NULL WHERE id = ?', x.id))
+      if (m.ranked && x.rating_delta) stmts.push(st(ctx.db, 'UPDATE players SET current_rating = current_rating - ?, updated_at = ? WHERE id = ?', x.rating_delta, now, x.player_id))
+      stmts.push(st(ctx.db, 'UPDATE queue_entries SET state = ?, reserved_match_id = ?, games_played = max(0, games_played - 1), total_wait_seconds = max(0, total_wait_seconds - ?) WHERE session_id = ? AND player_id = ?',
+        started ? 'playing' : 'reserved', id, x.wait_seconds, s.id, x.player_id))
+    }
+    stmts.push(st(ctx.db, 'DELETE FROM rating_history WHERE match_id = ?', id),
+      st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", s.id), ...bumpQueue(ctx, s.id),
+      audit(ctx, 'match.reopen', id, { score_a: m.score_a, score_b: m.score_b, winner: m.winning_team, changes: mps.map(x => ({ player_id: x.player_id, delta: -(x.rating_delta ?? 0) })) }))
+    return { stmts, result: { id, status: started ? 'in_progress' : 'assigned' } }
+  })
+}
+
 export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'scorer')
   const id = idArg(a.match_id, 'Match'), reason = str(a.reason, 'Reason', 3, 200)
@@ -1521,7 +1558,7 @@ export const OPS = {
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting, setPair, setTarget,
-  generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, cancelMatch,
+  generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, undoFinish, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
 export type OpName = keyof typeof OPS
 

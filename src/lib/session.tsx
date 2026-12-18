@@ -106,7 +106,7 @@ export function useOp() {
       return r.data
     },
     onSuccess: (_d, v) => {
-      if (/finalize|cancel|adjust|register|archive|update|fresh|merge|swap|setServe/i.test(v.name)) void qc.invalidateQueries({ queryKey: ['results'] })
+      if (/finalize|cancel|adjust|register|archive|update|fresh|merge|swap|setServe|undoFinish|correctResult|confirmScore/i.test(v.name)) void qc.invalidateQueries({ queryKey: ['results'] })
       if (/AccessCode/.test(v.name)) void qc.invalidateQueries({ queryKey: ['codes'] })
       if (v.success) toast.show(v.success)
     },
