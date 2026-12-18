@@ -50,14 +50,14 @@ export function RankingsPage() {
           <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </Select>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. Players with the same rating share a place. A yellow "games played" tag means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
+      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. When ratings are equal, the bigger point difference (points won minus points lost) ranks higher. Players who match on both share a place. A yellow "games played" tag means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
 
       {!board.ranked.length ? (
         <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
       ) : (
         <>
           <ol className="mt-5 grid grid-cols-3 items-end gap-2" aria-label="Top three">
-            {[top[1], top[0], top[2]].map((r, i) => r ? <Podium key={r.player.id} r={r} slot={[2, 1, 3][i]} tied={tiedAt(r.rank)} metric={metric} need={metric === 'rating' ? minGames : 0} /> : <li key={i} />)}
+            {[top[1], top[0], top[2]].map((r, i) => r ? <Podium key={r.player.id} r={r} tied={tiedAt(r.rank)} metric={metric} need={metric === 'rating' ? minGames : 0} /> : <li key={i} />)}
           </ol>
           {rest.length > 0 && (
             <ol className="card mt-4 divide-y divide-line" start={4}>
@@ -90,20 +90,24 @@ export function RankingsPage() {
 }
 
 const photoOf = (r: BoardRow) => r.player.photo_key ?? null
+/** point difference, like "+18 pts" or "−4 pts" */
+const diffText = (d: number) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} pts`
 
-function Podium({ r, slot, tied, metric, need }: { r: BoardRow; slot: number; tied: boolean; metric: 'rating' | 'change'; need: number }) {
-  // slot is where the card sits (middle is tallest); the place shown is the player's own, which a tie can share
+function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric: 'rating' | 'change'; need: number }) {
+  // every 1st place card is tall with a crown, so a tie for 1st looks equal wherever the card sits
   const place = r.rank
-  const h = slot === 1 ? 'pt-6 pb-4' : 'pt-4 pb-3'
+  const tall = place === 1
+  const h = tall ? 'pt-6 pb-4' : 'pt-4 pb-3'
   return (
     <li className={`card relative flex flex-col items-center px-2 text-center ${h} ${place === 1 ? 'border-lime/50 shadow-[var(--shadow-glow)]' : ''}`}>
       {place === 1 && <Crown size={20} className="absolute -top-3 text-lime" aria-hidden />}
       <Link to={`/players/${r.player.id}`} className="flex flex-col items-center">
         <span className={`display text-[0.9375rem] ${place === 1 ? 'text-lime' : 'text-sub'}`}>{tied ? `Tied ${ordinal(place)}` : ordinal(place)}</span>
-        <Avatar name={r.player.display_name} photo={photoOf(r)} size={slot === 1 ? 56 : 44} />
+        <Avatar name={r.player.display_name} photo={photoOf(r)} size={tall ? 56 : 44} />
         <span className="mt-1.5 line-clamp-2 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
-        <span className={`display tnum mt-1 ${slot === 1 ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
+        <span className={`display tnum mt-1 ${tall ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
         <span className="tnum mt-0.5 text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
+        <span className="tnum text-[0.6875rem] text-mute" title="Points won minus points lost in ranked games">{diffText(r.diff)}</span>
         <DivisionBadge division={r.division} size="sm" />
         {r.provisional && need > 0 && <NewTag games={r.games} need={need} />}
       </Link>
@@ -125,7 +129,7 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
         <Avatar name={r.player.display_name} photo={photoOf(r)} size={34} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5"><span className="truncate text-[0.9375rem] font-medium">{r.player.display_name}</span>{r.provisional && need > 0 && !unplaced && <NewTag games={r.games} need={need} />}</div>
-          <div className="tnum text-xs text-sub">{unplaced ? 'No ranked games yet' : `${r.wins}–${r.losses} · ${pct(r.win_rate)}`}</div>
+          <div className="tnum text-xs text-sub">{unplaced ? 'No ranked games yet' : `${r.wins}–${r.losses} · ${pct(r.win_rate)} · ${diffText(r.diff)}`}</div>
         </div>
         <DivisionBadge division={r.division} size="sm" />
         <span className="display tnum w-14 text-right text-[1.3125rem]">{metric === 'rating' ? r.rating : signed(r.change)}</span>

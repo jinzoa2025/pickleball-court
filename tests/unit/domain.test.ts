@@ -428,14 +428,25 @@ describe('always pair in the draw', () => {
 
 describe('Rankings ties', () => {
   const pl = (id: string, name: string, rating: number) => ({ id, display_name: name, current_rating: rating, gender: 'male', archived_at: null }) as any
-  const game = (id: string, a: string[], b: string[]) => ({
-    match: { id, status: 'completed', ranked: 1, format: 'open_doubles', winning_team: 'A', ended_at: '2026-12-18T10:00:00Z' },
+  const game = (id: string, a: string[], b: string[], sa: number, sb: number) => ({
+    match: { id, status: 'completed', ranked: 1, format: 'open_doubles', winning_team: sa > sb ? 'A' : 'B', score_a: sa, score_b: sb, ended_at: '2026-12-18T10:00:00Z' },
     players: [...a.map(p => ({ player_id: p, team: 'A' })), ...b.map(p => ({ player_id: p, team: 'B' }))],
   }) as any
-  it('gives players with the same rating the same place, then skips', () => {
-    const players = [pl('z1', 'Mica', 1244), pl('a9', 'Nikki', 1244), pl('m5', 'Leo', 1230), pl('q2', 'Ana', 1200)]
-    const results = [game('g1', ['z1', 'a9'], ['m5', 'q2'])]
+  it('breaks a rating tie by point difference, and shares a place only when that is equal too', () => {
+    const players = [pl('z1', 'Mica', 1244), pl('a9', 'Nikki', 1244), pl('m5', 'Leo', 1230), pl('q2', 'Ana', 1230), pl('k3', 'Ben', 1230), pl('r7', 'Cy', 1100)]
+    const results = [
+      game('g1', ['z1', 'm5'], ['q2', 'r7'], 11, 4),  // Mica +7, Leo +7, Ana -7, Cy -7
+      game('g2', ['a9', 'k3'], ['q2', 'r7'], 11, 9),  // Nikki +2, Ben +2, Ana -9, Cy -9
+      game('g3', ['k3', 'q2'], ['m5', 'r7'], 11, 6),  // Ben +5, Ana +5, Leo -5, Cy -5
+    ]
     const b = leaderboard(players, results, [], { minGames: 10 })
-    expect(b.ranked.map(r => [r.player.display_name, r.rank])).toEqual([['Mica', 1], ['Nikki', 1], ['Leo', 3], ['Ana', 4]])
+    // Mica +7 beats Nikki +2. At 1230: Ben +7, Leo +2, Ana -11
+    expect(b.ranked.map(r => [r.player.display_name, r.rank, r.diff])).toEqual([
+      ['Mica', 1, 7], ['Nikki', 2, 2], ['Ben', 3, 7], ['Leo', 4, 2], ['Ana', 5, -11], ['Cy', 6, -21]])
+  })
+  it('shares a place when rating and point difference are both equal', () => {
+    const players = [pl('z1', 'Mica', 1244), pl('a9', 'Nikki', 1244), pl('m5', 'Leo', 1200), pl('q2', 'Ana', 1200)]
+    const b = leaderboard(players, [game('g1', ['z1', 'a9'], ['m5', 'q2'], 11, 5)], [], { minGames: 10 })
+    expect(b.ranked.map(r => [r.player.display_name, r.rank])).toEqual([['Mica', 1], ['Nikki', 1], ['Ana', 3], ['Leo', 3]])
   })
 })

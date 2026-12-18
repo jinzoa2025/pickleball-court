@@ -398,18 +398,18 @@ async function bumpClubs(db: DB, memberId: string) {
 
 /**
  * The player's place on a club's board, the same order as the Rankings page: everyone with a ranked game,
- * by rating. Players with the same rating share a place. No place until the first ranked game.
+ * by rating, then by point difference. Players who match on both share a place. No place until the first ranked game.
  */
 async function placeIn(db: DB, clubId: string, playerId: string, rating: number) {
-  const g = "(SELECT mp.player_id, count(*) AS n FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id)"
-  const mine = await row<{ n: number }>(db, `SELECT n FROM ${g} WHERE player_id = ?`, clubId, playerId)
+  const g = "(SELECT mp.player_id, count(*) AS n, sum(CASE WHEN mp.team = 'A' THEN m.score_a - m.score_b ELSE m.score_b - m.score_a END) AS d FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id)"
+  const mine = await row<{ n: number; d: number }>(db, `SELECT n, d FROM ${g} WHERE player_id = ?`, clubId, playerId)
   const settings = await row<{ settings: string }>(db, 'SELECT settings FROM clubs WHERE id = ?', clubId)
   let minGames = 10
   try { const v = JSON.parse(settings?.settings ?? '{}').min_rank_games; if (typeof v === 'number') minGames = v } catch { /* keep the default */ }
   if (!mine?.n) return { place: null, field: null, ranked_games: 0, min_games: minGames }
   const r = await row<{ field: number; ahead: number }>(db,
-    `SELECT count(*) AS field, sum(CASE WHEN p.current_rating > ? THEN 1 ELSE 0 END) AS ahead
-       FROM ${g} g JOIN players p ON p.id = g.player_id WHERE p.archived_at IS NULL`, rating, clubId)
+    `SELECT count(*) AS field, sum(CASE WHEN p.current_rating > ? OR (p.current_rating = ? AND g.d > ?) THEN 1 ELSE 0 END) AS ahead
+       FROM ${g} g JOIN players p ON p.id = g.player_id WHERE p.archived_at IS NULL`, rating, rating, mine.d ?? 0, clubId)
   return { place: (r?.ahead ?? 0) + 1, field: r?.field ?? 1, ranked_games: mine.n, min_games: minGames }
 }
 
