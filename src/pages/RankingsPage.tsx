@@ -49,7 +49,7 @@ export function RankingsPage() {
           <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </Select>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. A tag like "3 of ${club.data.settings.min_rank_games} games" means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
+      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. A yellow "games played" tag means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
 
       {!board.ranked.length ? (
         <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
@@ -111,7 +111,7 @@ function Podium({ r, place, metric, need }: { r: BoardRow; place: number; metric
 /** Marks a player whose rating is still settling: fewer ranked games than the club asks for. */
 function NewTag({ games, need }: { games: number; need: number }) {
   const left = need - games
-  return <span className="mt-1 inline-flex items-center rounded-full border border-warn/40 bg-warn-bg px-1.5 py-px text-[0.625rem] font-semibold text-warn" title={`${games} of ${need} ranked games played. ${left} more to settle the rating.`}>{games} of {need} games</span>
+  return <span className="mt-1 inline-flex items-center rounded-full border border-warn/40 bg-warn-bg px-1.5 py-px text-[0.625rem] font-semibold text-warn" title={`${left} more ranked ${left === 1 ? 'game' : 'games'} to settle the rating`}>{games} {games === 1 ? 'game' : 'games'} played</span>
 }
 
 function BoardLine({ r, metric, need = 0, unplaced }: { r: BoardRow; metric: 'rating' | 'change'; need?: number; unplaced?: boolean }) {

@@ -160,7 +160,7 @@ function MyRanks() {
             <li key={c.club_id} className="rank-row card flex items-center gap-3 p-3" style={{ animationDelay: `${i * 70}ms` }}>
               <span className={`display tnum flex size-12 shrink-0 items-center justify-center rounded-full text-[1.125rem] ${c.place === 1 ? 'bg-lime text-on-lime' : 'bg-elev text-ink'}`}>{ordinal(c.place!)}</span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{c.name}</span>{left > 0 && <span className="shrink-0 rounded-full border border-warn/40 bg-warn-bg px-1.5 text-[0.625rem] font-semibold text-warn">{c.ranked_games ?? 0} of {c.min_games} games</span>}</div>
+                <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{c.name}</span>{left > 0 && <span className="shrink-0 rounded-full border border-warn/40 bg-warn-bg px-1.5 text-[0.625rem] font-semibold text-warn">{c.ranked_games ?? 0} {(c.ranked_games ?? 0) === 1 ? 'game' : 'games'} played</span>}</div>
                 <div className="text-xs text-sub">{ordinal(c.place!)} of {c.field} · {c.ranked_games} ranked {c.ranked_games === 1 ? 'game' : 'games'}</div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-elev"><div className="rank-bar h-full rounded-full bg-lime" style={{ width: `${Math.max(6, Math.round(pct * 100))}%` }} /></div>
               </div>
