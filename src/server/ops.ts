@@ -5,7 +5,7 @@
  * changes one-at-a-time without row locks. A request_id makes retries safe: the first result is stored and replayed.
  */
 import { DEFAULT_SETTINGS, FORMAT_LABEL, LEVELS, levelRating, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
-import { bypassedIds, formatFits, priorityOrder, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
+import { bypassedIds, formatFits, pairMap, priorityOrder, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
 import { clampRating, marginFactor, playerK, ratingChange } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
@@ -1004,6 +1004,59 @@ export async function setResting(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Always pair: two players who always play on the same team. Kept in the session config, so it needs no new table.
+ *  With player_b, pair the two (each leaves any pair they were in). Without it, take player_a out of their pair. */
+export async function setPair(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), pa = idArg(a.player_a, 'Player')
+  const pb = a.player_b == null ? null : idArg(a.player_b, 'Player')
+  if (pb === pa) throw err('PH_INVALID', 'Pick two different players.')
+  return mutate(ctx, 'setPair', requestId(a.request_id), async () => {
+    const s = await getSession(ctx, sid)
+    const ids = pb ? [pa, pb] : [pa]
+    const here = await rows<{ player_id: string; display_name: string }>(ctx.db, `SELECT q.player_id, p.display_name FROM queue_entries q JOIN players p ON p.id = q.player_id
+      WHERE q.session_id = ? AND q.state <> 'left' AND q.player_id IN (${ids.map(() => '?').join(',')})`, sid, ...ids)
+    if (pb && here.length !== 2) throw err('PH_INVALID', 'Both players need to be checked in to this session.')
+    const cfg = parse<Record<string, unknown>>(s.config, {})
+    const old = [...pairMap(cfg.pairs).entries()].filter(([x, y]) => x < y).map(([x, y]) => [x, y])
+    const kept = old.filter(p => !p.some(x => ids.includes(x)))
+    const pairs = pb ? [...kept, [pa, pb]] : kept
+    if (!pb && kept.length === old.length) return { stmts: [], result: { pairs } }
+    return {
+      stmts: [st(ctx.db, 'UPDATE sessions SET config = ? WHERE id = ?', JSON.stringify({ ...cfg, pairs }), sid),
+        st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", sid), ...bumpQueue(ctx, sid),
+        audit(ctx, pb ? 'session.pair' : 'session.unpair', sid, { players: here.map(h => h.display_name) })],
+      result: { pairs },
+    }
+  })
+}
+
+/** Change "play to" while the session runs. New games use it. With match_id, the game on that court changes too. */
+export async function setTarget(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const sid = idArg(a.session_id, 'Session'), target = int(a.target, 'Target', 11, 21)
+  if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
+  const mid = a.match_id == null ? null : idArg(a.match_id, 'Match')
+  const forSession = mid ? a.next_games !== false : true
+  return mutate(ctx, 'setTarget', requestId(a.request_id), async () => {
+    const s = await getSession(ctx, sid)
+    const stmts: Stmt[] = []
+    let version: number | null = null
+    if (mid) {
+      const m = await liveMatch(ctx, mid)
+      if (m.session_id !== sid) throw err('PH_INVALID', 'That game is not in this session.')
+      if (m.target_points !== target) {
+        if (isGameComplete(m.score_a, m.score_b, target)) throw err('PH_CONFLICT', `The score ${m.score_a}–${m.score_b} already wins a game to ${target}. Pick a higher number, or save the result.`)
+        version = m.version + 1
+        stmts.push(st(ctx.db, 'UPDATE matches SET target_points = ?, version = ? WHERE id = ?', target, version, mid))
+      }
+    }
+    if (forSession && s.target_points !== target) stmts.push(st(ctx.db, 'UPDATE sessions SET target_points = ? WHERE id = ?', target, sid), ...bumpQueue(ctx, sid))
+    if (stmts.length) stmts.push(audit(ctx, 'session.target', mid ?? sid, { target, game: !!mid, next_games: forSession }))
+    return { stmts, result: { target, match_id: mid, version, next_games: forSession } }
+  })
+}
+
 // ---- matchmaking ------------------------------------------------------------
 function buildExplanation(res: Extract<ReturnType<typeof propose>, { ok: true }>, cands: QueueCandidate[], mode: CompetitionMode, format: MatchFormat, seed: number, cfg: MatchConfig, bypassed: string[], now: number) {
   const by = new Map(cands.map(c => [c.id, c]))
@@ -1039,7 +1092,7 @@ export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
     let redrawn = false
     if (a.redraw === true) {
       const last = await rows<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 3", sid, ctx.now() - 30 * 60_000)
-      const r = redrawQuartet(cands, format, cfg.max_bypasses, seed, last.map(l => [...JSON.parse(l.team_a), ...JSON.parse(l.team_b)]))
+      const r = redrawQuartet(cands, format, cfg.max_bypasses, seed, last.map(l => [...JSON.parse(l.team_a), ...JSON.parse(l.team_b)]), pairMap(cfg.pairs))
       if (!r) throw err('PH_UNAVAILABLE', 'These 4 are next in line, and nobody else has waited as long. To pick other people, use Change players.')
       players = cands.filter(c => r.ids.includes(c.id))
       redrawn = true
@@ -1467,7 +1520,7 @@ export const OPS = {
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
-  checkIn, checkOut, setResting,
+  checkIn, checkOut, setResting, setPair, setTarget,
   generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
 export type OpName = keyof typeof OPS

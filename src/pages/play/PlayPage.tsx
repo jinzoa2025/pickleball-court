@@ -16,6 +16,7 @@ import { CheckinQrSheet, MyQueueCard, ScheduleSection } from './ScheduleAndCheck
 import { StandbyCard, StandbySheet, standbyOf } from './Standby'
 import { YouAreUp, type MyCall } from './YouAreUp'
 import { FinishedGames } from './FinishedGames'
+import { TargetSheet } from './TargetSheet'
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(Date.now())
@@ -33,6 +34,7 @@ export function PlayPage() {
   const [close, setClose] = useState(false)
   const [qr, setQr] = useState(false)
   const [standbyEdit, setStandbyEdit] = useState(false)
+  const [targetOpen, setTargetOpen] = useState(false)
   const s = club.data
   const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
   if (club.isLoading) return <Spinner />
@@ -87,7 +89,9 @@ export function PlayPage() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-[.12em] text-lime"><span className={`size-1.5 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} />{session.ranked_default ? 'Ranked' : 'Casual'} · {standby ? 'Standby' : 'Live'}</div>
           <h1 className="display truncate text-[1.375rem] leading-tight">{session.title}</h1>
-          <p className="truncate text-xs text-sub">{MODE_LABEL[session.competition_mode]} · {FORMAT_LABEL[session.default_format]} · To {session.target_points}</p>
+          <p className="truncate text-xs text-sub">{MODE_LABEL[session.competition_mode]} · {FORMAT_LABEL[session.default_format]} · {scorer
+            ? <button type="button" onClick={() => setTargetOpen(true)} className="text-lime underline decoration-dotted underline-offset-2">To {session.target_points}</button>
+            : <>To {session.target_points}</>}</p>
         </div>
         <dl className="tnum hidden shrink-0 items-stretch divide-x divide-line rounded-[10px] border border-line bg-bg/60 md:flex">
           <LiveStat icon={<Users size={14} />} label="Here" value={present} />
@@ -111,6 +115,8 @@ export function PlayPage() {
             <span className="flex items-center gap-1 font-semibold text-lime" title="Waiting" aria-label={`${waiting} waiting`}><Hourglass size={13} />{waiting}</span>
             <span className="flex items-center gap-1" title="Courts in use" aria-label={`${liveMatches.length} of ${openCourts.length} courts in use`}><LayoutGrid size={13} />{liveMatches.length}/{openCourts.length}</span>
             <span className="flex items-center gap-1" title="Games played" aria-label={`${doneHere} ${doneHere === 1 ? "game" : "games"} played`}><Trophy size={13} />{doneHere}</span>
+            {scorer ? <button type="button" onClick={() => setTargetOpen(true)} className="-my-1 py-1 font-semibold text-lime underline decoration-dotted underline-offset-2" aria-label={`New games play to ${session.target_points}. Change`}>To {session.target_points}</button>
+              : <span>To {session.target_points}</span>}
           </div>
         </div>
         <NewsButton s={s} />
@@ -134,7 +140,7 @@ export function PlayPage() {
                 const mine = m && s.me.player_id ? live.match_players.find(x => x.match_id === m.id && x.player_id === s.me.player_id && x.active)?.team ?? null : null
                 return <CourtCard key={c.id} court={c} match={m} teams={m ? teamsOf(m.id) : { A: [], B: [] }} canScore={scorer} now={now}
                   myTeam={s.settings.player_scoring === 0 ? null : mine} claim={m ? session.config.claims?.[m.id] : undefined}
-                  serveSaved={m ? session.config.serve?.[m.id] : undefined} waitingPlayers={waitingPlayers}
+                  serveSaved={m ? session.config.serve?.[m.id] : undefined} waitingPlayers={waitingPlayers} sessionId={session.id} sessionTarget={session.target_points}
                   placing={pendingName === 'assignMatch'}
                   onPlaceHere={scorer && live.proposal ? () => run('assignMatch', { proposal_id: live.proposal!.id, session_court_id: c.id }, { success: 'Match is on court.' }) : undefined} />
               })}
@@ -143,13 +149,14 @@ export function PlayPage() {
           </section>
         </div>
         <div className="mt-6 lg:sticky lg:top-5 lg:mt-0">
-          <QueuePanel sessionId={session.id} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={standby ? standby.since : now} frozen={!!standby} myId={s.me.player_id} />
+          <QueuePanel sessionId={session.id} pairs={session.config.pairs} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={standby ? standby.since : now} frozen={!!standby} myId={s.me.player_id} />
           <div className="mt-3 empty:hidden"><FinishedGames matches={live.matches} mps={live.match_players} courts={live.courts} byId={byId} myId={s.me.player_id} now={now} tz={s.club.timezone} sessionTitle={session.title} /></div>
         </div>
       </div>
 
       <ScheduleSection s={s} />
       {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
+      {scorer && <TargetSheet open={targetOpen} onClose={() => setTargetOpen(false)} sessionId={session.id} sessionTarget={session.target_points} />}
       {scorer && <StandbySheet open={standbyEdit} onClose={() => setStandbyEdit(false)} sessionId={session.id} current={standby} />}
       <YouAreUp call={myCall} />
       {manual && <ManualTeamsSheet open onClose={() => setManual(null)} sessionId={session.id} queue={live.queue} byId={byId} format={manual.format ?? session.default_format} initialA={manual.a} initialB={manual.b} />}

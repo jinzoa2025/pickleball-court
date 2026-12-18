@@ -1174,3 +1174,58 @@ describe('site admin', () => {
     } finally { SITE_ADMINS.delete(bossId) }
   })
 })
+
+describe('always pair', () => {
+  it('keeps a pair on one team, brings the partner along, and can be undone', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Ana', 'female', 1500], ['Ben', 'male', 1500], ['Cai', 'male', 1500], ['Dee', 'female', 1500], ['Eli', 'male', 1500], ['Fay', 'female', 1500]])
+    const sid = (await op(owner, 'createSession', { title: 'Pairs night', court_count: 2, mode: 'balanced', format: 'open' })).data.id
+    for (const n of ['Ana', 'Ben', 'Cai', 'Dee', 'Eli', 'Fay']) expect((await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })).ok).toBe(true)
+    // Ana is first in line and Fay is last: Fay comes along and plays on Ana's team
+    expect((await op(owner, 'setPair', { session_id: sid, player_a: ids.Ana, player_b: ids.Fay })).ok).toBe(true)
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const p = await op(owner, 'generateProposal', { session_id: sid, seed })
+      expect(p.ok, JSON.stringify(p)).toBe(true)
+      const team = [p.data.team_a, p.data.team_b].find((t: string[]) => t.includes(ids.Ana))
+      expect(team).toContain(ids.Fay)
+      const r = await op(owner, 'generateProposal', { session_id: sid, seed, reshuffle: true })
+      expect([r.data.team_a, r.data.team_b].find((t: string[]) => t.includes(ids.Ana))).toContain(ids.Fay)
+    }
+    expect(pairsOf(await state(owner))).toEqual([[ids.Ana, ids.Fay].sort()])
+    // pairing Ana with someone else ends her old pair; unpairing clears it
+    await op(owner, 'setPair', { session_id: sid, player_a: ids.Ben, player_b: ids.Ana })
+    expect(pairsOf(await state(owner))).toEqual([[ids.Ana, ids.Ben].sort()])
+    await op(owner, 'setPair', { session_id: sid, player_a: ids.Ben })
+    expect(pairsOf(await state(owner))).toEqual([])
+    expect((await op(owner, 'setPair', { session_id: sid, player_a: ids.Ana, player_b: ids.Ana })).error?.code).toBe('PH_INVALID')
+  })
+})
+const pairsOf = (s: any) => ((s.live.session.config.pairs ?? []) as string[][]).map(p => [...p].sort())
+
+describe('change play to mid-session', () => {
+  it('changes new games and the game on court, and refuses a number the score already passed', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Ana', 'female', 1500], ['Ben', 'male', 1500], ['Cai', 'male', 1500], ['Dee', 'female', 1500]])
+    const sid = (await op(owner, 'createSession', { title: 'Target night', court_count: 1, mode: 'balanced', format: 'open', target: 11 })).data.id
+    for (const n of ['Ana', 'Ben', 'Cai', 'Dee']) await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })
+    const p = await op(owner, 'generateProposal', { session_id: sid, seed: 1 })
+    const st0 = await state(owner)
+    const mid = (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: st0.live.courts[0].id })).data.id
+    let v = 0
+    for (let i = 0; i < 12; i++) v = (await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v })).data?.version ?? v
+    // 11-0 wins a game to 11 already; at 11 it cannot go lower than the score
+    const sc = (await state(owner)).live.matches.find((m: any) => m.id === mid)
+    expect(sc.score_a).toBe(11)
+    const up = await op(owner, 'setTarget', { session_id: sid, match_id: mid, target: 15, next_games: false })
+    expect(up.ok, JSON.stringify(up)).toBe(true)
+    const st1 = await state(owner)
+    expect(st1.live.matches.find((m: any) => m.id === mid).target_points).toBe(15)
+    expect(st1.live.session.target_points).toBe(11)
+    expect((await op(owner, 'setTarget', { session_id: sid, match_id: mid, target: 11 })).error?.code).toBe('PH_CONFLICT')
+    // the old version is now stale on other devices
+    expect((await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v })).error?.code).toBe('PH_STALE')
+    expect((await op(owner, 'setTarget', { session_id: sid, target: 21 })).ok).toBe(true)
+    expect((await state(owner)).live.session.target_points).toBe(21)
+    expect((await op(owner, 'setTarget', { session_id: sid, target: 12 })).error?.code).toBe('PH_INVALID')
+  })
+})

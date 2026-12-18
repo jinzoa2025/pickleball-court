@@ -407,3 +407,20 @@ describe('Streaks and levels', () => {
     expect(levelRating(DEFAULT_SETTINGS, 'advanced')).toBe(1600)
   })
 })
+
+describe('always pair in the draw', () => {
+  const mk = (id: string, gender: 'male' | 'female', i: number) => ({ id, name: id, gender, rating: 1500, eligible_since: i * 120_000, games_played: 0, queue_order: i, bypass_count: 0 })
+  it('lets the single player wait when the pair does not fit, and keeps the pair at the front', async () => {
+    const { pickWithPairs, pairMap } = await import('@/domain/matchmaking')
+    const ps = [mk('x', 'male', 0), mk('y', 'male', 1), mk('a', 'female', 2), mk('z', 'male', 3), mk('b', 'female', 4)]
+    const r = pickWithPairs(ps, 'open', 2, pairMap([['a', 'b']]))
+    expect(r?.ok && [...r.ids].sort()).toEqual(['a', 'b', 'x', 'y'])
+  })
+  it('pairs a man and a woman in mixed, and ignores a same-gender pair there', async () => {
+    const { pickWithPairs, pairMap } = await import('@/domain/matchmaking')
+    const ps = [mk('m1', 'male', 0), mk('f1', 'female', 1), mk('m2', 'male', 2), mk('f2', 'female', 3), mk('m3', 'male', 4), mk('f3', 'female', 5)]
+    const r = pickWithPairs(ps, 'mixed', 2, pairMap([['m1', 'f3']]))
+    expect(r?.ok && [...r.ids].sort()).toEqual(['f1', 'f3', 'm1', 'm2'])
+    expect(pickWithPairs(ps, 'mixed', 2, pairMap([['m1', 'm3']]))).toBeNull()
+  })
+})

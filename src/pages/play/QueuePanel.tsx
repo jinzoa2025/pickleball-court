@@ -1,20 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, CircleCheck, Clock, Coffee, LogOut, Pause, Play, Search, UserPlus } from 'lucide-react'
+import { Check, ChevronDown, CircleCheck, Clock, Coffee, Link2, LogOut, Pause, Play, Search, UserPlus } from 'lucide-react'
 import { useFlip } from '@/lib/flip'
 import { PickleBall } from '@/components/PickleBall'
-import { priorityOrder, type QueueCandidate } from '@/domain/matchmaking'
+import { pairMap, priorityOrder, type QueueCandidate } from '@/domain/matchmaking'
 import type { PlayerRow, QueueRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
 import { Avatar, Button, DivisionBadge, Empty, IconButton, Input, Sheet } from '@/components/ui'
 import { AddPlayerSheet } from '@/pages/players/AddPlayerSheet'
 import { useToast } from '@/components/Toast'
+import { PairsSheet } from './PairsSheet'
 
-interface Props { sessionId: string; queue: QueueRow[]; byId: Map<string, PlayerRow>; players: PlayerRow[]; maxBypasses: number; canScore: boolean; now: number; frozen?: boolean; myId?: string | null }
+interface Props { sessionId: string; pairs?: unknown; queue: QueueRow[]; byId: Map<string, PlayerRow>; players: PlayerRow[]; maxBypasses: number; canScore: boolean; now: number; frozen?: boolean; myId?: string | null }
 
-export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canScore, now, frozen, myId }: Props) {
+export function QueuePanel({ sessionId, pairs, queue, byId, players, maxBypasses, canScore, now, frozen, myId }: Props) {
   const { run } = useOp()
   const [checkIn, setCheckIn] = useState(false)
+  const [pairing, setPairing] = useState(false)
+  const pm = useMemo(() => pairMap(pairs), [pairs])
   const waiting = useMemo(() => {
     const c: (QueueCandidate & { row: QueueRow })[] = queue.filter(q => q.state === 'waiting' && byId.has(q.player_id)).map(q => {
       const p = byId.get(q.player_id)!
@@ -30,7 +33,10 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
     <section aria-label="Queue">
       <div className="mb-2.5 flex min-h-9 items-center justify-between gap-3">
         <h2 className="display text-[1.25rem]">Queue <span className="tnum text-lime">{waiting.length}</span><span className="ml-2 text-sm font-medium normal-case tracking-normal text-sub">{onCourt} on court</span></h2>
-        {canScore && <Button size="sm" variant="secondary" onClick={() => setCheckIn(true)}><UserPlus size={16} />Check in</Button>}
+        {canScore && <div className="flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setPairing(true)} aria-label="Always pair players"><Link2 size={16} />Pairs{pm.size > 0 && <span className="tnum text-lime">{pm.size / 2}</span>}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setCheckIn(true)}><UserPlus size={16} />Check in</Button>
+        </div>}
       </div>
       {waiting.length === 0 && resting.length === 0 ? (
         <Empty title="Nobody waiting" body="Check players in as they arrive. They join the back of the queue.">
@@ -52,6 +58,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
                     <span className="flex items-center gap-1" aria-label={`${c.games_played} ${c.games_played === 1 ? 'game' : 'games'} played`}><PickleBall size={12} />{c.games_played}</span>
                     <span className={`flex items-center gap-1 ${frozen ? 'text-warn' : ''}`} aria-label={`${frozen ? 'paused at' : 'waiting'} ${minutes(Math.max(0, now - c.eligible_since))}`}>{frozen ? <Pause size={12} /> : <Clock size={12} />}{minutes(Math.max(0, now - c.eligible_since))}</span>
                     <DivisionBadge rating={p.current_rating} size="sm" />
+                    {pm.has(c.id) && byId.has(pm.get(c.id)!) && <span className="flex min-w-0 items-center gap-1 truncate text-lime" aria-label={`Always paired with ${byId.get(pm.get(c.id)!)!.display_name}`}><Link2 size={12} className="shrink-0" />{byId.get(pm.get(c.id)!)!.display_name.split(' ')[0]}</span>}
                   </div>
                 </div>
                 {canScore && <>
@@ -77,6 +84,7 @@ export function QueuePanel({ sessionId, queue, byId, players, maxBypasses, canSc
           })}
         </ol>
       )}
+      {canScore && <PairsSheet open={pairing} onClose={() => setPairing(false)} sessionId={sessionId} pairs={pairs} queue={queue} byId={byId} />}
       <CheckInSheet open={checkIn} onClose={() => setCheckIn(false)} sessionId={sessionId} queue={queue} players={players} />
     </section>
   )

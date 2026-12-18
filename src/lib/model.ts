@@ -42,7 +42,7 @@ export interface ClubState {
   schedule: ScheduledGame[]; join_requests: JoinRequest[]; members: ClubMember[]
   players: PlayerRow[]; courts: CourtRow[]; sessions: SessionRow[]
   live: null | {
-    session: SessionRow & { config: { [k: string]: unknown; serve?: Record<string, unknown>; claims?: Record<string, ScoreClaim> } }
+    session: SessionRow & { config: { [k: string]: unknown; serve?: Record<string, unknown>; claims?: Record<string, ScoreClaim>; pairs?: unknown } }
     courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
   }
   /** Club news from the admins. Pinned first, then newest. Older servers send none. */
