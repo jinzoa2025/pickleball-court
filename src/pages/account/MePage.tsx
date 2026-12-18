@@ -5,9 +5,11 @@ import { Calendar, CalendarDays, Camera, Check, ChevronRight, Monitor, ShieldChe
 import { CourtScene } from '@/components/Court3DLazy'
 import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
 import { useAuth } from '@/lib/session'
-import type { Level, MemberGender } from '@/lib/model'
+import type { MemberGender } from '@/lib/model'
 import { squarePhoto } from '@/lib/photo'
-import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner } from '@/components/ui'
+import { Avatar, Button, DivisionBadge, Empty, Field, Input, Sheet, Spinner } from '@/components/ui'
+import { divisionOf } from '@/domain/elo'
+import { ordinal } from '@/lib/format'
 import { InstallEntry } from '@/components/Install'
 import { useToast } from '@/components/Toast'
 import { AccountForm } from './AccountForm'
@@ -47,6 +49,7 @@ export function MePage() {
       )}
       <div className="mt-4"><InstallEntry variant="card" /></div>
       {me.data.clubs.filter(c => c.streak).slice(0, 2).map(c => <div key={c.club_id} className="mt-4"><StreakCard s={c.streak!} club={me.data!.clubs.length > 1 ? c.name : undefined} /></div>)}
+      <MyRanks />
       <MyClubs />
       <Upcoming games={me.data.upcoming} />
       <h2 className="display mb-2 mt-6 text-2xl">Text and colours</h2>
@@ -64,10 +67,9 @@ function ProfileCard({ p }: { p: Profile }) {
   const [name, setName] = useState(p.display_name)
   const [area, setArea] = useState(p.area ?? '')
   const [gender, setGender] = useState<'male' | 'female' | null>(pickedGender(p.gender))
-  const [level, setLevel] = useState<Level>(p.level)
   const [busy, setBusy] = useState<'save' | 'photo' | null>(null)
-  useEffect(() => { setName(p.display_name); setArea(p.area ?? ''); setGender(pickedGender(p.gender)); setLevel(p.level) }, [p])
-  const dirty = name.trim() !== p.display_name || area.trim() !== (p.area ?? '') || gender !== pickedGender(p.gender) || level !== p.level
+  useEffect(() => { setName(p.display_name); setArea(p.area ?? ''); setGender(pickedGender(p.gender)) }, [p])
+  const dirty = name.trim() !== p.display_name || area.trim() !== (p.area ?? '') || gender !== pickedGender(p.gender)
 
   const photo = async (f: File | null) => {
     if (!f) return
@@ -83,7 +85,7 @@ function ProfileCard({ p }: { p: Profile }) {
   }
   const save = async () => {
     setBusy('save')
-    try { await call('POST', '/api/me/profile', { display_name: name, area: area.trim() || null, level, ...(gender ? { gender } : {}) }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }); toast.show('Profile saved.') }
+    try { await call('POST', '/api/me/profile', { display_name: name, area: area.trim() || null, ...(gender ? { gender } : {}) }); await qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['state'] }); toast.show('Profile saved.') }
     catch (x) { toast.show(x instanceof Error ? x.message : 'Could not save.', 'error') } finally { setBusy(null) }
   }
 
@@ -115,15 +117,58 @@ function ProfileCard({ p }: { p: Profile }) {
               ))}
             </div>
           </Field>
-          <Field label="Level" hint="Clubs use this for your starting rating.">
-            <Select value={level} onChange={e => setLevel(e.target.value as Level)}>
-              <option value="beginner">Beginner</option><option value="novice">Novice</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option>
-            </Select>
-          </Field>
+          <p className="flex items-start gap-2 rounded-[var(--radius-btn)] bg-elev p-3 text-sm text-sub"><Trophy size={16} className="mt-0.5 shrink-0 text-lime" aria-hidden />Everyone starts as a Beginner. Your rating moves only when you play ranked games.</p>
           <p className="text-xs text-mute">Only clubs you join or ask to join see your area and gender. Your password is never shown to anyone.</p>
           <Button className="w-full" busy={busy === 'save'} disabled={!dirty || !name.trim()} onClick={save}><Check size={17} />Save profile</Button>
         </div>
       </div>
+    </section>
+  )
+}
+
+/** The player's place in each club they play in, and their average place across those clubs. */
+function MyRanks() {
+  const me = useMe()
+  const placed = (me.data?.clubs ?? []).filter(c => c.status === 'approved' && c.place != null && c.rating != null)
+  if (!placed.length) return null
+  const avg = placed.reduce((a, c) => a + c.place!, 0) / placed.length
+  const avgText = Number.isInteger(avg) ? ordinal(avg) : avg.toFixed(1)
+  const avgRating = Math.round(placed.reduce((a, c) => a + c.rating!, 0) / placed.length)
+  const best = Math.min(...placed.map(c => c.place!))
+  return (
+    <section className="mt-6 rise-in-2" aria-label="My ranks">
+      <h2 className="display mb-2 text-2xl">My ranks</h2>
+      <div className="ranks-hero card relative overflow-hidden p-4">
+        <div className="flex items-end gap-4">
+          <div>
+            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-lime">{placed.length > 1 ? 'Average place' : 'Your place'}</div>
+            <div className="display tnum text-[2.75rem] leading-none">{avgText}</div>
+            <div className="mt-1 text-xs text-sub">{placed.length > 1 ? `Across ${placed.length} clubs · best is ${ordinal(best)}` : `in ${placed[0].name}`}</div>
+          </div>
+          <div className="ml-auto text-right">
+            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-sub">{placed.length > 1 ? 'Average rating' : 'Rating'}</div>
+            <div className="display tnum text-[1.75rem] leading-none">{avgRating}</div>
+            <div className="mt-1 flex justify-end"><DivisionBadge division={divisionOf(avgRating)} size="sm" /></div>
+          </div>
+        </div>
+      </div>
+      <ul className="mt-2 space-y-2">
+        {placed.map((c, i) => {
+          const pct = c.field && c.field > 1 ? 1 - (c.place! - 1) / (c.field - 1) : 1
+          const left = (c.min_games ?? 0) - (c.ranked_games ?? 0)
+          return (
+            <li key={c.club_id} className="rank-row card flex items-center gap-3 p-3" style={{ animationDelay: `${i * 70}ms` }}>
+              <span className={`display tnum flex size-12 shrink-0 items-center justify-center rounded-full text-[1.125rem] ${c.place === 1 ? 'bg-lime text-on-lime' : 'bg-elev text-ink'}`}>{ordinal(c.place!)}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{c.name}</span>{left > 0 && <span className="shrink-0 rounded-full border border-warn/40 bg-warn-bg px-1.5 text-[0.625rem] font-semibold text-warn">New · {left} more</span>}</div>
+                <div className="text-xs text-sub">{ordinal(c.place!)} of {c.field} · {c.ranked_games} ranked {c.ranked_games === 1 ? 'game' : 'games'}</div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-elev"><div className="rank-bar h-full rounded-full bg-lime" style={{ width: `${Math.max(6, Math.round(pct * 100))}%` }} /></div>
+              </div>
+              <div className="text-right"><div className="display tnum text-[1.25rem] leading-none">{c.rating}</div><div className="mt-1 flex justify-end"><DivisionBadge division={divisionOf(c.rating!)} size="sm" /></div></div>
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }

@@ -26,7 +26,6 @@ import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
 import { nameMatch } from '../domain/names'
 import { STREAK_SQL, streakOf } from '../domain/streak'
-import { LEVELS } from '../domain/types'
 import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
@@ -184,10 +183,11 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
         display_name: a.display_name === undefined ? m.display_name : displayName(a.display_name),
         area: a.area === undefined ? m.area : optStr(a.area, 'Area', 80),
         gender: a.gender === undefined ? m.gender : oneOf(a.gender, 'Gender', MEMBER_GENDERS),
-        level: a.level === undefined ? m.level : oneOf(a.level, 'Level', LEVELS),
+        // players do not set their own level any more: everyone starts as a Beginner, and ratings move only with ranked games
+        level: m.level,
       }
-      await db.batch([st(db, 'UPDATE members SET display_name = ?, area = ?, gender = ?, level = ?, play_level = ?, updated_at = ? WHERE id = ?',
-        next.display_name, next.area, next.gender, next.level === 'novice' ? 'beginner' : next.level, next.level, now, m.id)])
+      await db.batch([st(db, 'UPDATE members SET display_name = ?, area = ?, gender = ?, updated_at = ? WHERE id = ?',
+        next.display_name, next.area, next.gender, now, m.id)])
       await syncMemberToClubs(db, { id: m.id, display_name: next.display_name, gender: next.gender, level: next.level }, now)
       return { data: await profileOf(db, m.id) }
     }
@@ -396,6 +396,23 @@ async function bumpClubs(db: DB, memberId: string) {
   return [st(db, "UPDATE clubs SET write_seq = write_seq + 1 WHERE id IN (SELECT club_id FROM club_members WHERE member_id = ? AND status = 'approved')", memberId)]
 }
 
+/**
+ * The player's place on a club's board, the same order as the Rankings page: everyone with a ranked game,
+ * by rating, then more games, then id. No place until the first ranked game.
+ */
+async function placeIn(db: DB, clubId: string, playerId: string, rating: number) {
+  const g = "(SELECT mp.player_id, count(*) AS n FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id)"
+  const mine = await row<{ n: number }>(db, `SELECT n FROM ${g} WHERE player_id = ?`, clubId, playerId)
+  const settings = await row<{ settings: string }>(db, 'SELECT settings FROM clubs WHERE id = ?', clubId)
+  let minGames = 10
+  try { const v = JSON.parse(settings?.settings ?? '{}').min_rank_games; if (typeof v === 'number') minGames = v } catch { /* keep the default */ }
+  if (!mine?.n) return { place: null, field: null, ranked_games: 0, min_games: minGames }
+  const r = await row<{ field: number; ahead: number }>(db,
+    `SELECT count(*) AS field, sum(CASE WHEN p.current_rating > ? OR (p.current_rating = ? AND (g.n > ? OR (g.n = ? AND p.id < ?))) THEN 1 ELSE 0 END) AS ahead
+       FROM ${g} g JOIN players p ON p.id = g.player_id WHERE p.archived_at IS NULL`, rating, rating, mine.n, mine.n, playerId, clubId)
+  return { place: (r?.ahead ?? 0) + 1, field: r?.field ?? 1, ranked_games: mine.n, min_games: minGames }
+}
+
 async function mySummary(db: DB, m: Member, now: number) {
   const clubs = await rows<{ club_id: string; status: string; revoked_at: number | null; player_id: string | null }>(db,
     `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at, c.public_visibility AS board,
@@ -407,7 +424,8 @@ async function mySummary(db: DB, m: Member, now: number) {
     // the player's rating and winning or losing run in each club, for their own page
     const p = c.status === 'approved' && c.player_id ? await row<{ current_rating: number }>(db, 'SELECT current_rating FROM players WHERE id = ?', c.player_id) : null
     const games = p ? await rows<{ won: number }>(db, STREAK_SQL, c.player_id) : []
-    return { ...c, revoked_at: undefined, board: !!(c as { board?: number }).board, rating: p?.current_rating ?? null, streak: streakOf(games.map(g => !!g.won)) }
+    const place = p ? await placeIn(db, c.club_id, c.player_id!, p.current_rating) : null
+    return { ...c, revoked_at: undefined, board: !!(c as { board?: number }).board, rating: p?.current_rating ?? null, streak: streakOf(games.map(g => !!g.won)), ...place }
   }))
   const ids = mine.filter(c => c.status === 'approved').map(c => c.club_id)
   const upcoming = ids.length ? await rows(db, `SELECT s.id, s.club_id, c.slug, c.name AS club_name, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,

@@ -120,7 +120,6 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
   if (!club || !club.public_visibility) return null
   // a TV polls often: when nothing changed it gets a tiny answer from one read
   if (since !== undefined && since === club.write_seq) return { unchanged: true, seq: club.write_seq }
-  const minGames = clubSettings(club).min_rank_games
   const sid = "(SELECT id FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1)"
   const [sessR, scR, liveR, namesR, queueR, leadersR] = await db.batch([
     st(db, "SELECT id, title, target_points FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1", club.id),
@@ -131,7 +130,7 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
     st(db, `SELECT p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins
       FROM players p JOIN match_players mp ON mp.player_id = p.id JOIN matches m ON m.id = mp.match_id
      WHERE p.club_id = ? AND p.archived_at IS NULL AND m.status = 'completed' AND m.ranked = 1
-     GROUP BY p.id HAVING count(*) >= ? ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id, minGames),
+     GROUP BY p.id HAVING count(*) >= 1 ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id),
   ])
   const res = <T,>(r: unknown) => ((r as { results?: T[] })?.results ?? []) as T[]
   const session = res<{ id: string; title: string; target_points: number }>(sessR)[0] ?? null

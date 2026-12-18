@@ -614,7 +614,8 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('POST', '/api/me/signup', { username: 'maria_p', password: 'another-pass' })).error?.code).toBe('PH_CONFLICT')
     expect((await call('POST', '/api/me/signup', { username: 'x', password: 'short' })).status).toBe(400)
     const p = await call('POST', '/api/me/profile', { display_name: 'Maria P', area: 'Makati', gender: 'female', level: 'advanced' }, t)
-    expect(p.data).toMatchObject({ display_name: 'Maria P', area: 'Makati', gender: 'female', level: 'advanced' })
+    // players cannot set their own level: it stays Beginner
+    expect(p.data).toMatchObject({ display_name: 'Maria P', area: 'Makati', gender: 'female', level: 'beginner' })
     expect((await call('POST', '/api/me/profile', { gender: 'lgbt' }, t)).status).toBe(400)
     expect((await call('POST', '/api/me/profile', { gender: 'unspecified' }, t)).status).toBe(400)
     expect((await call('POST', '/api/me/profile', { gender: 'other' }, t)).status).toBe(400)
@@ -830,18 +831,31 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await op(tok[a1], 'recordScore', { match_id: m2, team: 'A', delta: 1, expected_version: 0 })).error?.code).toBe('PH_FORBIDDEN')
   })
 
-  it('lets a player pick Novice in their profile, and the club uses the Novice rating', async () => {
+  it('starts every new player as a Beginner, and shows their place in each club', async () => {
     const { owner } = await newClub()
     await op(owner, 'updateClub', { listed: true, join_policy: 'request' })
     const t = await account('nina_n')
-    const p = await call('POST', '/api/me/profile', { level: 'novice', gender: 'female' }, t)
-    expect(p.data.level).toBe('novice')
-    expect((await call('GET', '/api/me', undefined, t)).data.level ?? (await call('POST', '/api/me/profile', {}, t)).data.level).toBe('novice')
+    expect((await call('POST', '/api/me/profile', { level: 'advanced', gender: 'female' }, t)).data.level).toBe('beginner')
     await call('POST', '/api/clubs/sunset-smash/join', {}, t)
     const jr = (await state(owner)).join_requests[0]
-    expect(jr.level).toBe('novice')
-    await op(owner, 'decideJoin', { id: jr.id, approve: true })
-    expect((await state(owner)).players.find((x: any) => x.display_name === 'NINA_N').current_rating).toBe(1300)
+    const me = (await op(owner, 'decideJoin', { id: jr.id, approve: true })).data.player_id
+    expect((await state(owner)).players.find((x: any) => x.id === me).current_rating).toBe(1200)
+    // no ranked game yet, so no place
+    expect((await call('GET', '/api/me', undefined, t)).data.clubs[0]).toMatchObject({ place: null, ranked_games: 0, min_games: 10 })
+    const ids = await roster(owner, [['B2', 'female', 1200], ['B3', 'female', 1200], ['B4', 'female', 1200], ['B5', 'female', 1100]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of [me, ids.B2, ids.B3, ids.B4]) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const pr = await op(owner, 'manualProposal', { session_id: sid, team_a: [me, ids.B2], team_b: [ids.B3, ids.B4], reason: 'Test game' })
+    const m = await op(owner, 'assignMatch', { proposal_id: pr.data.id, session_court_id: court })
+    let v = 0
+    for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
+    expect((await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })).ok).toBe(true)
+    const c = (await call('GET', '/api/me', undefined, t)).data.clubs[0]
+    // four players have a ranked game; B5 has none, so is not counted. Nina won, so she is 1st or 2nd
+    expect(c.field).toBe(4)
+    expect(c.place).toBeLessThanOrEqual(2)
+    expect(c.ranked_games).toBe(1)
   })
 
   it('runs a club chat: players and admins post, writers and admins remove, and a club can turn it off', async () => {

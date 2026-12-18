@@ -12,6 +12,7 @@ import { Avatar, Button, Empty, Field, Input, Select, Sheet, Spinner, Stat } fro
 import { isGameComplete } from '@/domain/scoring'
 import type { MatchRow, PlayerRow } from '@/lib/model'
 import { RatingsHelp } from '@/components/RatingsHelp'
+import { Highlights } from './history/Highlights'
 
 export function HistoryPage() {
   const club = useClub()
@@ -69,6 +70,7 @@ export function HistoryPage() {
           </div>
         </section>
       )}
+      <Highlights matches={rows} mps={res.data.match_players} name={name} photo={id => s.players.find(p => p.id === id)?.photo_key} tz={tz} onOpen={setOpen} />
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Select aria-label="Player" value={player} onChange={e => setPlayer(e.target.value)} className="sm:max-w-xs">
           <option value="all">All players</option>{s.players.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}

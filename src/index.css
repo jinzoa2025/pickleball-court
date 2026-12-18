@@ -322,3 +322,17 @@ input.bare-input, html[data-theme="light"] input.bare-input, html[data-theme="li
 .up-team { animation: ph-team-in .45s cubic-bezier(.2, .8, .2, 1) both; }
 .up-rays { inset: -60%; background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--color-lime) 9%, transparent) 0 8deg, transparent 8deg 24deg); animation: ph-rays 18s linear infinite; mask-image: radial-gradient(circle, black 20%, transparent 62%); }
 @media (prefers-reduced-motion: reduce) { .up-backdrop, .up-card, .up-court, .up-ball, .up-team, .up-rays { animation: none } }
+
+/* history game summary */
+.hl-card { background: radial-gradient(120% 80% at 100% 0%, rgba(210, 248, 117, .09), transparent 60%), var(--color-surf); }
+.hl-top { background: linear-gradient(90deg, rgba(210, 248, 117, .14), rgba(210, 248, 117, .03)); border: 1px solid rgba(210, 248, 117, .28); animation: ph-deal .45s cubic-bezier(.2, .9, .3, 1.2) both; }
+.hl-tile { animation: hl-rise .38s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes hl-rise { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .hl-top, .hl-tile { animation: none; } }
+
+/* my ranks */
+.ranks-hero { background: radial-gradient(90% 120% at 0% 0%, rgba(210, 248, 117, .16), transparent 60%), var(--color-surf); border-color: rgba(210, 248, 117, .3); }
+.rank-row { animation: hl-rise .4s cubic-bezier(.2, .8, .2, 1) both; }
+.rank-bar { transform-origin: left; animation: rank-grow .9s cubic-bezier(.2, .8, .2, 1) both .15s; }
+@keyframes rank-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .rank-row, .rank-bar { animation: none; } }

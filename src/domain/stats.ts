@@ -61,7 +61,8 @@ export interface BoardRow {
 export interface BoardOptions { minGames: number; gender?: Gender | 'all'; format?: MatchFormat | 'all'; period?: Period }
 
 /**
- * Lifetime board ranks by current Elo (ranked games >= minGames); the rest are listed as provisional.
+ * Lifetime board ranks everyone with a ranked game by current Elo; provisional marks those under minGames.
+ * The second list holds players with no ranked game yet.
  * A period board ranks by Elo change inside the period (from stored rating history), with the same minimum inside the period.
  */
 export function leaderboard(players: Player[], results: Result[], history: RatingHistory[], o: BoardOptions): { ranked: BoardRow[]; provisional: BoardRow[]; metric: 'rating' | 'change' } {
@@ -84,9 +85,12 @@ export function leaderboard(players: Player[], results: Result[], history: Ratin
   }
   const tie = (a: BoardRow, b: BoardRow) => (a.player.id < b.player.id ? -1 : 1)
   if (!isPeriod) {
-    const ranked = rows.filter(r => !r.provisional).sort((a, b) => b.rating - a.rating || b.games - a.games || tie(a, b))
+    // everyone who played a ranked game gets a place, 1st to last. Players still short of minGames keep their place
+    // and carry provisional, so the board can mark them as new. Players with no ranked game yet have no place.
+    const played = (r: BoardRow) => (lifetimeRanked.get(r.player.id) ?? 0) > 0
+    const ranked = rows.filter(played).sort((a, b) => b.rating - a.rating || b.games - a.games || tie(a, b))
     ranked.forEach((r, i) => (r.rank = i + 1))
-    const provisional = rows.filter(r => r.provisional).sort((a, b) => b.games - a.games || b.rating - a.rating || tie(a, b))
+    const provisional = rows.filter(r => !played(r)).sort((a, b) => b.rating - a.rating || tie(a, b))
     return { ranked, provisional, metric: 'rating' }
   }
   const ranked = rows.filter(r => r.games >= o.minGames).sort((a, b) => b.change - a.change || b.games - a.games || tie(a, b))

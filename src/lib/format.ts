@@ -4,6 +4,12 @@ export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slic
 export const shortName = (name: string) => { const p = name.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0] }
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0')
 export const pct = (n: number | null) => (n == null ? '—' : `${n.toFixed(n % 1 ? 1 : 0)}%`)
+/** 1st, 2nd, 3rd, 4th, 11th, 21st */
+export function ordinal(n: number) {
+  const t = n % 100
+  if (t >= 11 && t <= 13) return `${n}th`
+  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
+}
 export const genderLabel: Record<Gender, string> = { male: 'Male', female: 'Female', unspecified: 'Not set' }
 
 export function minutes(ms: number) {

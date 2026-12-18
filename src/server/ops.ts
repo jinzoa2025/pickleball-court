@@ -660,7 +660,8 @@ async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: strin
     stmts.push(st(ctx.db, 'UPDATE players SET member_id = ?, archived_at = NULL, updated_at = ? WHERE id = ?', m.id, now, playerId))
   } else {
     playerId = newId()
-    const rating = levelRating(s, m.level)
+    // every new player starts as a Beginner, whatever level their account once picked. Admins can change it later.
+    const rating = levelRating(s, 'beginner')
     stmts.push(st(ctx.db, 'INSERT INTO players (id, club_id, display_name, name_key, gender, initial_rating, current_rating, member_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       playerId, club.id, m.display_name, nameKey(m.display_name), playerGender(m.gender), rating, rating, m.id, now, now),
       st(ctx.db, "INSERT INTO rating_history (club_id, player_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, 0, ?, 'initial', ?)", club.id, playerId, rating, rating, now))
