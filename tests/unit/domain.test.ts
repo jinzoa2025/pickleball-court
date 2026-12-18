@@ -5,6 +5,7 @@ import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
 import { bypassedIds, pickQuartet, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '@/domain/matchmaking'
 import { mulberry32 } from '@/domain/rng'
 import { csvCell, toCsv } from '@/domain/csv'
+import { leaderboard } from '@/domain/stats'
 import { DEFAULT_SETTINGS, phErrorFromMessage, type Gender } from '@/domain/types'
 
 const cfg: MatchConfig = { ...DEFAULT_SETTINGS }
@@ -422,5 +423,19 @@ describe('always pair in the draw', () => {
     const r = pickWithPairs(ps, 'mixed', 2, pairMap([['m1', 'f3']]))
     expect(r?.ok && [...r.ids].sort()).toEqual(['f1', 'f3', 'm1', 'm2'])
     expect(pickWithPairs(ps, 'mixed', 2, pairMap([['m1', 'm3']]))).toBeNull()
+  })
+})
+
+describe('Rankings ties', () => {
+  const pl = (id: string, name: string, rating: number) => ({ id, display_name: name, current_rating: rating, gender: 'male', archived_at: null }) as any
+  const game = (id: string, a: string[], b: string[]) => ({
+    match: { id, status: 'completed', ranked: 1, format: 'open_doubles', winning_team: 'A', ended_at: '2026-12-18T10:00:00Z' },
+    players: [...a.map(p => ({ player_id: p, team: 'A' })), ...b.map(p => ({ player_id: p, team: 'B' }))],
+  }) as any
+  it('gives players with the same rating the same place, then skips', () => {
+    const players = [pl('z1', 'Mica', 1244), pl('a9', 'Nikki', 1244), pl('m5', 'Leo', 1230), pl('q2', 'Ana', 1200)]
+    const results = [game('g1', ['z1', 'a9'], ['m5', 'q2'])]
+    const b = leaderboard(players, results, [], { minGames: 10 })
+    expect(b.ranked.map(r => [r.player.display_name, r.rank])).toEqual([['Mica', 1], ['Nikki', 1], ['Leo', 3], ['Ana', 4]])
   })
 })

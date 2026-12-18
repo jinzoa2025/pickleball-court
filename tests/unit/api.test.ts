@@ -852,9 +852,9 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
     expect((await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })).ok).toBe(true)
     const c = (await call('GET', '/api/me', undefined, t)).data.clubs[0]
-    // four players have a ranked game; B5 has none, so is not counted. Nina won, so she is 1st or 2nd
+    // four players have a ranked game; B5 has none, so is not counted. Nina and her partner won with the same rating, so both are 1st
     expect(c.field).toBe(4)
-    expect(c.place).toBeLessThanOrEqual(2)
+    expect(c.place).toBe(1)
     expect(c.ranked_games).toBe(1)
   })
 

@@ -83,18 +83,22 @@ export function leaderboard(players: Player[], results: Result[], history: Ratin
       provisional: (lifetimeRanked.get(p.id) ?? 0) < o.minGames, wins, losses, games,
       win_rate: games ? Math.round((wins / games) * 1000) / 10 : null, change })
   }
-  const tie = (a: BoardRow, b: BoardRow) => (a.player.id < b.player.id ? -1 : 1)
+  // order inside a tie only: by name, so the list reads the same each time
+  const tie = (a: BoardRow, b: BoardRow) => a.player.display_name.localeCompare(b.player.display_name) || (a.player.id < b.player.id ? -1 : 1)
+  // players with the same value share a place, like 1st, 1st, 3rd
+  const place = (rows: BoardRow[], value: (r: BoardRow) => number) =>
+    rows.forEach((r, i) => (r.rank = i > 0 && value(rows[i - 1]) === value(r) ? rows[i - 1].rank : i + 1))
   if (!isPeriod) {
     // everyone who played a ranked game gets a place, 1st to last. Players still short of minGames keep their place
     // and carry provisional, so the board can mark them as new. Players with no ranked game yet have no place.
     const played = (r: BoardRow) => (lifetimeRanked.get(r.player.id) ?? 0) > 0
     const ranked = rows.filter(played).sort((a, b) => b.rating - a.rating || b.games - a.games || tie(a, b))
-    ranked.forEach((r, i) => (r.rank = i + 1))
+    place(ranked, r => r.rating)
     const provisional = rows.filter(r => !played(r)).sort((a, b) => b.rating - a.rating || tie(a, b))
     return { ranked, provisional, metric: 'rating' }
   }
   const ranked = rows.filter(r => r.games >= o.minGames).sort((a, b) => b.change - a.change || b.games - a.games || tie(a, b))
-  ranked.forEach((r, i) => (r.rank = i + 1))
+  place(ranked, r => r.change)
   return { ranked, provisional: rows.filter(r => r.games < o.minGames && r.games > 0).sort((a, b) => b.games - a.games || tie(a, b)), metric: 'change' }
 }
 

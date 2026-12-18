@@ -32,6 +32,7 @@ export function RankingsPage() {
   const rest = board.ranked.slice(3)
   const metric = board.metric
   const minGames = club.data.settings.min_rank_games
+  const tiedAt = (rank: number) => board.ranked.filter(x => x.rank === rank).length > 1
 
   return (
     <div>
@@ -49,18 +50,18 @@ export function RankingsPage() {
           <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </Select>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. A yellow "games played" tag means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
+      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. Players with the same rating share a place. A yellow "games played" tag means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it.'}</p>
 
       {!board.ranked.length ? (
         <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
       ) : (
         <>
           <ol className="mt-5 grid grid-cols-3 items-end gap-2" aria-label="Top three">
-            {[top[1], top[0], top[2]].map((r, i) => r ? <Podium key={r.player.id} r={r} place={[2, 1, 3][i]} metric={metric} need={metric === 'rating' ? minGames : 0} /> : <li key={i} />)}
+            {[top[1], top[0], top[2]].map((r, i) => r ? <Podium key={r.player.id} r={r} slot={[2, 1, 3][i]} tied={tiedAt(r.rank)} metric={metric} need={metric === 'rating' ? minGames : 0} /> : <li key={i} />)}
           </ol>
           {rest.length > 0 && (
             <ol className="card mt-4 divide-y divide-line" start={4}>
-              {rest.map(r => <BoardLine key={r.player.id} r={r} metric={metric} need={metric === 'rating' ? minGames : 0} />)}
+              {rest.map(r => <BoardLine key={r.player.id} r={r} tied={tiedAt(r.rank)} metric={metric} need={metric === 'rating' ? minGames : 0} />)}
             </ol>
           )}
         </>
@@ -90,16 +91,18 @@ export function RankingsPage() {
 
 const photoOf = (r: BoardRow) => r.player.photo_key ?? null
 
-function Podium({ r, place, metric, need }: { r: BoardRow; place: number; metric: 'rating' | 'change'; need: number }) {
-  const h = place === 1 ? 'pt-6 pb-4' : 'pt-4 pb-3'
+function Podium({ r, slot, tied, metric, need }: { r: BoardRow; slot: number; tied: boolean; metric: 'rating' | 'change'; need: number }) {
+  // slot is where the card sits (middle is tallest); the place shown is the player's own, which a tie can share
+  const place = r.rank
+  const h = slot === 1 ? 'pt-6 pb-4' : 'pt-4 pb-3'
   return (
     <li className={`card relative flex flex-col items-center px-2 text-center ${h} ${place === 1 ? 'border-lime/50 shadow-[var(--shadow-glow)]' : ''}`}>
       {place === 1 && <Crown size={20} className="absolute -top-3 text-lime" aria-hidden />}
       <Link to={`/players/${r.player.id}`} className="flex flex-col items-center">
-        <span className={`display text-[0.9375rem] ${place === 1 ? 'text-lime' : 'text-sub'}`}>{ordinal(place)}</span>
-        <Avatar name={r.player.display_name} photo={photoOf(r)} size={place === 1 ? 56 : 44} />
+        <span className={`display text-[0.9375rem] ${place === 1 ? 'text-lime' : 'text-sub'}`}>{tied ? `Tied ${ordinal(place)}` : ordinal(place)}</span>
+        <Avatar name={r.player.display_name} photo={photoOf(r)} size={slot === 1 ? 56 : 44} />
         <span className="mt-1.5 line-clamp-2 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
-        <span className={`display tnum mt-1 ${place === 1 ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
+        <span className={`display tnum mt-1 ${slot === 1 ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
         <span className="tnum mt-0.5 text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <DivisionBadge division={r.division} size="sm" />
         {r.provisional && need > 0 && <NewTag games={r.games} need={need} />}
@@ -114,11 +117,11 @@ function NewTag({ games, need }: { games: number; need: number }) {
   return <span className="mt-1 inline-flex items-center rounded-full border border-warn/40 bg-warn-bg px-1.5 py-px text-[0.625rem] font-semibold text-warn" title={`${left} more ranked ${left === 1 ? 'game' : 'games'} to settle the rating`}>{games} {games === 1 ? 'game' : 'games'} played</span>
 }
 
-function BoardLine({ r, metric, need = 0, unplaced }: { r: BoardRow; metric: 'rating' | 'change'; need?: number; unplaced?: boolean }) {
+function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metric: 'rating' | 'change'; need?: number; unplaced?: boolean; tied?: boolean }) {
   return (
     <li>
       <Link to={`/players/${r.player.id}`} className="flex min-h-14 items-center gap-3 px-3 py-2 hover:bg-ink/[.04]">
-        <span className={`display tnum w-10 text-center text-[1.0625rem] ${unplaced ? 'text-mute' : 'text-sub'}`}>{unplaced ? '·' : ordinal(r.rank)}</span>
+        <span className={`display tnum flex w-10 flex-col items-center text-center text-[1.0625rem] leading-tight ${unplaced ? 'text-mute' : 'text-sub'}`}>{unplaced ? '·' : ordinal(r.rank)}{tied && !unplaced && <span className="text-[0.5625rem] font-semibold uppercase tracking-wide text-mute">tied</span>}</span>
         <Avatar name={r.player.display_name} photo={photoOf(r)} size={34} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5"><span className="truncate text-[0.9375rem] font-medium">{r.player.display_name}</span>{r.provisional && need > 0 && !unplaced && <NewTag games={r.games} need={need} />}</div>
