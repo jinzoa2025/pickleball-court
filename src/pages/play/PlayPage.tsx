@@ -15,6 +15,7 @@ import { CourtScene } from '@/components/Court3DLazy'
 import { CheckinQrSheet, MyQueueCard, ScheduleSection } from './ScheduleAndCheckin'
 import { StandbyCard, StandbySheet, standbyOf } from './Standby'
 import { YouAreUp, type MyCall } from './YouAreUp'
+import { FinishedGames } from './FinishedGames'
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(Date.now())
@@ -143,6 +144,7 @@ export function PlayPage() {
         </div>
         <div className="mt-6 lg:sticky lg:top-5 lg:mt-0">
           <QueuePanel sessionId={session.id} queue={live.queue} byId={byId} players={s.players} maxBypasses={Number(session.config.max_bypasses ?? s.settings.max_bypasses)} canScore={scorer} now={standby ? standby.since : now} frozen={!!standby} myId={s.me.player_id} />
+          <div className="mt-3 empty:hidden"><FinishedGames matches={live.matches} mps={live.match_players} courts={live.courts} byId={byId} myId={s.me.player_id} now={now} /></div>
         </div>
       </div>
 

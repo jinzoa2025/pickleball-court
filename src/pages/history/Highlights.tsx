@@ -28,36 +28,34 @@ export function Highlights({ matches, mps, name, photo, tz, onOpen }: {
   const label = scope === 'all' ? 'Last 30 days' : day ? dayLabel(byId.size ? (list[0].ended_at ?? list[0].assigned_at) : Date.now(), tz) : ''
 
   return (
-    <section className="hl-card card mt-3 overflow-hidden p-3" aria-label="Game summary">
+    <section className="hl-card card mt-3 overflow-hidden px-3 py-2.5" aria-label="Game summary">
       <div className="flex items-center gap-2">
-        <Sparkles size={18} className="text-lime" aria-hidden />
-        <h2 className="display flex-1 text-[1.125rem] leading-none">Game summary</h2>
+        <Sparkles size={16} className="text-lime" aria-hidden />
+        <h2 className="display flex-1 text-[1rem] leading-none">Game summary</h2>
         <Select aria-label="Which games" value={scope} onChange={e => setScope(e.target.value)} className="max-w-[11rem] !min-h-9 !py-1 text-sm">
           <option value="latest">Latest game day</option>
           {days.slice(1).map(d => <option key={d} value={d}>{dayLabel(done.find(m => dayKey(m.ended_at ?? m.assigned_at, tz) === d)!.ended_at ?? 0, tz)}</option>)}
           <option value="all">Last 30 days</option>
         </Select>
       </div>
-      <p className="mt-1 text-xs text-sub">{label} · {h.games} {h.games === 1 ? 'game' : 'games'} · {h.points} points{h.avg_min != null ? ` · about ${h.avg_min} min a game` : ''}</p>
+      <p className="mt-0.5 text-[0.6875rem] text-sub">{label} · {h.games} {h.games === 1 ? 'game' : 'games'} · {h.points} points{h.avg_min != null ? ` · about ${h.avg_min} min a game` : ''}</p>
 
       {h.top.length > 0 && (
-        <div className="hl-top mt-3 flex items-center gap-3 rounded-[var(--radius-btn)] p-2.5">
-          <div className="flex -space-x-2">{h.top.slice(0, 3).map(t => <Avatar key={t.player_id} name={name(t.player_id)} photo={photo(t.player_id)} size={36} />)}</div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><Crown size={12} aria-hidden />{h.top.length > 1 ? 'Most wins, tied' : 'Most wins'}</div>
-            <div className="truncate text-sm font-semibold">{h.top.map(t => shortName(name(t.player_id))).join(', ')}</div>
-          </div>
-          <div className="display tnum text-right text-[1.375rem] leading-none">{h.top[0].wins}<span className="text-sm text-sub">/{h.top[0].games}</span></div>
+        <div className="hl-top mt-2 flex items-center gap-2 rounded-[var(--radius-btn)] px-2 py-1.5">
+          <div className="flex -space-x-1.5">{h.top.slice(0, 3).map(t => <Avatar key={t.player_id} name={name(t.player_id)} photo={photo(t.player_id)} size={26} />)}</div>
+          <Crown size={13} className="shrink-0 text-lime" aria-hidden />
+          <div className="min-w-0 flex-1 truncate text-[0.8125rem]"><span className="font-semibold">{h.top.map(t => shortName(name(t.player_id))).join(', ')}</span><span className="text-sub"> · {h.top.length > 1 ? 'most wins, tied' : 'most wins'}</span></div>
+          <div className="display tnum shrink-0 text-[1rem] leading-none">{h.top[0].wins}<span className="text-xs text-sub">/{h.top[0].games}</span></div>
         </div>
       )}
 
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        {h.longest && <Tile icon={<Hourglass size={15} />} label="Longest game" value={`${h.longest.min} min`} {...teams(h.longest.id)} onClick={() => onOpen(h.longest!.id)} i={0} />}
-        {h.shortest && <Tile icon={<Timer size={15} />} label="Shortest game" value={`${h.shortest.min} min`} {...teams(h.shortest.id)} onClick={() => onOpen(h.shortest!.id)} i={1} />}
-        {h.closest && <Tile icon={<Swords size={15} />} label="Closest game" value={`by ${h.closest.margin}`} {...teams(h.closest.id)} onClick={() => onOpen(h.closest!.id)} i={2} />}
-        {h.biggest && <Tile icon={<Zap size={15} />} label="Biggest win" value={`by ${h.biggest.margin}`} {...teams(h.biggest.id)} onClick={() => onOpen(h.biggest!.id)} i={3} />}
-        {h.most_points && <Tile icon={<Flame size={15} />} label="Most points" value={`${h.most_points.points} pts`} {...teams(h.most_points.id)} onClick={() => onOpen(h.most_points!.id)} i={4} />}
-        {h.avg_min != null && <Tile icon={<Target size={15} />} label="Average game" value={`${h.avg_min} min`} line={`${h.games} ${h.games === 1 ? 'game' : 'games'}`} score="" i={5} />}
+      <div className="hl-strip -mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-0.5 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-6">
+        {h.longest && <Tile icon={<Hourglass size={13} />} label="Longest" value={`${h.longest.min} min`} {...teams(h.longest.id)} onClick={() => onOpen(h.longest!.id)} i={0} />}
+        {h.shortest && <Tile icon={<Timer size={13} />} label="Shortest" value={`${h.shortest.min} min`} {...teams(h.shortest.id)} onClick={() => onOpen(h.shortest!.id)} i={1} />}
+        {h.closest && <Tile icon={<Swords size={13} />} label="Closest" value={`by ${h.closest.margin}`} {...teams(h.closest.id)} onClick={() => onOpen(h.closest!.id)} i={2} />}
+        {h.biggest && <Tile icon={<Zap size={13} />} label="Biggest win" value={`by ${h.biggest.margin}`} {...teams(h.biggest.id)} onClick={() => onOpen(h.biggest!.id)} i={3} />}
+        {h.most_points && <Tile icon={<Flame size={13} />} label="Most points" value={`${h.most_points.points} pts`} {...teams(h.most_points.id)} onClick={() => onOpen(h.most_points!.id)} i={4} />}
+        {h.avg_min != null && <Tile icon={<Target size={13} />} label="Average" value={`${h.avg_min} min`} line={`${h.games} ${h.games === 1 ? 'game' : 'games'}`} score="" i={5} />}
       </div>
     </section>
   )
@@ -66,13 +64,13 @@ export function Highlights({ matches, mps, name, photo, tz, onOpen }: {
 function Tile({ icon, label, value, line, score, onClick, i }: { icon: ReactNode; label: string; value: string; line: string; score: string; onClick?: () => void; i: number }) {
   const body = (
     <>
-      <span className="flex items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-wider text-sub"><span className="text-lime" aria-hidden>{icon}</span>{label}</span>
-      <span className="display tnum mt-1 block text-[1.375rem] leading-none">{value}{score && <span className="ml-1.5 text-sm text-sub">{score}</span>}</span>
-      <span className="mt-1 block truncate text-xs text-sub">{line}</span>
+      <span className="flex items-center gap-1 text-[0.625rem] font-semibold uppercase tracking-wider text-sub"><span className="text-lime" aria-hidden>{icon}</span>{label}</span>
+      <span className="display tnum mt-0.5 block whitespace-nowrap text-[1.0625rem] leading-tight">{value}{score && <span className="ml-1 text-xs text-sub">{score}</span>}</span>
+      <span className="block truncate text-[0.6875rem] text-sub">{line}</span>
     </>
   )
-  const cls = 'hl-tile block w-full rounded-[var(--radius-btn)] border border-line bg-elev/60 p-2.5 text-left'
-  const style = { animationDelay: `${i * 60}ms` }
+  const cls = 'hl-tile block w-[8.75rem] shrink-0 rounded-[var(--radius-btn)] border border-line bg-elev/60 px-2 py-1.5 text-left sm:w-auto'
+  const style = { animationDelay: `${i * 50}ms` }
   return onClick
     ? <button type="button" onClick={onClick} className={`${cls} transition-colors hover:border-lime/50 active:bg-lime/10`} style={style}>{body}</button>
     : <div className={cls} style={style}>{body}</div>

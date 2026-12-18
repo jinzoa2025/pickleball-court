@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Download, PencilLine, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { clubSummary } from '@/domain/stats'
 import { downloadCsv, toCsv } from '@/domain/csv'
@@ -19,7 +20,9 @@ export function HistoryPage() {
   const res = useResults()
   const [player, setPlayer] = useState('all')
   const [showCancelled, setShowCancelled] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  const open = params.get('game')
+  const setOpen = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('game', id); else n.delete('game'); return n }, { replace: true })
   const s = club.data
   const tz = s?.club.timezone
   const results = useMemo(() => (res.data ? toResults(res.data) : []), [res.data])

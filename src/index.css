@@ -336,3 +336,11 @@ input.bare-input, html[data-theme="light"] input.bare-input, html[data-theme="li
 .rank-bar { transform-origin: left; animation: rank-grow .9s cubic-bezier(.2, .8, .2, 1) both .15s; }
 @keyframes rank-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .rank-row, .rank-bar { animation: none; } }
+
+/* finished games on Play: slim rows that slide in */
+.fin-row { animation: hl-rise .32s cubic-bezier(.2, .8, .2, 1) both; }
+/* game summary: one swipeable row of small tiles */
+.hl-strip { scroll-snap-type: x mandatory; scrollbar-width: none; }
+.hl-strip::-webkit-scrollbar { display: none; }
+.hl-strip > * { scroll-snap-align: start; }
+@media (prefers-reduced-motion: reduce) { .fin-row { animation: none; } }
