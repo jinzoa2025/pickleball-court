@@ -93,6 +93,16 @@ While a session runs, a scorer taps **Check-in QR** on the Play page and shows t
 
 Admins put games on the calendar with a date, start time, length, place and number of spots. Players see them in club search and on their profile, and tap **I'm going**. On the day, an admin taps **Start now** and the game becomes the live session.
 
+## Tournaments
+
+Admins make a tournament at **Tournaments** (side menu on big screens, and a card on the Play page on phones) with a list of teams in seed order. Five ways to run it: round robin, groups then single elimination, groups then double elimination, single elimination, or double elimination. PickleHub makes the groups (snake order), the round robin games, and the bracket, with byes for the top seeds when the number of teams is not a power of two. Double elimination can play a second final when the losers bracket team wins the first.
+
+Group tables rank by wins, then the game between two teams level on wins, then point difference, then points scored. When every group game is in, an admin taps **Start the bracket**: group winners are seeded first, then runners-up, and teams from the same group are kept apart in the first round where possible. Scorers tap a match to enter or fix its score, and can mark it as playing now on a court. A score can change until the next match has a score.
+
+**Live link for players** gives a link and a QR code. Anyone with it can follow the groups, bracket and scores on their phone without signing in; it checks for changes every 5 seconds.
+
+The draw lives in one JSON document per tournament (`tournaments` table, migration `0005_tournaments.sql`). The rules are in `src/domain/tournament.ts`. Run `npx wrangler d1 migrations apply picklehub --remote` once after updating; until then the app shows no tournaments and says tournaments are not set up.
+
 ## Installing the app
 
 - **Android and desktop Chrome or Edge:** use the Install button in Settings, or the install icon in the address bar.
