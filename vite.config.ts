@@ -14,7 +14,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
+    VitePWA({ selfDestroying: true,
       disable: PREVIEW,
       registerType: 'prompt',
       injectRegister: false,
