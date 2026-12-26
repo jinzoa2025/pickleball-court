@@ -140,8 +140,8 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
   return (
     <article ref={ref} key={arrive} className={`card relative overflow-hidden ${arrive ? 'court-arrive' : ''} ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-1.5 sm:px-3.5 sm:py-2">
-        <h3 className="display min-w-0 truncate text-[1.1875rem]">{court.name}</h3>
-        <span className="flex-1">{match && tracking && !done && (
+        <h3 className="display max-w-[55%] shrink-0 truncate text-[1.1875rem]">{court.name}</h3>
+        <span className="min-w-0 flex-1 overflow-hidden">{match && tracking && !done && (
           <span className="call-chip tnum inline-flex items-center whitespace-nowrap rounded-[6px] border border-lime/40 bg-lime/10 px-2 py-0.5 text-[0.9375rem] font-extrabold leading-none tracking-wide text-lime" title="Score call: server score, receiver score, serve number" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}><span key={scoreCall(serve!, sa, sb)} className="serve-fade">{scoreCall(serve!, sa, sb).split('-').join(' - ')}</span></span>
         )}</span>
         {match ? (
