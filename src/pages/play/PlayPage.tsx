@@ -78,7 +78,7 @@ export function PlayPage() {
   const myMatch = myMp ? liveMatches.find(m => m.id === myMp.match_id) : undefined
   const myCall: MyCall | null = myMp && myMatch ? { matchId: myMatch.id, court: live.courts.find(c => c.id === myMatch.session_court_id)?.name ?? 'Court',
     myTeam: myMp.team, teams: teamsOf(myMatch.id), assignedAt: myMatch.assigned_at } : null
-  const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
+  const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
 
   return (
     <div>
@@ -108,12 +108,12 @@ export function PlayPage() {
       </section>
       {/* phones: the title and buttons on one line, the counts on their own line under it, so nothing runs into anything */}
       <div className="sm:hidden">
-        <div className="flex items-center gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5"><span className={`size-1.5 shrink-0 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} /><h1 className="line-clamp-2 min-w-0 break-words text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
+        <div className="flex items-center gap-2 max-[390px]:gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5"><span className={`size-1.5 shrink-0 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} /><h1 className="line-clamp-2 min-w-0 text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
           <NewsButton s={s} />
           {standbyBtn}
-          {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
-          {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
+          {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
+          {admin && <IconButton label="End session" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
         </div>
         <div className="tnum mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.8125rem] text-sub">
           <span className="flex items-center gap-1 whitespace-nowrap" title="Players here" aria-label={`${present} players here`}><Users size={14} />{present}</span>

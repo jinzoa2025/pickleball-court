@@ -140,12 +140,12 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
   return (
     <article ref={ref} key={arrive} className={`card relative overflow-hidden ${arrive ? 'court-arrive' : ''} ${match ? 'shadow-[var(--shadow-glow)]' : ''} ${off ? 'opacity-60' : ''}`} aria-label={court.name}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-1.5 sm:px-3.5 sm:py-2">
-        <h3 className="display text-[1.1875rem]">{court.name}</h3>
+        <h3 className="display min-w-0 truncate text-[1.1875rem]">{court.name}</h3>
         <span className="flex-1">{match && tracking && !done && (
-          <span className="call-chip tnum inline-flex items-center rounded-[6px] border border-lime/40 bg-lime/10 px-2 py-0.5 text-[0.9375rem] font-extrabold leading-none tracking-wide text-lime" title="Score call: server score, receiver score, serve number" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}><span key={scoreCall(serve!, sa, sb)} className="serve-fade">{scoreCall(serve!, sa, sb).split('-').join(' - ')}</span></span>
+          <span className="call-chip tnum inline-flex items-center whitespace-nowrap rounded-[6px] border border-lime/40 bg-lime/10 px-2 py-0.5 text-[0.9375rem] font-extrabold leading-none tracking-wide text-lime" title="Score call: server score, receiver score, serve number" aria-label={`Score call ${scoreCall(serve!, sa, sb)}`}><span key={scoreCall(serve!, sa, sb)} className="serve-fade">{scoreCall(serve!, sa, sb).split('-').join(' - ')}</span></span>
         )}</span>
         {match ? (
-          <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-wider text-lime">
+          <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[0.6875rem] font-bold uppercase tracking-wider text-lime">
             <span className="live-dot size-1.5 rounded-full bg-lime" />{match.status === 'assigned' ? 'Starting' : 'Live'} · {minutes(now - (match.started_at ?? match.assigned_at))}
           </span>
         ) : <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-sub">{off ? 'Closed' : 'Open'}</span>}
@@ -168,9 +168,9 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
                 <span aria-hidden className="serve-bar" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className={`text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
+                    <span className={`whitespace-nowrap text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
                     {tracking && (
-                      <span aria-hidden={!serving} className="serve-chip flex items-center gap-1 rounded-full bg-lime/15 px-1.5 py-px text-[0.5625rem] font-bold uppercase tracking-wider text-lime">
+                      <span aria-hidden={!serving} className="serve-chip flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-lime/15 px-1.5 py-px text-[0.5625rem] font-bold uppercase tracking-wider text-lime">
                         <PickleBall size={10} /><span key={`${serve!.team}${serve!.num}`} className="serve-fade">{serving ? (serve!.num === 1 ? '1st' : '2nd') : '1st'} serve</span>
                       </span>
                     )}

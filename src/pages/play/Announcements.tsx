@@ -72,7 +72,7 @@ export function NewsBar({ s, showEmpty }: { s: ClubState; showEmpty?: boolean })
 export function NewsButton({ s }: { s: ClubState }) {
   const { unseen } = useUnseen(s)
   return (
-    <IconButton label={unseen ? `Announcements, ${unseen} new` : 'Announcements'} className="relative size-10 border border-line bg-surf" onClick={() => dispatchEvent(new Event(OPEN_EVENT))}>
+    <IconButton label={unseen ? `Announcements, ${unseen} new` : 'Announcements'} className="relative size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => dispatchEvent(new Event(OPEN_EVENT))}>
       <Megaphone size={17} />
       {unseen > 0 && <span className="absolute -right-1 -top-1 flex min-w-[18px] items-center justify-center rounded-full bg-err px-1 text-[0.6875rem] font-bold leading-[18px] text-bg">{unseen}</span>}
     </IconButton>
