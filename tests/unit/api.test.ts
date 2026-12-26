@@ -947,6 +947,69 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await call('GET', `/api/checkin/${key}`)).status).toBe(404)
   })
 
+  it('lets the club pick one fixed QR code that checks players into whichever session is on', async () => {
+    const { owner } = await newClub()
+    const scorer = await signIn((await op(owner, 'createAccessCode', { label: 'Desk', role: 'scorer' })).data.code)
+    const club = (await op(scorer, 'clubCheckinLink', {})).data.key
+    expect(club).toMatch(/^[a-z0-9]{12}$/)
+    expect((await op(scorer, 'clubCheckinLink', {})).data.key).toBe(club)
+    // the club code stays secret: it is not in the club state, and only admins pick the kind of code or make a new one
+    const st0 = await state(owner)
+    expect(JSON.stringify(st0)).not.toContain(club)
+    expect(st0.settings.checkin_fixed).toBe(0)
+    expect((await op(scorer, 'clubCheckinLink', { renew: true })).status).toBe(403)
+    expect((await op(scorer, 'updateSettings', { settings: { checkin_fixed: 1 } })).status).toBe(403)
+    // while the club uses a new code for each session, the club code does nothing
+    const t = await account('fixed_qr')
+    expect((await call('GET', `/api/checkin/${club}`)).status).toBe(404)
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: club }, t)).status).toBe(403)
+
+    expect((await op(owner, 'updateSettings', { settings: { checkin_fixed: 1 } })).ok).toBe(true)
+    expect((await state(owner)).settings.checkin_fixed).toBe(1)
+    // no session on: the link still finds the club, and check-in says kindly that no game is on
+    expect((await call('GET', `/api/checkin/${club}`)).data).toEqual({ slug: 'sunset-smash' })
+    const none = await call('POST', '/api/clubs/sunset-smash/checkin', { key: club }, t)
+    expect(none.status).toBe(422)
+    expect(none.error!.message).toMatch(/No game is on at Sunset Smash right now/)
+
+    // the same printed code works for the first session, and for the next one
+    const s1 = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const c1 = await call('POST', '/api/clubs/sunset-smash/checkin', { key: club }, t)
+    expect(c1.ok, JSON.stringify(c1)).toBe(true)
+    expect(c1.data).toMatchObject({ state: 'waiting', ahead: 0 })
+    const pid = (await state(c1.data.auth.token)).me.player_id
+    expect((await state(owner)).live.queue.some((q: any) => q.player_id === pid)).toBe(true)
+    // the session's own code still works too, so links already sent keep working
+    const own = (await op(owner, 'checkinLink', { session_id: s1 })).data.key
+    const t2 = await account('session_qr')
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: own }, t2)).ok).toBe(true)
+    // a club code does not work at another club
+    expect((await call('POST', '/api/setup', { name: 'Other Court', slug: 'other-court', owner_label: 'Ana' }, undefined, '198.51.100.9')).status).toBe(201)
+    expect((await call('POST', '/api/clubs/other-court/checkin', { key: club }, t)).status).toBe(403)
+    expect((await op(owner, 'closeSession', { session_id: s1, request_id: 'close-s1-xxxx' })).ok).toBe(true)
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: club }, t)).status).toBe(422)
+    const s2 = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    const c2 = await call('POST', '/api/clubs/sunset-smash/checkin', { key: club }, t)
+    expect(c2.ok, JSON.stringify(c2)).toBe(true)
+    expect((await state(owner)).live.session.id).toBe(s2)
+    expect((await state(owner)).live.queue.some((q: any) => q.player_id === pid)).toBe(true)
+
+    // a new club code stops the printed one
+    const fresh = (await op(owner, 'clubCheckinLink', { renew: true })).data.key
+    expect(fresh).not.toBe(club)
+    expect((await call('GET', `/api/checkin/${club}`)).status).toBe(404)
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: club }, t)).status).toBe(403)
+    expect((await call('POST', '/api/clubs/sunset-smash/checkin', { key: fresh }, t)).ok).toBe(true)
+    // back to a new code each session: the club code stops, the session code works
+    expect((await op(owner, 'updateSettings', { settings: { checkin_fixed: 0 } })).ok).toBe(true)
+    expect((await call('GET', `/api/checkin/${fresh}`)).status).toBe(404)
+    const own2 = (await op(owner, 'checkinLink', { session_id: s2 })).data.key
+    expect((await call('GET', `/api/checkin/${own2}`)).data).toEqual({ slug: 'sunset-smash' })
+    // turning it on again brings back the same club code, so a printed copy works again
+    expect((await op(owner, 'updateSettings', { settings: { checkin_fixed: 1 } })).ok).toBe(true)
+    expect((await call('GET', `/api/checkin/${fresh}`)).data).toEqual({ slug: 'sunset-smash' })
+  })
+
   it('asks "Is this you?" at the QR code when the club already has the name, and links the old player', async () => {
     const { owner } = await newClub()
     const ids = await roster(owner, [['Nikki Baclayo', 'female', 1218], ['Other Person', 'male', 1400]])

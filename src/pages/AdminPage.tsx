@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Archive, Check, CheckSquare, ChevronRight, Combine, Crown, LogIn, MapPin, Pencil, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
+import { Archive, Check, CheckSquare, ChevronRight, Combine, Crown, LogIn, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
 import { useMe, useMember } from '@/lib/member'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
 import { Avatar, Button, Input, Segmented, Select, Sheet, Spinner, Toggle } from '@/components/ui'
 import { JoinRequests } from './players/JoinRequests'
 import { ArchiveButton, EditPlayer } from './players/PlayersPage'
-import { ClubCard, CodesCard, DirectoryCard } from './SettingsPage'
+import { Card, ClubCard, CodesCard, DirectoryCard } from './SettingsPage'
+import { CheckinQrSheet } from './play/ScheduleAndCheckin'
+import type { ClubState } from '@/lib/model'
 
 /** Club admin: one place for owners and admins to manage players, join requests and the club itself. */
 export function AdminPage() {
@@ -45,11 +47,24 @@ export function AdminPage() {
       <h2 className="display mt-8 text-[1.5rem]">Club details</h2>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <ClubCard />
+        <CheckinQrCard s={s} />
         <DirectoryCard />
         <CodesCard role={auth.role} />
       </div>
       <StartFresh players={active.length} />
     </div>
+  )
+}
+
+/** Pick the kind of check-in code, and show or print it. Works when no game is on, so the club code can be printed ahead. */
+function CheckinQrCard({ s }: { s: ClubState }) {
+  const [open, setOpen] = useState(false)
+  const fixed = s.settings.checkin_fixed === 1
+  return (
+    <Card title="Check-in QR code" sub={fixed ? 'Same code always. Print it once and put it up at the courts.' : 'A new code for each game. Show it at the courts when the game starts.'}>
+      <Button variant="secondary" onClick={() => setOpen(true)}><QrCode size={17} />{fixed ? 'Show or print the code' : 'Change or show the code'}</Button>
+      {open && <CheckinQrSheet s={s} onClose={() => setOpen(false)} />}
+    </Card>
   )
 }
 

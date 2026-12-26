@@ -26,7 +26,7 @@ import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
 import { nameMatch } from '../domain/names'
 import { STREAK_SQL, streakOf } from '../domain/streak'
-import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newId, newToken, oneOf, optStr, row, rows, sha256, st } from './util'
+import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newCheckinKey, newId, newToken, oneOf, optStr, parse, row, rows, sha256, st } from './util'
 
 export interface MemberEnv { DB: DB }
 type Out = { data: unknown; status?: number } | Response
@@ -259,7 +259,9 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
   const qk = /^\/api\/checkin\/([a-z0-9]{12,32})$/.exec(path)
   if (GET && qk) {
     const hit = CHECKIN_KEY.test(qk[1]) ? await row<{ slug: string }>(db,
-      "SELECT c.slug FROM sessions s JOIN clubs c ON c.id = s.club_id WHERE s.state = 'active' AND s.checkin_key = ?", qk[1]) : null
+      "SELECT c.slug FROM sessions s JOIN clubs c ON c.id = s.club_id WHERE s.state = 'active' AND s.checkin_key = ?", qk[1])
+      // the club's fixed code works any time, also when no session is on, so the player sees a kind message and not an error
+      ?? await row<{ slug: string }>(db, FIXED_CLUB, qk[1]) : null
     if (!hit) throw err('PH_NOT_FOUND', 'This check-in code is not working now. Ask the organizer to show the latest one.')
     return { data: { slug: hit.slug } }
   }
@@ -324,7 +326,7 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
 
   if (action === 'checkin') {
     const key = typeof a.key === 'string' && CHECKIN_KEY.test(a.key) ? a.key : ''
-    const s = key ? await row<{ id: string; title: string }>(db, "SELECT id, title FROM sessions WHERE club_id = ? AND state = 'active' AND checkin_key = ?", club.id, key) : null
+    const s = key ? await checkinSession(db, club, key) : null
     if (!s) throw err('PH_FORBIDDEN', 'This check-in code is not working now. Ask the organizer to show the latest one.')
     // someone new to the club: look for a player the club added by hand with the same or a close name, and ask "Is this you?"
     const mine = await row<{ status: string; player_id: string | null; revoked_at: number | null }>(db,
@@ -348,7 +350,7 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     }
     const j = await joinClub(clubCtx(db, club.id, m), m, claim ? { atCourts: true, claim, claimNow: true } : { atCourts: true })
     const ctx = clubCtx(db, club.id, m, { actor: j.access_code_id!, playerId: j.player_id })
-    const q = await checkIn(ctx, { session_id: s.id, player_id: j.player_id, checkin_key: key }) as { state: string }
+    const q = await checkIn(ctx, { session_id: s.id, player_id: j.player_id, checkin_key: s.checkin_key }) as { state: string }
     const ahead = await row<{ n: number }>(db, `SELECT count(*) n FROM queue_entries a JOIN queue_entries b ON b.session_id = a.session_id
         WHERE a.session_id = ? AND a.player_id = ? AND b.state = 'waiting' AND b.player_id <> a.player_id AND b.eligible_since < a.eligible_since`, s.id, j.player_id)
     return { data: { session: s.title, state: q.state, ahead: ahead?.n ?? 0, auth: await clubSignIn(db, club, j.access_code_id!, m.display_name, now) } }
@@ -389,6 +391,28 @@ export async function deleteMember(db: DB, memberId: string, now: number) {
   for (const t of ['member_photos', 'member_sessions', 'club_members', 'session_rsvps']) stmts.push(st(db, `DELETE FROM ${t} WHERE member_id = ?`, memberId))
   stmts.push(st(db, 'DELETE FROM members WHERE id = ?', memberId))
   await db.batch(stmts)
+}
+
+const FIXED_CLUB = "SELECT slug FROM clubs WHERE json_extract(settings, '$.checkin_fixed') = 1 AND json_extract(settings, '$.checkin_club_key') = ?"
+
+/** Which session a check-in code leads to. A session's own code works while that session is on.
+ *  The club's fixed code (when the club uses one) works for whichever session is on. With no session on, it says so kindly. */
+async function checkinSession(db: DB, club: { id: string; name: string; settings: string }, key: string) {
+  const own = await row<{ id: string; title: string; checkin_key: string }>(db, "SELECT id, title, checkin_key FROM sessions WHERE club_id = ? AND state = 'active' AND checkin_key = ?", club.id, key)
+  if (own) return own
+  const set = parse<{ checkin_fixed?: unknown; checkin_club_key?: unknown }>(club.settings, {})
+  if (set.checkin_fixed !== 1 || set.checkin_club_key !== key) return null
+  const live = await row<{ id: string; title: string; checkin_key: string | null }>(db, "SELECT id, title, checkin_key FROM sessions WHERE club_id = ? AND state = 'active'", club.id)
+  if (!live) {
+    throw err('PH_UNAVAILABLE', `No game is on at ${club.name} right now. When the organizer starts the game, scan the code again.`)
+  }
+  // a session from before every session had a code: give it one, so the queue check below works the same way
+  if (!live.checkin_key) {
+    await db.batch([st(db, 'UPDATE sessions SET checkin_key = ? WHERE id = ? AND checkin_key IS NULL', newCheckinKey(), live.id)])
+    const again = await row<{ checkin_key: string }>(db, 'SELECT checkin_key FROM sessions WHERE id = ?', live.id)
+    return { ...live, checkin_key: again!.checkin_key }
+  }
+  return { ...live, checkin_key: live.checkin_key }
 }
 
 /** A new photo shows in every club this player is in. */

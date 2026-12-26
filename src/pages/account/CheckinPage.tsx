@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, QrCode, RotateCcw, UserPlus } from 'lucide-react'
+import { ArrowRight, CalendarClock, Check, QrCode, RotateCcw, UserPlus } from 'lucide-react'
+import { PHError } from '@/domain/types'
 import { useMember, type ClubAuthReply } from '@/lib/member'
 import { useAuth } from '@/lib/session'
 import { Avatar, Button, Spinner } from '@/components/ui'
@@ -27,6 +28,8 @@ export function CheckinPage() {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pick, setPick] = useState<Pick | null>(null)
+  // the club's fixed code was scanned, but no game is on yet
+  const [noGame, setNoGame] = useState<{ message: string; next: { title: string; scheduled_at: number } | null } | null>(null)
   const tried = useRef<string | null>(null)
 
   const go = useCallback(async (as?: { player_id: string } | { new: true }) => {
@@ -35,11 +38,23 @@ export function CheckinPage() {
       const r = await call<Done | Pick>('POST', `/api/clubs/${encodeURIComponent(slug)}/checkin`, { key, ...as })
       // the club already has a player with a name like this one: ask before making a new one
       if ('pick' in r) { setPick(r); return }
-      setPick(null); setDone(r); void qc.invalidateQueries({ queryKey: ['me'] })
+      setPick(null); setNoGame(null); setDone(r); void qc.invalidateQueries({ queryKey: ['me'] })
       setTimeout(() => confetti({ y: 0.3 }), 250)
       navigator.vibrate?.([30, 40, 30])
-    } catch (x) { setErr(x instanceof Error ? x.message : 'Could not check you in.') } finally { setBusy(false) }
+    } catch (x) {
+      if (x instanceof PHError && x.code === 'PH_UNAVAILABLE') {
+        const club = await call<{ upcoming?: { title: string; scheduled_at: number }[] }>('GET', `/api/clubs/${encodeURIComponent(slug)}`).catch(() => null)
+        setNoGame({ message: x.message, next: club?.upcoming?.find(u => u.scheduled_at > Date.now() - 3_600_000) ?? null })
+      } else setErr(x instanceof Error ? x.message : 'Could not check you in.')
+    } finally { setBusy(false) }
   }, [call, key, qc, slug])
+
+  // while no game is on, look again every 30 seconds, so the player does not have to scan again
+  useEffect(() => {
+    if (!noGame) return
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void go() }, 30_000)
+    return () => clearInterval(t)
+  }, [noGame, go])
 
   useEffect(() => {
     if (member && key && tried.current !== member.token) { tried.current = member.token; void go() }
@@ -96,6 +111,15 @@ export function CheckinPage() {
             ))}
           </ul>
           <Button variant="secondary" size="lg" className="mt-4 w-full" disabled={busy} onClick={() => void go({ new: true })}><UserPlus size={18} />No, I'm new here</Button>
+        </div>
+      ) : noGame ? (
+        <div className="rise-in text-center">
+          <CalendarClock size={40} className="mx-auto text-lime" aria-hidden />
+          <h1 className="display mt-2 text-[2.5rem] leading-none">No game right now</h1>
+          <p className="mt-3 text-lg text-sub">{noGame.message}</p>
+          {noGame.next && <p className="card mt-4 p-3 text-lg">Next game: <span className="font-semibold">{noGame.next.title}</span>, {new Intl.DateTimeFormat(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' }).format(noGame.next.scheduled_at)}</p>}
+          <p className="mt-4 text-sm text-mute">Keep this page open. It checks again by itself.</p>
+          <Button size="lg" variant="secondary" className="mt-4 w-full" busy={busy} onClick={() => void go()}><RotateCcw size={18} />Check again</Button>
         </div>
       ) : busy ? <Spinner label="Checking you in" /> : err ? (
         <div className="card space-y-3 p-4 text-center">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderSVG } from 'uqr'
-import { CalendarPlus, Check, Copy, MapPin, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Trash2, UserPlus, Users } from 'lucide-react'
+import { CalendarPlus, Check, Copy, Download, MapPin, Printer, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Trash2, UserPlus, Users } from 'lucide-react'
 import type { ClubState, PlayerRow, ScheduledGame } from '@/lib/model'
 import { useMember } from '@/lib/member'
 import { can, useAuth, useOp } from '@/lib/session'
@@ -181,32 +181,147 @@ export function InviteSheet({ s, game, onClose }: { s: ClubState; game: Schedule
   )
 }
 
-/** The QR code that staff show at the courts. Players scan it with the phone camera and go straight into the queue. */
+/** The QR code that staff show at the courts. Players scan it with the phone camera and go straight into the queue.
+ *  The club picks one of two kinds: one code that never changes (print it once), or a new code for each session. */
 export function CheckinQrSheet({ s, onClose }: { s: ClubState; onClose: () => void }) {
+  const { auth } = useAuth()
   const { run, pending } = useOp()
-  const toast = useToast()
-  const live = s.live!
-  const [key, setKey] = useState<string | null>(live.session.checkin_key ?? null)
-  const make = async (renew: boolean) => { const r = await run<{ key: string }>('checkinLink', { session_id: live.session.id, renew }, renew ? { success: 'New code made. The old one no longer works.' } : {}); if (r) setKey(r.key) }
-  const asked = useRef(false)
-  useEffect(() => { if ((!key || key.length > 12) && !asked.current) { asked.current = true; void make(false) } })
+  const admin = can(auth?.role, 'admin')
+  const fixed = s.settings.checkin_fixed === 1
+  const live = s.live
+  const [sessionKey, setSessionKey] = useState<string | null>(live?.session.checkin_key ?? null)
+  const [clubKey, setClubKey] = useState<string | null>(null)
+  const [sure, setSure] = useState(false)
+  const makeSession = async (renew: boolean) => {
+    if (!live) return
+    const r = await run<{ key: string }>('checkinLink', { session_id: live.session.id, renew }, renew ? { success: 'New code made. The old one no longer works.' } : {})
+    if (r) setSessionKey(r.key)
+  }
+  const makeClub = async (renew: boolean) => {
+    const r = await run<{ key: string }>('clubCheckinLink', { renew }, renew ? { success: 'New club code made. Print it again. The old copies no longer work.' } : {})
+    if (r) setClubKey(r.key)
+  }
+  const asked = useRef({ session: false, club: false })
+  useEffect(() => {
+    if (fixed && !clubKey && !asked.current.club) { asked.current.club = true; void makeClub(false) }
+    if (!fixed && live && (!sessionKey || sessionKey.length > 12) && !asked.current.session) { asked.current.session = true; void makeSession(false) }
+  })
+  const choose = (v: 'fixed' | 'session') => {
+    if ((v === 'fixed') === fixed) return
+    setSure(false)
+    void run('updateSettings', { settings: { checkin_fixed: v === 'fixed' ? 1 : 0 } },
+      { success: v === 'fixed' ? 'Your club now has one code that always works.' : 'Each game now gets its own code.' })
+  }
+  const key = fixed ? clubKey : live ? sessionKey : null
   // A short, plain https link keeps the code small (fewer, bigger squares), so phone cameras pick it up fast, also from a projector.
   const url = key ? `${location.origin}/q/${key}` : ''
-  const svg = useMemo(() => (url ? renderSVG(url, { ecc: 'L', boostEcc: true, border: 4, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#000000' }) : ''), [url])
+  const svg = useMemo(() => (url ? qrSvg(url) : ''), [url])
   return (
     <Sheet open onClose={onClose} title="Check-in QR code" wide footer={<Button className="flex-1" onClick={onClose}>Done</Button>}>
-      <p className="text-sm text-sub">Players scan this with their phone camera. They sign in once and join the queue for <span className="text-ink">{live.session.title}</span> right away. New players join the club too.</p>
-      <div className="mx-auto mt-4 w-full max-w-[340px] rounded-[10px] bg-white p-3 shadow-[0_0_40px_rgba(210,248,117,.25)]">
-        {svg ? <div className="[&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} role="img" aria-label="Check-in QR code" /> : <div className="aspect-square" />}
-      </div>
-      <p className="mt-3 text-center font-semibold">{s.club.name}</p>
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <Button variant="secondary" disabled={!url} onClick={async () => { await navigator.clipboard.writeText(url); toast.show('Link copied.') }}><Copy size={15} />Copy link</Button>
-        <Button variant="ghost" busy={pending} onClick={() => make(true)}><RefreshCw size={15} />New code</Button>
-      </div>
-      <p className="mt-2 text-xs text-mute">Make a new code if a photo of this one was shared outside the courts. Each session gets its own code.</p>
+      {admin && (
+        <div className="mb-4">
+          <p className="mb-1.5 text-sm font-semibold">Which code do you want?</p>
+          <Segmented label="Kind of check-in code" value={fixed ? 'fixed' : 'session'} onChange={choose}
+            options={[{ value: 'fixed', label: 'Same code always' }, { value: 'session', label: 'New code each game' }]} />
+        </div>
+      )}
+      <p className="text-sm text-sub">
+        {fixed
+          ? <>One code for your club. Print it once and put it up at the courts. It checks players into whatever game is on. If no game is on, it tells them to come back later.</>
+          : live ? <>Players scan this with their phone camera. They sign in once and join the queue for <span className="text-ink">{live.session.title}</span> right away. New players join the club too.</>
+          : <>Each game gets its own code. Start a game, then open this again to show its code.</>}
+      </p>
+      {key ? (
+        <>
+          <div className="mx-auto mt-4 w-full max-w-[340px] rounded-[10px] bg-white p-3 shadow-[0_0_40px_rgba(210,248,117,.25)]">
+            {svg ? <div className="[&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} role="img" aria-label="Check-in QR code" /> : <div className="aspect-square" />}
+          </div>
+          <p className="mt-3 text-center font-semibold">{s.club.name}</p>
+          <QrActions url={url} svg={svg} club={s.club.name} printable={fixed} />
+        </>
+      ) : (fixed || live) ? <div className="mx-auto mt-4 aspect-square w-full max-w-[340px] rounded-[10px] bg-white/10" /> : null}
+      {key && !fixed && (
+        <>
+          <Button variant="ghost" className="mt-2" busy={pending} onClick={() => makeSession(true)}><RefreshCw size={15} />New code</Button>
+          <p className="mt-1 text-xs text-mute">Make a new code if a photo of this one was shared outside the courts.</p>
+        </>
+      )}
+      {key && fixed && admin && (
+        <div className="mt-4 border-t border-line pt-3">
+          {sure ? (
+            <div className="card space-y-2 p-3">
+              <p className="text-sm">Printed copies of the old code will stop working. You need to print the new one.</p>
+              <div className="flex gap-2">
+                <Button variant="danger" busy={pending} onClick={async () => { await makeClub(true); setSure(false) }}>Yes, make a new code</Button>
+                <Button variant="secondary" onClick={() => setSure(false)}>Keep this one</Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setSure(true)}><RefreshCw size={14} />Make a new code</Button>
+              <p className="mt-1 text-sm text-mute">Only if the code got to people who should not use it.</p>
+            </>
+          )}
+        </div>
+      )}
     </Sheet>
   )
+}
+
+const qrSvg = (url: string) => renderSVG(url, { ecc: 'L', boostEcc: true, border: 4, pixelSize: 10, whiteColor: '#ffffff', blackColor: '#000000' })
+
+/** Copy, print and save. The printed page is big and plain so it reads well on a wall at the courts. */
+function QrActions({ url, svg, club, printable }: { url: string; svg: string; club: string; printable: boolean }) {
+  const toast = useToast()
+  return (
+    <div className={`mt-4 grid gap-2 ${printable ? 'grid-cols-3' : 'grid-cols-1'}`}>
+      {printable && <Button variant="secondary" onClick={() => printQr(svg, club)}><Printer size={15} />Print</Button>}
+      {printable && <Button variant="secondary" onClick={() => void saveQr(svg, club).catch(() => toast.show('Could not save the picture. Try Print instead.'))}><Download size={15} />Save</Button>}
+      <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(url); toast.show('Link copied.') }}><Copy size={15} />Copy link</Button>
+    </div>
+  )
+}
+
+const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
+
+export function printQr(svg: string, club: string) {
+  const f = document.createElement('iframe')
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+  document.body.appendChild(f)
+  const d = f.contentDocument!
+  d.open()
+  d.write(`<!doctype html><html><head><title>${esc(club)} check-in</title><style>
+    @page { margin: 14mm } body { font-family: system-ui, sans-serif; text-align: center; color: #000; margin: 0 }
+    h1 { font-size: 34pt; margin: 0 0 4mm } .qr svg { width: 125mm; height: auto } .club { font-size: 22pt; font-weight: 700; margin-top: 4mm }
+    ol { display: inline-block; text-align: left; font-size: 18pt; line-height: 1.5; margin: 6mm 0 0 } </style></head>
+    <body><h1>Scan to check in</h1><div class="qr">${svg}</div><div class="club">${esc(club)}</div>
+    <ol><li>Open your phone camera</li><li>Point it at the code</li><li>Tap the link and sign in</li></ol></body></html>`)
+  d.close()
+  setTimeout(() => { f.contentWindow?.focus(); f.contentWindow?.print(); setTimeout(() => f.remove(), 60_000) }, 250)
+}
+
+/** A picture of the code with the club name, for the phone's photos or a group chat. */
+export async function saveQr(svg: string, club: string) {
+  const img = new Image()
+  const src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error('qr image')); img.src = src })
+  const W = 1200, c = document.createElement('canvas')
+  c.width = W; c.height = 1500
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, c.height)
+  g.fillStyle = '#000'; g.textAlign = 'center'
+  g.font = 'bold 84px system-ui, sans-serif'; g.fillText('Scan to check in', W / 2, 130)
+  g.drawImage(img, 100, 190, 1000, 1000)
+  g.font = 'bold 64px system-ui, sans-serif'; g.fillText(club.length > 32 ? club.slice(0, 31) + '…' : club, W / 2, 1300)
+  g.font = '44px system-ui, sans-serif'; g.fillText('Open your phone camera and point it at the code', W / 2, 1400)
+  URL.revokeObjectURL(src)
+  const blob = await new Promise<Blob | null>(ok => c.toBlob(ok, 'image/png'))
+  if (!blob) throw new Error('png')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `${club.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'club'}-check-in-qr.png`
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
 }
 
 /** For a player signed in with their own account: their place in the queue, and Rest or Leave. */

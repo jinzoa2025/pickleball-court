@@ -42,12 +42,17 @@ export function requireRole(ctx: Ctx, min: Role) {
 
 export function clubSettings(club: { settings: string }): Omit<Settings, 'club_id'> {
   // the invite key lives in the same JSON, but only admins ever see it
-  const { invite_key: _k, news: _n, ...rest } = parse<Partial<Settings> & { invite_key?: unknown; news?: unknown }>(club.settings, {})
+  const { invite_key: _k, news: _n, checkin_club_key: _c, ...rest } = parse<Partial<Settings> & { invite_key?: unknown; news?: unknown; checkin_club_key?: unknown }>(club.settings, {})
   return { ...DEFAULT_SETTINGS, ...rest }
 }
 /** The secret in the club's invite link. Anyone who opens that link can see the club's games and join without waiting. */
 export function inviteKeyOf(club: { settings: string }): string | null {
   const k = parse<{ invite_key?: unknown }>(club.settings, {}).invite_key
+  return typeof k === 'string' && /^[a-z0-9]{12}$/.test(k) ? k : null
+}
+/** The secret in the club's fixed check-in QR code. It stays the same until an admin makes a new one. */
+export function clubCheckinKeyOf(club: { settings: string }): string | null {
+  const k = parse<{ checkin_club_key?: unknown }>(club.settings, {}).checkin_club_key
   return typeof k === 'string' && /^[a-z0-9]{12}$/.test(k) ? k : null
 }
 export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string }
@@ -177,7 +182,7 @@ const SETTING_LIMITS: Record<string, [number, number, boolean]> = {
   repeat_window: [0, 100, true], near_best_tolerance: [0, 500, false], competitive_tolerance: [0, 500, false], max_bypasses: [0, 10, true],
   lookahead: [0, 6, true], skip_weight: [0, 500, false], min_rank_games: [0, 100, true], k_factor: [1, 100, true], default_target: [11, 21, true],
   rating_beginner: [100, 3500, true], rating_novice: [100, 3500, true], rating_intermediate: [100, 3500, true], rating_advanced: [100, 3500, true],
-  player_scoring: [0, 1, true], chat_on: [0, 1, true],
+  player_scoring: [0, 1, true], chat_on: [0, 1, true], checkin_fixed: [0, 1, true],
 }
 export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
   requireRole(ctx, 'admin')
@@ -640,6 +645,20 @@ export async function checkinLink(ctx: Ctx, a: Record<string, unknown>) {
     if (s.checkin_key && s.checkin_key.length <= 12 && !renew) return { stmts: [], result: { key: s.checkin_key } }
     const key = newCheckinKey()
     return { stmts: [st(ctx.db, 'UPDATE sessions SET checkin_key = ? WHERE id = ?', key, id), audit(ctx, 'checkin.renew', id, {})], result: { key } }
+  })
+}
+
+/** The club's fixed check-in QR code. It checks players into whichever session is on, so it can be printed once.
+ *  Scorers can show it; only admins can make a new one, because a new one stops every printed copy. */
+export async function clubCheckinLink(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const renew = a.renew === true
+  if (renew) requireRole(ctx, 'admin')
+  return mutate(ctx, 'clubCheckinLink', null, async club => {
+    const cur = clubCheckinKeyOf(club)
+    if (cur && !renew) return { stmts: [], result: { key: cur } }
+    const key = newCheckinKey()
+    return { stmts: [st(ctx.db, "UPDATE clubs SET settings = json_set(settings, '$.checkin_club_key', ?) WHERE id = ?", key, club.id), audit(ctx, cur ? 'checkin.club.renew' : 'checkin.club.create', club.id, {})], result: { key } }
   })
 }
 
@@ -1556,7 +1575,7 @@ export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
-  scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, inviteLink, decideJoin, removeMember, restoreMember,
+  scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, clubCheckinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting, setPair, setTarget,
   generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, undoFinish, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
