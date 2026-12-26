@@ -69,7 +69,7 @@ export function sessionCfg(club: { settings: string }, s: { config: string }): M
 }
 
 // ---- the write loop ---------------------------------------------------------
-async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: (club: ClubRow) => Promise<Plan<R>>): Promise<R> {
+export async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: (club: ClubRow) => Promise<Plan<R>>): Promise<R> {
   const db = ctx.db
   for (let attempt = 0; attempt < 6; attempt++) {
     const club = await row<ClubRow>(db, 'SELECT * FROM clubs WHERE id = ?', ctx.clubId)
@@ -108,7 +108,7 @@ async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: (club: 
   throw err('PH_CONFLICT', 'The club is busy right now. Try again.')
 }
 
-const audit = (ctx: Ctx, action: string, target: string | null, details: unknown) =>
+export const audit = (ctx: Ctx, action: string, target: string | null, details: unknown) =>
   st(ctx.db, 'INSERT INTO audit_log (club_id, actor, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?)', ctx.clubId, ctx.actorLabel, action, target, JSON.stringify(details ?? {}), ctx.now())
 
 async function getSession(ctx: Ctx, id: string, mustBeActive = true): Promise<SessionRow> {

@@ -10,6 +10,7 @@ import { PublicBoard } from '@/pages/PublicBoard'
 import { CheckinPage } from '@/pages/account/CheckinPage'
 import { ShortCheckin } from '@/pages/account/ShortCheckin'
 import { ChatPage } from './pages/chat/ChatPage'
+import { PublicTournament } from '@/pages/tournament/PublicTournament'
 
 const PlayersPage = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayersPage })))
 const PlayerProfile = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayerProfile })))
@@ -20,6 +21,8 @@ const FindClubs = lazy(() => import('@/pages/account/FindClubs').then(m => ({ de
 const ClubPage = lazy(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
 const SitePage = lazy(() => import('@/pages/account/SitePage').then(m => ({ default: m.SitePage })))
 const AdminPage = lazy(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
+const TournamentsPage = lazy(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentsPage })))
+const TournamentPage = lazy(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentPage })))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
 export function App() {
@@ -31,6 +34,7 @@ export function App() {
         <Route path="/c/:slug/board" element={<PublicBoard />} />
         <Route path="/c/:slug/checkin" element={<CheckinPage />} />
         <Route path="/q/:key" element={<ShortCheckin />} />
+        <Route path="/t/:key" element={<PublicTournament />} />
         <Route path="/find" element={<FindClubs />} />
         <Route path="/me" element={<MePage />} />
         <Route path="/site" element={<SitePage />} />
@@ -48,6 +52,8 @@ export function App() {
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/chat" element={<ChatPage />} />
+            <Route path="/tournaments" element={<TournamentsPage />} />
+            <Route path="/tournaments/:id" element={<TournamentPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/play" replace />} />
           </Route>

@@ -17,6 +17,7 @@ import { StandbyCard, StandbySheet, standbyOf } from './Standby'
 import { YouAreUp, type MyCall } from './YouAreUp'
 import { FinishedGames } from './FinishedGames'
 import { TargetSheet } from './TargetSheet'
+import { TournamentEntry } from '@/pages/tournament/TournamentEntry'
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(Date.now())
@@ -49,10 +50,12 @@ export function PlayPage() {
         {admin && <JoinRequestsNote s={s} />}
         <NewsBar s={s} showEmpty />
         <Hero scene eyebrow="No session running" title="Game on." sub={admin ? 'Start a session now, or put games on the calendar for players to join.' : s.schedule.length ? 'Here are the next games on the calendar.' : 'An organizer starts the session when play begins.'} />
+        <TournamentEntry where="top" />
         <Empty title="Courts are quiet" body="When a session starts you’ll see live courts, the queue and fair teams here." image={asset('images/paddle.webp')}>
           {admin && <Button size="lg" onClick={() => setStart(true)}><PlayIcon size={18} />Start a session</Button>}
         </Empty>
         <ScheduleSection s={s} />
+        <TournamentEntry where="bottom" />
         {admin && start && <StartSessionSheet open onClose={() => setStart(false)} state={s} />}
       </div>
     )
@@ -125,6 +128,7 @@ export function PlayPage() {
         </div>
       </div>
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
+      <div className="mt-3 empty:hidden"><TournamentEntry where="top" /></div>
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} standbyUntil={standby ? standby.until ?? 0 : null} />}
 
       <div className="mt-3 sm:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -155,6 +159,7 @@ export function PlayPage() {
       </div>
 
       <ScheduleSection s={s} />
+      <div className="mt-6 empty:hidden"><TournamentEntry where="bottom" /></div>
       {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
       {scorer && <TargetSheet open={targetOpen} onClose={() => setTargetOpen(false)} sessionId={session.id} sessionTarget={session.target_points} />}
       {scorer && <StandbySheet open={standbyEdit} onClose={() => setStandbyEdit(false)} sessionId={session.id} current={standby} />}

@@ -8,6 +8,8 @@ import { OPS, createClub, type Ctx } from '@/server/ops'
 import { row, rows } from '@/server/util'
 import { expectedScore } from '@/domain/elo'
 import { mulberry32 } from '@/domain/rng'
+import { TOURNAMENT_OPS } from '@/server/tournaments'
+import { resolve, type TData } from '@/domain/tournament'
 
 const ROSTER: [string, 'male' | 'female', number][] = [
   ['Marco Reyes', 'male', 1640], ['Bea Santos', 'female', 1580], ['Jun Navarro', 'male', 1510], ['Ivy Cruz', 'female', 1470],
@@ -85,5 +87,36 @@ export async function seedDemo(db: DB, realNow = Date.now(), timezone = 'Asia/Ma
   }
   clock = realNow - 20_000
   void sid
+  await seedTournament(ctx, rnd, () => clock, (t: number) => { clock = t }, realNow)
   return { ownerCode: club.owner_code }
+}
+
+/** A women's doubles tournament: two groups played, the bracket half way, one semifinal on court. */
+async function seedTournament(ctx: Ctx, rnd: () => number, _now: () => number, setClock: (t: number) => void, realNow: number) {
+  const pairs = ['Bea and Ivy', 'Tina and Mia', 'Ana and Joy', 'Lara and Gwen', 'Rose and Cora', 'Nina and Faye', 'Elle and Kim', 'Dina and Pia', 'Liza and Sam', 'Vida and Rhea']
+  setClock(realNow - 3 * 3_600_000)
+  const { id } = await TOURNAMENT_OPS.createTournament(ctx, { name: "Women's doubles", format: 'groups_single', groups: 2, advance: 4, target: 11, teams: pairs.map(name => ({ name })) }) as { id: string }
+  const get = async () => JSON.parse((await row<{ data: string }>(ctx.db, 'SELECT data FROM tournaments WHERE id = ?', id))!.data) as TData
+  const strength = new Map<string, number>()
+  const play = async (limit: number) => {
+    for (let n = 0; n < limit; n++) {
+      const d = await get()
+      if (!strength.size) d.teams.forEach((t, i) => strength.set(t.id, 10 - i + rnd() * 4))
+      const r = resolve(d)
+      const m = d.matches.find(x => r.get(x.id)!.status === 'ready')
+      if (!m) return
+      const x = r.get(m.id)!
+      const aWins = rnd() * (strength.get(x.a!)! + strength.get(x.b!)!) < strength.get(x.a!)!
+      const lose = 2 + Math.floor(rnd() * 8)
+      setClock(realNow - 3 * 3_600_000 + n * 6 * 60_000)
+      await TOURNAMENT_OPS.tournamentScore(ctx, { id, match_id: m.id, score_a: aWins ? 11 : lose, score_b: aWins ? lose : 11 })
+    }
+  }
+  await play(100)
+  await TOURNAMENT_OPS.tournamentKnockout(ctx, { id })
+  await play(5)
+  const d = await get(), r = resolve(d)
+  const next = d.matches.find(x => r.get(x.id)!.status === 'ready')
+  setClock(realNow - 5 * 60_000)
+  if (next) await TOURNAMENT_OPS.tournamentPlaying(ctx, { id, match_id: next.id, on: true, court: 'Court 1' })
 }

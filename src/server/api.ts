@@ -11,6 +11,8 @@
  *   GET  /api/codes   GET /api/audit                         -> admin lists
  *   POST /api/op/:name  { ...args }                          -> one change (see OPS)
  *   GET  /api/public/:slug                                   -> public board (club must turn it on)
+ *   GET  /api/tournaments   GET /api/tournaments/:id         -> the club's tournaments
+ *   GET  /api/t/:key?since=                                  -> live tournament view, no sign-in (secret link)
  */
 import { PHError } from '../domain/types'
 import type { DB } from './db'
@@ -19,6 +21,7 @@ import { accessCodes, auditLog, clubState, publicBoard, results } from './reads'
 import { handleMember } from './members'
 import { handleSite } from './site'
 import { chatDelete, chatList, chatMark, chatPost } from './chat'
+import { TOURNAMENT_OPS, publicTournament, tournamentGet, tournamentList } from './tournaments'
 import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -105,6 +108,14 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       return ok(board)
     }
 
+    const tl = /^\/api\/t\/([a-z0-9]{12})$/.exec(path)
+    if (req.method === 'GET' && tl) {
+      const since = url.searchParams.get('since')
+      const t = await publicTournament(env.DB, tl[1], since && /^\d{1,15}$/.test(since) ? Number(since) : undefined)
+      if (!t) throw err('PH_NOT_FOUND', 'This tournament link does not work. Ask the organizer for a new one.')
+      return ok(t)
+    }
+
     if (path === '/api/site' || path.startsWith('/api/site/')) {
       const out = await handleSite(req, env.DB, path, now, (limit?: number) => body(req, limit))
       return ok(out.data, out.status)
@@ -136,10 +147,13 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (req.method === 'GET' && path === '/api/chat') return ok(await chatList(ctx, Number(url.searchParams.get('before')) || undefined, Number(url.searchParams.get('after')) || undefined))
     if (req.method === 'POST' && path === '/api/chat') return ok(await chatPost(ctx, await body(req)))
     if (req.method === 'POST' && path === '/api/chat/delete') return ok(await chatDelete(ctx, await body(req)))
+    if (req.method === 'GET' && path === '/api/tournaments') return ok(await tournamentList(ctx))
+    const tg = /^\/api\/tournaments\/([a-f0-9]{32})$/.exec(path)
+    if (req.method === 'GET' && tg) return ok(await tournamentGet(ctx, tg[1]))
     const op = /^\/api\/op\/([A-Za-z]+)$/.exec(path)
-    if (req.method === 'POST' && op && Object.hasOwn(OPS, op[1])) {
+    if (req.method === 'POST' && op && (Object.hasOwn(OPS, op[1]) || Object.hasOwn(TOURNAMENT_OPS, op[1]))) {
       const a = await body(req)
-      const data = await OPS[op[1] as OpName](ctx, a)
+      const data = Object.hasOwn(OPS, op[1]) ? await OPS[op[1] as OpName](ctx, a) : await TOURNAMENT_OPS[op[1] as keyof typeof TOURNAMENT_OPS](ctx, a)
       // ?with=state sends the fresh screen back with the answer, so the app needs no second trip to show the change
       if (url.searchParams.get('with') !== 'state') return ok(data)
       const state = await clubState(ctx).catch(() => null)

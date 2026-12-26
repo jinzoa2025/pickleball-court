@@ -8,6 +8,7 @@ import migration from '../../migrations/0001_init.sql?raw'
 import signups from '../../migrations/0002_club_signups.sql?raw'
 import members from '../../migrations/0003_members.sql?raw'
 import chatLevels from '../../migrations/0004_chat_levels.sql?raw'
+import tournaments from '../../migrations/0005_tournaments.sql?raw'
 import { handle } from '@/server/api'
 import { seedDemo } from './seed'
 import { sqljsDb } from './sqljs'
@@ -43,6 +44,8 @@ export function demoBackend() {
     // 0003 adds columns, which can only run once
     if (!db.exec("SELECT 1 FROM demo_meta WHERE key = 'm0003'").length) { db.exec(members); db.run("INSERT INTO demo_meta VALUES ('m0003', '1')") }
     if (!db.exec("SELECT 1 FROM demo_meta WHERE key = 'm0004'").length) { db.exec(chatLevels); db.run("INSERT INTO demo_meta VALUES ('m0004', '1')") }
+    // 0005 only makes a table if it is missing, so it is safe to run every time
+    db.exec(tournaments)
     const DB = sqljsDb(db)
     const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => void save(db.export()), 250) }
     return {

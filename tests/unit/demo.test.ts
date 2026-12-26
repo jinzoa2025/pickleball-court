@@ -21,6 +21,8 @@ describe('demo club seed', () => {
     expect(st.players.filter((p: any) => p.ranked_games >= 10).length).toBeGreaterThan(8)
     const pub = (await call('/api/public/demo-club')).data
     expect(pub.courts.filter((c: any) => c.match).length).toBe(2)
+    const ts = (await call('/api/tournaments', r.data.token)).data
+    expect(ts).toMatchObject([{ name: "Women's doubles", phase: 'bracket', teams: 10, live: 1 }])
     expect(Date.now() - t0).toBeLessThan(20000)
   }, 30000)
 })
@@ -31,7 +33,7 @@ describe('demo on sql.js (the browser engine)', () => {
     const { readFileSync } = await import('node:fs')
     const { sqljsDb } = await import('@/demo/sqljs')
     const SQL = await initSqlJs()
-    const d = new SQL.Database(); d.exec(readFileSync('migrations/0001_init.sql', 'utf8')); d.exec(readFileSync('migrations/0002_club_signups.sql', 'utf8')); d.exec(readFileSync('migrations/0003_members.sql', 'utf8')); d.exec(readFileSync('migrations/0004_chat_levels.sql', 'utf8'))
+    const d = new SQL.Database(); d.exec(readFileSync('migrations/0001_init.sql', 'utf8')); d.exec(readFileSync('migrations/0002_club_signups.sql', 'utf8')); d.exec(readFileSync('migrations/0003_members.sql', 'utf8')); d.exec(readFileSync('migrations/0004_chat_levels.sql', 'utf8')); d.exec(readFileSync('migrations/0005_tournaments.sql', 'utf8'))
     const DB = sqljsDb(d)
     const { ownerCode } = await seedDemo(DB)
     const r = await (await handle(new Request('https://x.test/api/auth/redeem', { method: 'POST', body: JSON.stringify({ code: ownerCode }) }), { DB })).json() as any

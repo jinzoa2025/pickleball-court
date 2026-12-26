@@ -72,7 +72,7 @@ export function useClub() {
         const s = await call<{ seq: number; chat?: number }>('GET', '/api/sync')
         if (s.chat != null && setChatMark(s.chat)) { void qc.invalidateQueries({ queryKey: ['chat'], refetchType: 'active' }) }
         if (seqRef.current != null && s.seq !== seqRef.current) {
-          await qc.invalidateQueries({ queryKey: ['state'] }); void qc.invalidateQueries({ queryKey: ['results'] })
+          await qc.invalidateQueries({ queryKey: ['state'] }); void qc.invalidateQueries({ queryKey: ['results'] }); void qc.invalidateQueries({ queryKey: ['tournaments'] })
         }
       } catch { /* shown by the offline banner */ }
     }
@@ -108,6 +108,7 @@ export function useOp() {
     onSuccess: (_d, v) => {
       if (/finalize|cancel|adjust|register|archive|update|fresh|merge|swap|setServe|undoFinish|correctResult|confirmScore/i.test(v.name)) void qc.invalidateQueries({ queryKey: ['results'] })
       if (/AccessCode/.test(v.name)) void qc.invalidateQueries({ queryKey: ['codes'] })
+      if (/ournament/.test(v.name)) void qc.invalidateQueries({ queryKey: ['tournaments'] })
       if (v.success) toast.show(v.success)
     },
     onError: (e, v) => {

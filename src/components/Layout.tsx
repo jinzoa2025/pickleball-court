@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown, Monitor, MessageCircle } from 'lucide-react'
+import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown, Monitor, MessageCircle, Medal } from 'lucide-react'
 import { useChatUnread } from '@/lib/chat'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
@@ -16,6 +16,7 @@ const NAV = [
 ]
 const ADMIN = { to: '/admin', label: 'Admin', icon: ShieldCheck }
 const CHAT = { to: '/chat', label: 'Chat', icon: MessageCircle }
+const TOURNEY = { to: '/tournaments', label: 'Tournaments', icon: Medal }
 
 export function useOnline() {
   const [on, setOn] = useState(navigator.onLine)
@@ -45,7 +46,8 @@ export function Layout() {
   // the chat sits in the side menu on big screens and as an icon in the top bar on phones
   const chatOn = club.data?.settings.chat_on !== 0
   const unread = useChatUnread()
-  const side = chatOn ? [nav[0], CHAT, ...nav.slice(1)] : nav
+  // tournaments sit in the side menu on big screens; on phones the Play page links to them
+  const side = [nav[0], TOURNEY, ...(chatOn ? [CHAT] : []), ...nav.slice(1)]
   const dot = <span className="chat-dot size-2 rounded-full bg-lime" aria-label="New messages" />
   const badge = (to: string) => to === '/admin' && asking > 0
     ? <span className="tnum ml-auto rounded-full bg-lime px-1.5 text-[0.75rem] font-bold leading-5 text-on-lime" aria-label={`${asking} want to join`}>{asking}</span>
