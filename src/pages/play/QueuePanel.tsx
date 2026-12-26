@@ -54,7 +54,7 @@ export function QueuePanel({ sessionId, pairs, queue, byId, players, maxBypasses
                 <span className="sm:hidden"><Avatar name={p.display_name} photo={p.photo_key} size={28} /></span><span className="hidden sm:inline-flex"><Avatar name={p.display_name} photo={p.photo_key} size={32} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-2 break-words text-[0.9375rem] font-medium leading-tight lg:text-[0.875rem]">{p.display_name}{must && <span className="ml-1.5 rounded-[4px] bg-lime/15 px-1.5 py-0.5 align-middle text-[0.5625rem] font-bold uppercase text-lime">Next</span>}</div>
-                  <div className="tnum mt-0.5 flex items-center gap-2.5 whitespace-nowrap text-[0.75rem] text-sub">
+                  <div className="tnum mt-0.5 flex items-center gap-2.5 overflow-hidden whitespace-nowrap text-[0.75rem] text-sub">
                     <span className="flex items-center gap-1" aria-label={`${c.games_played} ${c.games_played === 1 ? 'game' : 'games'} played`}><PickleBall size={12} />{c.games_played}</span>
                     <span className={`flex items-center gap-1 ${frozen ? 'text-warn' : ''}`} aria-label={`${frozen ? 'paused at' : 'waiting'} ${minutes(Math.max(0, now - c.eligible_since))}`}>{frozen ? <Pause size={12} /> : <Clock size={12} />}{minutes(Math.max(0, now - c.eligible_since))}</span>
                     <DivisionBadge rating={p.current_rating} size="sm" />

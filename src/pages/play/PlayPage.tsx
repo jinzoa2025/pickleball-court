@@ -106,23 +106,23 @@ export function PlayPage() {
           {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
         </div>
       </section>
-      {/* phones: one slim line, so the courts show without scrolling */}
-      <div className="flex items-center gap-2 sm:hidden">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5"><span className={`size-1.5 shrink-0 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} /><h1 className="truncate text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
-          <div className="tnum mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs text-sub">
-            <span className="flex items-center gap-1" title="Players here" aria-label={`${present} players here`}><Users size={13} />{present}</span>
-            <span className="flex items-center gap-1 font-semibold text-lime" title="Waiting" aria-label={`${waiting} waiting`}><Hourglass size={13} />{waiting}</span>
-            <span className="flex items-center gap-1" title="Courts in use" aria-label={`${liveMatches.length} of ${openCourts.length} courts in use`}><LayoutGrid size={13} />{liveMatches.length}/{openCourts.length}</span>
-            <span className="flex items-center gap-1" title="Games played" aria-label={`${doneHere} ${doneHere === 1 ? "game" : "games"} played`}><Trophy size={13} />{doneHere}</span>
-            {scorer ? <button type="button" onClick={() => setTargetOpen(true)} className="-my-1 py-1 font-semibold text-lime underline decoration-dotted underline-offset-2" aria-label={`New games play to ${session.target_points}. Change`}>To {session.target_points}</button>
-              : <span>To {session.target_points}</span>}
-          </div>
+      {/* phones: the title and buttons on one line, the counts on their own line under it, so nothing runs into anything */}
+      <div className="sm:hidden">
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5"><span className={`size-1.5 shrink-0 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} /><h1 className="line-clamp-2 min-w-0 break-words text-[1rem] font-semibold leading-tight">{session.title}</h1></div>
+          <NewsButton s={s} />
+          {standbyBtn}
+          {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
+          {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
         </div>
-        <NewsButton s={s} />
-        {standbyBtn}
-        {scorer && <IconButton label="Check-in QR" className="size-10 border border-line bg-surf" onClick={() => setQr(true)}><QrCode size={17} /></IconButton>}
-        {admin && <IconButton label="End session" className="size-10 border border-line bg-surf" onClick={() => setClose(true)}><Square size={15} /></IconButton>}
+        <div className="tnum mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.8125rem] text-sub">
+          <span className="flex items-center gap-1 whitespace-nowrap" title="Players here" aria-label={`${present} players here`}><Users size={14} />{present}</span>
+          <span className="flex items-center gap-1 whitespace-nowrap font-semibold text-lime" title="Waiting" aria-label={`${waiting} waiting`}><Hourglass size={14} />{waiting}</span>
+          <span className="flex items-center gap-1 whitespace-nowrap" title="Courts in use" aria-label={`${liveMatches.length} of ${openCourts.length} courts in use`}><LayoutGrid size={14} />{liveMatches.length}/{openCourts.length}</span>
+          <span className="flex items-center gap-1 whitespace-nowrap" title="Games played" aria-label={`${doneHere} ${doneHere === 1 ? "game" : "games"} played`}><Trophy size={14} />{doneHere}</span>
+          {scorer ? <button type="button" onClick={() => setTargetOpen(true)} className="-my-1 whitespace-nowrap py-1 font-semibold text-lime underline decoration-dotted underline-offset-2" aria-label={`New games play to ${session.target_points}. Change`}>To {session.target_points}</button>
+            : <span className="whitespace-nowrap">To {session.target_points}</span>}
+        </div>
       </div>
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} standbyUntil={standby ? standby.until ?? 0 : null} />}

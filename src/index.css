@@ -41,7 +41,7 @@
 }
 
 @layer base {
-  html { background: var(--color-bg); color-scheme: dark; -webkit-tap-highlight-color: transparent; }
+  html { background: var(--color-bg); color-scheme: dark; -webkit-tap-highlight-color: transparent; touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { @apply bg-bg text-ink font-sans antialiased; min-height: 100dvh; overscroll-behavior-y: none; }
   :focus-visible { outline: 2px solid var(--color-lime); outline-offset: 2px; }
   button, [role="button"] { cursor: pointer; }

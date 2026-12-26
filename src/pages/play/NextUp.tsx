@@ -6,7 +6,7 @@ import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
-import { Avatar, Button, DivisionBadge, IconButton, Select, Sheet } from '@/components/ui'
+import { Avatar, Button, DivisionBadge, Select, Sheet } from '@/components/ui'
 
 const FORMATS: MatchFormat[] = ['open', 'mixed', 'mens', 'womens', 'gender_separated']
 
@@ -63,21 +63,22 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
   if (!proposal) {
     const ready = waiting >= 4
     return (
-      <section className="card flex items-center gap-2 p-2 pr-2.5 sm:gap-3 sm:p-3" aria-label="Next match">
+      <section className="card flex flex-wrap items-center gap-2 p-2.5 sm:flex-nowrap sm:gap-3 sm:p-3" aria-label="Next match">
         <BouncingBall />
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="whitespace-nowrap text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
-          <div className="truncate text-[0.6875rem] text-sub sm:text-xs">{ready ? 'Ready to draw' : `Need ${4 - waiting} more`}</div>
+          <div className="truncate text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
+          <div className="truncate text-xs text-sub">{ready ? 'Ready to draw' : `Need ${4 - waiting} more`}</div>
         </div>
         <DrawHelp label="" className="size-10 shrink-0 px-0" />
-        {canScore && <>
+        {canScore && <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-3">
           <label className="hidden sm:block"><span className="sr-only">Format</span>
             <Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)} className="h-10 py-0 text-sm">{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select>
           </label>
-          <IconButton label="Pick teams by hand" disabled={!ready} onClick={() => onManual()} className="size-10 border border-line sm:hidden"><Hand size={17} /></IconButton>
+          <span className="contents sm:hidden"><Button variant="secondary" disabled={!ready} className="whitespace-nowrap" onClick={() => onManual()}><Hand size={17} />By hand</Button></span>
           <span className="hidden sm:block"><Button size="sm" variant="ghost" disabled={!ready} onClick={() => onManual()}>By hand</Button></span>
-          <Button size="sm" disabled={!ready} className={`whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button>
-        </>}
+          <span className="contents sm:hidden"><Button disabled={!ready} className={`flex-1 whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={17} />Draw teams</Button></span>
+          <span className="hidden sm:block"><Button size="sm" disabled={!ready} className={`whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button></span>
+        </div>}
       </section>
     )
   }

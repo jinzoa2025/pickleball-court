@@ -23,6 +23,9 @@ const Router = import.meta.env.VITE_PREVIEW === '1' ? MemoryRouter : BrowserRout
 // light or dark, and the text size, go on before the first paint
 applyDisplay()
 
+// The app works like a phone app, so pages do not zoom. Safari on iPhone ignores the viewport setting for pinch zoom, so stop it here.
+for (const ev of ['gesturestart', 'gesturechange'] as const) document.addEventListener(ev, e => e.preventDefault(), { passive: false })
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
