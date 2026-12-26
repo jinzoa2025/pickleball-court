@@ -47,7 +47,7 @@ export default defineConfig({
         globIgnores: ['**/three-*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/, /^\/auth/],
+        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/narrow-test/],
         cleanupOutdatedCaches: true,
         // API replies are never cached by the service worker: club data always comes fresh from the server.
         runtimeCaching: [{ urlPattern: /\/assets\/three-[\w-]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'picklehub-3d', expiration: { maxEntries: 4 } } }],
