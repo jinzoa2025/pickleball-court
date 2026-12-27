@@ -130,10 +130,10 @@ function Settling({ games, need, center }: { games: number; need: number; center
   const left = Math.max(1, need - games)
   const words = `${left} more ${left === 1 ? 'game' : 'games'}`
   return (
-    <span className={`inline-flex max-w-full items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[0.6875rem] font-semibold leading-tight text-warn ${center ? 'justify-center text-center' : ''}`}
+    <span className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full bg-warn/12 font-semibold leading-tight text-warn ${center ? 'px-1.5 py-0.5 text-[0.625rem]' : 'px-2 py-0.5 text-[0.6875rem]'}`}
       title={`New rating. It settles after ${need} ranked games. ${games} played so far.`} aria-label={`New rating. ${words} to settle it.`}>
-      <Sparkles size={11} className="shrink-0" aria-hidden />
-      <span>New rating · {words}</span>
+      <Sparkles size={center ? 10 : 11} className="shrink-0" aria-hidden />
+      <span>{center ? `New · ${left} to go` : `New rating · ${words}`}</span>
     </span>
   )
 }
