@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Archive, Check, CheckSquare, ChevronRight, Combine, Crown, LogIn, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
+import { Archive, Check, CheckSquare, ChevronRight, Combine, Globe, LogIn, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
 import { useMe, useMember } from '@/lib/member'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
@@ -265,8 +265,8 @@ function SiteAdminLink({ owner }: { owner: boolean }) {
   const me = useMe()
   if (!(me.data?.site_admin || (owner && !member))) return null
   return (
-    <Link to="/site" className="card mt-4 flex items-center gap-3 border-lime/40 p-3.5 transition hover:border-lime">
-      <span className="flex size-10 items-center justify-center rounded-[var(--radius-card)] bg-lime/15 text-lime"><Crown size={20} aria-hidden /></span>
+    <Link to="/site" className="card mt-4 flex items-center gap-3 p-3.5 transition hover:border-ink/40">
+      <span className="flex size-10 items-center justify-center rounded-[var(--radius-card)] bg-ink text-bg"><Globe size={20} aria-hidden /></span>
       <span className="min-w-0 flex-1"><span className="block font-semibold">Site admin</span><span className="block text-sm text-sub">{me.data?.site_admin ? 'Every club and account on PickleHub' : 'For the site owner. Sign in with your account to open it.'}</span></span>
       <ChevronRight size={18} className="text-mute" aria-hidden />
     </Link>
