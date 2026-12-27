@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Crown } from 'lucide-react'
+import { Crown, Sparkles } from 'lucide-react'
 import { DIVISIONS } from '@/domain/elo'
 import { leaderboard, type BoardRow } from '@/domain/stats'
 import { FORMAT_LABEL, type Gender, type MatchFormat } from '@/domain/types'
@@ -50,7 +50,7 @@ export function RankingsPage() {
           <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </Select>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. When ratings are equal, the bigger point difference (points won minus points lost) ranks higher. Players who match on both share a place. A small yellow bar such as 9/10 means the rating is still settling until that player has ${club.data.settings.min_rank_games} ranked games.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
+      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. When ratings are equal, the bigger point difference (points won minus points lost) ranks higher. Players who match on both share a place. A yellow "New rating" tag means that player has played fewer than ${club.data.settings.min_rank_games} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
 
       {!board.ranked.length ? (
         <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
@@ -119,19 +119,21 @@ function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric:
         <span className="tnum mt-1.5 whitespace-nowrap text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <span className="tnum whitespace-nowrap text-[0.6875rem] text-mute" title="Points won minus points lost in ranked games">{diffText(r.diff)}</span>
         <span className="mt-1.5 flex items-center justify-center gap-1"><DivisionBadge division={r.division} size="sm" /></span>
-        {r.provisional && need > 0 && <span className="mt-1.5 w-full px-1"><Settling games={r.games} need={need} /></span>}
+        {r.provisional && need > 0 && <span className="mt-2 flex w-full justify-center px-0.5"><Settling games={r.games} need={need} center /></span>}
       </Link>
     </li>
   )
 }
 
-/** Marks a player whose rating is still settling: a small bar and "9/10 games", which never wraps. */
-function Settling({ games, need }: { games: number; need: number }) {
-  const left = need - games
+/** Marks a player whose rating is still new: a small amber tag that says how many ranked games are left, never a score out of 10. */
+function Settling({ games, need, center }: { games: number; need: number; center?: boolean }) {
+  const left = Math.max(1, need - games)
+  const words = `${left} more ${left === 1 ? 'game' : 'games'}`
   return (
-    <span className="flex min-w-0 items-center gap-1.5" title={`${left} more ranked ${left === 1 ? 'game' : 'games'} to settle the rating`} aria-label={`${games} of ${need} games played. Rating still settling.`}>
-      <span className="h-1 min-w-6 flex-1 overflow-hidden rounded-full bg-warn/20"><span className="block h-full rounded-full bg-warn" style={{ width: `${Math.min(100, Math.round(games / need * 100))}%` }} /></span>
-      <span className="tnum shrink-0 whitespace-nowrap text-[0.6875rem] font-semibold text-warn">{games}/{need}</span>
+    <span className={`inline-flex max-w-full items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[0.6875rem] font-semibold leading-tight text-warn ${center ? 'justify-center text-center' : ''}`}
+      title={`New rating. It settles after ${need} ranked games. ${games} played so far.`} aria-label={`New rating. ${words} to settle it.`}>
+      <Sparkles size={11} className="shrink-0" aria-hidden />
+      <span>New rating · {words}</span>
     </span>
   )
 }
@@ -149,7 +151,7 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-tight">{r.player.display_name}</div>
           <div className="tnum mt-0.5 text-[0.75rem] leading-snug text-sub">{unplaced ? 'No ranked games yet' : <>{r.wins}–{r.losses} · {pct(r.win_rate)} · <span className="whitespace-nowrap">{diffText(r.diff)}</span></>}</div>
-          {settling && <div className="mt-1 max-w-36"><Settling games={r.games} need={need} /></div>}
+          {settling && <div className="mt-1"><Settling games={r.games} need={need} /></div>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="display tnum text-right text-[1.375rem] leading-none">{metric === 'rating' ? r.rating : signed(r.change)}</span>

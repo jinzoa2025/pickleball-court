@@ -215,21 +215,26 @@ function Roster({ players }: { players: PlayerRow[] }) {
             const busyCourt = !restoring && onCourt(p.id)
             const on = picked.has(p.id)
             return (
-              <li key={p.id} className={`flex items-center gap-2 py-2 transition-colors ${on ? 'rounded-[var(--radius-btn)] bg-lime/8' : ''}`}>
+              <li key={p.id} className={`flex min-h-15 items-center gap-3 py-2 transition-colors ${on ? 'rounded-[var(--radius-btn)] bg-lime/8' : ''}`}>
                 {picking && (
                   <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center" title={busyCourt ? 'On court now' : undefined}>
                     <input type="checkbox" className="size-5 accent-[#D2F875] disabled:opacity-30" checked={on} disabled={busyCourt} onChange={() => toggle(p.id)} aria-label={`Select ${p.display_name}`} />
                   </label>
                 )}
-                <Avatar name={p.display_name} photo={p.photo_key} size={36} />
+                <Avatar name={p.display_name} photo={p.photo_key} size={40} />
                 {picking
-                  ? <button type="button" disabled={busyCourt} onClick={() => toggle(p.id)} className="min-w-0 flex-1 truncate text-left text-[0.9375rem] font-medium disabled:text-mute">{p.display_name}{busyCourt && <span className="ml-2 text-xs text-mute">On court</span>}</button>
-                  : <Link to={`/players/${p.id}`} className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium hover:text-lime">{p.display_name}</Link>}
-                <span className="tnum w-12 text-right text-sm text-sub">{p.current_rating}</span>
-                {!picking && <>
-                  <Button size="sm" variant="ghost" aria-label={`Edit ${p.display_name}`} onClick={() => setEdit(p)}><Pencil size={15} /></Button>
-                  <ArchiveButton player={p} />
-                </>}
+                  ? <button type="button" disabled={busyCourt} onClick={() => toggle(p.id)} className="min-w-0 flex-1 text-left disabled:text-mute">
+                      <span className="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-tight">{p.display_name}</span>
+                      <span className="tnum mt-0.5 block text-[0.75rem] text-sub">{p.current_rating} rating{busyCourt && <span className="ml-2 text-mute">On court</span>}</span>
+                    </button>
+                  : <Link to={`/players/${p.id}`} className="min-w-0 flex-1 hover:text-lime">
+                      <span className="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-tight">{p.display_name}</span>
+                      <span className="tnum mt-0.5 block text-[0.75rem] text-sub">{p.current_rating} rating</span>
+                    </Link>}
+                {!picking && <span className="flex shrink-0 items-center">
+                  <Button size="sm" variant="ghost" className="size-11 px-0!" aria-label={`Edit ${p.display_name}`} title="Edit" onClick={() => setEdit(p)}><Pencil size={16} /></Button>
+                  <ArchiveButton player={p} compact />
+                </span>}
               </li>
             )
           })}

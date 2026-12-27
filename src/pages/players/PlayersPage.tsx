@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArrowLeft, ImageOff, ClipboardList, Pencil, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { Archive, ArrowLeft, ImageOff, ClipboardList, Pencil, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { divisionOf } from '@/domain/elo'
 import { playerStats, ratingSeries } from '@/domain/stats'
@@ -201,7 +201,7 @@ function RemovePhotoButton({ player }: { player: PlayerRow }) {
   )
 }
 
-export function ArchiveButton({ player }: { player: PlayerRow }) {
+export function ArchiveButton({ player, compact }: { player: PlayerRow; compact?: boolean }) {
   const { run, pending } = useOp()
   const s = useClub().data
   const [open, setOpen] = useState(false)
@@ -210,11 +210,11 @@ export function ArchiveButton({ player }: { player: PlayerRow }) {
   const onCourt = queued?.state === 'playing' || queued?.state === 'reserved'
   const account = s?.members.find(m => m.player_id === player.id)
   if (archived) return (
-    <Button size="sm" variant="ghost" busy={pending} onClick={() => run('archivePlayer', { id: player.id, archived: false }, { success: 'Player restored.' })}><Archive size={15} />Restore</Button>
+    <Button size="sm" variant="ghost" busy={pending} className={compact ? 'size-11 px-0!' : ''} aria-label={`Restore ${player.display_name}`} title="Restore" onClick={() => run('archivePlayer', { id: player.id, archived: false }, { success: 'Player restored.' })}><RotateCcw size={15} />{!compact && 'Restore'}</Button>
   )
   return (
     <>
-      <Button size="sm" variant="ghost" aria-label={`Remove ${player.display_name} from the list`} onClick={() => setOpen(true)}><Archive size={15} />Remove</Button>
+      <Button size="sm" variant="ghost" className={compact ? 'size-11 px-0!' : ''} aria-label={`Remove ${player.display_name} from the list`} title="Remove" onClick={() => setOpen(true)}><Archive size={15} />{!compact && 'Remove'}</Button>
       <Sheet open={open} onClose={() => setOpen(false)} title={`Remove ${player.display_name}?`}
         footer={<><Button variant="ghost" className="flex-1" onClick={() => setOpen(false)}>Keep</Button>
           <Button variant="danger" className="flex-1" busy={pending} disabled={onCourt} onClick={async () => {
