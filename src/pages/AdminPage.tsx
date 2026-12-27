@@ -10,6 +10,7 @@ import { ArchiveButton, EditPlayer } from './players/PlayersPage'
 import { Card, ClubCard, CodesCard, DirectoryCard } from './SettingsPage'
 import { CheckinQrSheet } from './play/ScheduleAndCheckin'
 import type { ClubState } from '@/lib/model'
+import { RoleCard } from '@/components/RoleBadge'
 
 /** Club admin: one place for owners and admins to manage players, join requests and the club itself. */
 export function AdminPage() {
@@ -30,7 +31,7 @@ export function AdminPage() {
     <div>
       <div className="eyebrow flex items-center gap-1.5"><ShieldCheck size={13} aria-hidden />{s.club.name}</div>
       <h1 className="display text-[1.75rem] leading-tight">Club admin</h1>
-      <p className="text-sm text-sub">Signed in as {auth.label} ({auth.role}).</p>
+      <RoleCard role={auth.role} label={auth.label} club={s.club.name} />
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {stats.map(x => (
           <div key={x.label} className="card px-3 py-2.5">

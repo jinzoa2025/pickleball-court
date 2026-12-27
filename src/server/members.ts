@@ -439,7 +439,7 @@ async function placeIn(db: DB, clubId: string, playerId: string, rating: number)
 
 async function mySummary(db: DB, m: Member, now: number) {
   const clubs = await rows<{ club_id: string; status: string; revoked_at: number | null; player_id: string | null }>(db,
-    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at, c.public_visibility AS board,
+    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at, ac.role, c.public_visibility AS board,
         (SELECT title FROM sessions s WHERE s.club_id = c.id AND s.state = 'active') AS live_title,
         (SELECT q.state FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE s.club_id = c.id AND s.state = 'active' AND q.player_id = cm.player_id) AS queue_state
       FROM club_members cm JOIN clubs c ON c.id = cm.club_id LEFT JOIN access_codes ac ON ac.id = cm.access_code_id

@@ -93,8 +93,8 @@ export function HistoryPage() {
                     const ps = mps(m.id, t), won = m.winning_team === t, d = ps[0]?.rating_delta
                     return (
                       <div key={t} className={`min-w-0 ${i ? 'order-3 text-right' : ''}`}>
-                        <div className={`truncate text-[0.8125rem] ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => shortName(name(x.player_id))).join(' & ')}</div>
-                        <div className="text-[0.6875rem] text-mute">{m.ranked && d != null ? <span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span> : m.ranked ? '' : 'casual'}</div>
+                        <div className={`text-[0.8125rem] leading-tight ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => <span key={x.player_id} className="block break-words">{shortName(name(x.player_id))}</span>)}</div>
+                        <div className="mt-0.5 text-[0.6875rem] text-mute">{m.ranked && d != null ? <span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span> : m.ranked ? '' : 'casual'}</div>
                       </div>
                     )
                   })}

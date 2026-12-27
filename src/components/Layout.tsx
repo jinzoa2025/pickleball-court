@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Crown, Monitor, MessageCircle, Medal } from 'lucide-react'
+import { History, Settings, ShieldCheck, Trophy, Users, Zap, WifiOff, FlaskConical, UserRound, Search, Monitor, MessageCircle, Medal, Globe } from 'lucide-react'
 import { useChatUnread } from '@/lib/chat'
 import { useEffect, useState } from 'react'
 import { Logo } from './ui'
@@ -9,6 +9,8 @@ import { useMe } from '@/lib/member'
 import { loadOutbox } from '@/lib/outbox'
 import { useToast } from './Toast'
 import { CloudUpload } from 'lucide-react'
+import { RoleBadge, ROLE_LOOK } from './RoleBadge'
+import type { Role } from '@/domain/types'
 
 const NAV = [
   { to: '/play', label: 'Play', icon: Zap },
@@ -91,11 +93,11 @@ export function Layout() {
           <Link to="/find" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><Search size={19} aria-hidden />Find clubs</Link>
           <Link to="/me" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-medium text-sub hover:bg-ink/5 hover:text-ink"><UserRound size={19} aria-hidden />My profile</Link>
           <InstallEntry variant="nav" />
-          {owner && <Link to="/site" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-semibold text-lime hover:bg-lime/10"><Crown size={19} aria-hidden />Site admin</Link>}
+          {owner && <Link to="/site" className="flex min-h-11 items-center gap-3 rounded-[var(--radius-btn)] px-3 text-[0.9375rem] font-semibold text-ink hover:bg-ink/5"><Globe size={19} aria-hidden />Site admin</Link>}
         </div>
         <div className="mt-auto px-2 text-xs text-mute">
           <div className="truncate text-sub">{name}</div>
-          <div className="truncate">{auth?.label} · {auth?.role}</div>
+          <div className="mt-1.5 flex min-w-0 items-center gap-2"><RoleBadge role={auth?.role} size="xs" /><span className="truncate">{auth?.label}</span></div>
         </div>
       </aside>
 
@@ -103,9 +105,12 @@ export function Layout() {
         <header className="top-bar safe-t sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md lg:hidden">
           <div className="flex h-14 items-center gap-2.5 px-4">
             <Logo size={28} />
-            <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{name}</span>
+            <Link to={can(auth?.role, 'admin') ? '/admin' : '/settings'} className="flex min-w-0 flex-1 flex-col justify-center leading-tight" aria-label={`${name}, signed in as ${ROLE_LOOK[(auth?.role ?? 'player') as Role]?.label ?? 'Player'}`}>
+              <span className="truncate text-[0.9375rem] font-semibold">{name}</span>
+              <span className="mt-0.5 flex"><RoleBadge role={auth?.role} size="xs" /></span>
+            </Link>
             {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
-            {owner && <Link to="/site" aria-label="Site admin" className="flex h-9 items-center gap-1 rounded-full bg-lime/12 px-2.5 text-xs font-semibold text-lime"><Crown size={16} aria-hidden />Site admin</Link>}
+            {owner && <Link to="/site" aria-label="Site admin" className="flex size-11 items-center justify-center"><span className="flex size-8 items-center justify-center rounded-full bg-ink text-bg"><Globe size={16} aria-hidden /></span></Link>}
             {chatOn && <Link to="/chat" aria-label={unread ? 'Club chat, new messages' : 'Club chat'} className="relative flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><MessageCircle size={21} />{unread && <span className="absolute right-2 top-2">{dot}</span>}</Link>}
             {boardOn && boardTo && <Link to={boardTo} aria-label="Live board" className="flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><Monitor size={20} /></Link>}
             <InstallEntry variant="icon" />

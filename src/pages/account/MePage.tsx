@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Calendar, CalendarDays, Camera, Check, ChevronRight, Monitor, ShieldCheck, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
+import { Calendar, CalendarDays, Camera, Check, ChevronRight, Monitor, Globe, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
 import { CourtScene } from '@/components/Court3DLazy'
 import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
 import { useAuth } from '@/lib/session'
@@ -16,6 +16,7 @@ import { AccountForm } from './AccountForm'
 import { AccountShell, endTime, gameTime } from './Shell'
 import { DisplayChoice } from '@/lib/display'
 import { StreakCard, StreakChip } from '@/components/StreakBadge'
+import { RoleBadge, SiteAdminBadge } from '@/components/RoleBadge'
 
 export const GENDER_OPTIONS: { value: 'male' | 'female'; label: string }[] = [{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]
 /** Older profiles may hold a value that is no longer offered; those read as not set. */
@@ -42,8 +43,8 @@ export function MePage() {
       <ProfileCard p={me.data.member} />
       {me.data.site_admin && (
         <Link to="/site" className="card mt-4 flex items-center gap-3 p-4 transition hover:border-lime/50">
-          <span className="flex size-10 items-center justify-center rounded-[var(--radius-card)] bg-lime/15 text-lime"><ShieldCheck size={20} aria-hidden /></span>
-          <span className="min-w-0 flex-1"><span className="block font-semibold">Site admin</span><span className="block text-sm text-sub">Every club and account on PickleHub</span></span>
+          <span className="flex size-10 items-center justify-center rounded-[var(--radius-card)] bg-ink text-bg"><Globe size={20} aria-hidden /></span>
+          <span className="min-w-0 flex-1"><SiteAdminBadge /><span className="block text-sm text-sub">Every club and account on PickleHub</span></span>
           <ChevronRight size={18} className="text-mute" aria-hidden />
         </Link>
       )}
@@ -197,7 +198,7 @@ function MyClubs() {
           {clubs.map(c => (
             <li key={c.club_id} className="card flex items-center gap-3 p-3">
               <Link to={`/c/${c.slug}`} className="min-w-0 flex-1">
-                <div className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>
+                <div className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>{c.status === 'approved' && c.role && <RoleBadge role={c.role} size="xs" />}
                   {c.live_title && <span className="flex items-center gap-1 rounded-[4px] bg-lime/10 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}</div>
                 {(c.rating != null || c.streak) && <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">{c.rating != null && <span className="font-semibold tabular-nums text-ink">Rating {c.rating}</span>}{c.streak && <StreakChip s={c.streak} />}</div>}
                 <div className="mt-0.5 truncate text-xs text-mute">

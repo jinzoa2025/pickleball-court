@@ -7,10 +7,11 @@ import { can, useAuth, useClub, useOp } from '@/lib/session'
 import { when } from '@/lib/format'
 import { Button, Field, Input, Segmented, Sheet, Spinner, Toggle } from '@/components/ui'
 import { InstallHelp } from '@/components/Install'
+import { RoleBadge } from '@/components/RoleBadge'
 import { useToast } from '@/components/Toast'
 import { DisplayChoice } from '@/lib/display'
 
-export function Card({ title, children, sub }: { title: string; sub?: string; children: React.ReactNode }) {
+export function Card({ title, children, sub }: { title: string; sub?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="card p-4">
       <h2 className="display text-[1.25rem]">{title}</h2>
@@ -32,7 +33,7 @@ export function SettingsPage() {
       <div className="eyebrow">{s.club.name}</div>
       <h1 className="display text-[1.75rem] leading-tight">Settings</h1>
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
-        <Card title="This device" sub={`Signed in as ${auth.label} (${auth.role}).`}>
+        <Card title="This device" sub={<span className="inline-flex flex-wrap items-center gap-1.5">Signed in as {auth.label} <RoleBadge role={auth.role} size="xs" /></span>}>
           <div className="space-y-4">
             <DisplayChoice className="!border-0 !p-0 !shadow-none" />
             <InstallHelp />
