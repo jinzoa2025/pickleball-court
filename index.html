@@ -16,6 +16,35 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // If the app fails to start (for example after an update), show what went wrong and a way back, never a blank page.
+      (function () {
+        var errs = [];
+        function note(m) { if (m && errs.length < 5) errs.push(String(m).slice(0, 300)); }
+        addEventListener('error', function (e) { note((e.message || (e.target && (e.target.src || e.target.href)) || 'error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); }, true);
+        addEventListener('unhandledrejection', function (e) { note(e.reason && (e.reason.stack || e.reason.message) || e.reason); });
+        window.__phErrors = errs;
+        window.__phRescue = function () {
+          var done = function () { location.reload(); };
+          try {
+            var jobs = [];
+            if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+            if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+            Promise.all(jobs).then(done, done); setTimeout(done, 3000);
+          } catch (x) { done(); }
+        };
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount) return;
+          root.innerHTML = '<div style="max-width:420px;margin:15vh auto 0;padding:24px;font-family:system-ui,sans-serif;text-align:center;color:#121A16">' +
+            '<div style="font-size:20px;font-weight:700">PickleHub did not open</div>' +
+            '<p style="margin:8px 0 16px;color:#3A4741">This can happen right after an update. Tap below to load a fresh copy. Your club data is safe on the server.</p>' +
+            '<button onclick="__phRescue()" style="min-height:48px;padding:0 22px;border:0;border-radius:10px;background:#17573A;color:#fff;font-size:16px;font-weight:600">Load a fresh copy</button>' +
+            '<pre id="ph-err" style="margin-top:18px;white-space:pre-wrap;text-align:left;font-size:11px;color:#6F8577"></pre></div>';
+          document.getElementById('ph-err').textContent = errs.join('\n');
+        }, 8000);
+      })();
+    </script>
     <noscript>PickleHub needs JavaScript turned on.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

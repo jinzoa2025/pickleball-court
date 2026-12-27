@@ -7,6 +7,7 @@ import { ToastProvider } from '@/components/Toast'
 import { AuthProvider } from '@/lib/session'
 import { MemberProvider } from '@/lib/member'
 import { App } from './App'
+import { Crash } from '@/components/Crash'
 import { applyDisplay } from '@/lib/display'
 import './index.css'
 
@@ -28,6 +29,7 @@ for (const ev of ['gesturestart', 'gesturechange'] as const) document.addEventLi
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <Crash>
     <QueryClientProvider client={qc}>
       <ToastProvider>
         <Router>
@@ -35,5 +37,6 @@ createRoot(document.getElementById('root')!).render(
         </Router>
       </ToastProvider>
     </QueryClientProvider>
+    </Crash>
   </StrictMode>,
 )
