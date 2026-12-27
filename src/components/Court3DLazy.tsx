@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
+import { lazyRetry } from '@/lib/lazyRetry'
 import { asset } from '@/lib/format'
 
-const Court3D = lazy(() => import('./Court3D'))
+const Court3D = lazyRetry(() => import('./Court3D'))
 
 /** True when this device can show the 3D court: WebGL works and the person has not asked for less motion. */
 function can3D() {

@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { lazyRetry } from '@/lib/lazyRetry'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/lib/session'
 import { Layout } from '@/components/Layout'
@@ -12,19 +13,19 @@ import { ShortCheckin } from '@/pages/account/ShortCheckin'
 import { ChatPage } from './pages/chat/ChatPage'
 import { PublicTournament } from '@/pages/tournament/PublicTournament'
 
-const PlayersPage = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayersPage })))
-const PlayerProfile = lazy(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayerProfile })))
-const RankingsPage = lazy(() => import('@/pages/RankingsPage').then(m => ({ default: m.RankingsPage })))
-const HistoryPage = lazy(() => import('@/pages/HistoryPage').then(m => ({ default: m.HistoryPage })))
-const MePage = lazy(() => import('@/pages/account/MePage').then(m => ({ default: m.MePage })))
-const FindClubs = lazy(() => import('@/pages/account/FindClubs').then(m => ({ default: m.FindClubs })))
-const ClubPage = lazy(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
-const SitePage = lazy(() => import('@/pages/account/SitePage').then(m => ({ default: m.SitePage })))
-const AdminPage = lazy(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
-const TournamentsPage = lazy(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentsPage })))
-const TournamentPage = lazy(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentPage })))
-const KioskPage = lazy(() => import('@/pages/KioskPage').then(m => ({ default: m.KioskPage })))
-const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
+const PlayersPage = lazyRetry(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayersPage })))
+const PlayerProfile = lazyRetry(() => import('@/pages/players/PlayersPage').then(m => ({ default: m.PlayerProfile })))
+const RankingsPage = lazyRetry(() => import('@/pages/RankingsPage').then(m => ({ default: m.RankingsPage })))
+const HistoryPage = lazyRetry(() => import('@/pages/HistoryPage').then(m => ({ default: m.HistoryPage })))
+const MePage = lazyRetry(() => import('@/pages/account/MePage').then(m => ({ default: m.MePage })))
+const FindClubs = lazyRetry(() => import('@/pages/account/FindClubs').then(m => ({ default: m.FindClubs })))
+const ClubPage = lazyRetry(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
+const SitePage = lazyRetry(() => import('@/pages/account/SitePage').then(m => ({ default: m.SitePage })))
+const AdminPage = lazyRetry(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
+const TournamentsPage = lazyRetry(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentsPage })))
+const TournamentPage = lazyRetry(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentPage })))
+const KioskPage = lazyRetry(() => import('@/pages/KioskPage').then(m => ({ default: m.KioskPage })))
+const SettingsPage = lazyRetry(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
 export function App() {
   const { auth } = useAuth()
