@@ -103,13 +103,13 @@ export function Layout() {
 
       <div className="min-w-0">
         <header className="top-bar safe-t sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md lg:hidden">
-          <div className="flex h-14 items-center gap-2.5 px-4">
+          <div className="flex h-14 items-center gap-2.5 px-4 max-[420px]:gap-1.5 max-[420px]:px-3">
             <Logo size={28} />
             <Link to={can(auth?.role, 'admin') ? '/admin' : '/settings'} className="flex min-w-0 flex-1 flex-col justify-center leading-tight" aria-label={`${name}, signed in as ${ROLE_LOOK[(auth?.role ?? 'player') as Role]?.label ?? 'Player'}`}>
               <span className="truncate text-[0.9375rem] font-semibold">{name}</span>
               <span className="mt-0.5 flex"><RoleBadge role={auth?.role} size="xs" /></span>
             </Link>
-            {live && <span className="flex items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime"><span className="live-dot size-1.5 rounded-full bg-lime" />Live</span>}
+            {live && <span className="flex shrink-0 items-center gap-1.5 rounded-[4px] bg-lime/10 px-2 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime max-[420px]:px-1.5" title="A session is live"><span className="live-dot size-1.5 rounded-full bg-lime" /><span className="max-[420px]:sr-only">Live</span></span>}
             {owner && <Link to="/site" aria-label="Site admin" className="flex size-11 items-center justify-center"><span className="flex size-8 items-center justify-center rounded-full bg-ink text-bg"><Globe size={16} aria-hidden /></span></Link>}
             {chatOn && <Link to="/chat" aria-label={unread ? 'Club chat, new messages' : 'Club chat'} className="relative flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><MessageCircle size={21} />{unread && <span className="absolute right-2 top-2">{dot}</span>}</Link>}
             {boardOn && boardTo && <Link to={boardTo} aria-label="Live board" className="flex size-11 items-center justify-center rounded-full text-sub hover:text-ink"><Monitor size={20} /></Link>}
