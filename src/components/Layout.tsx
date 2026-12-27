@@ -131,18 +131,29 @@ export function Layout() {
         </main>
       </div>
 
-      <nav aria-label="Main" className="bottom-nav safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
-        <div className={`mx-auto grid max-w-md ${nav.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
-          {nav.map(({ to, label, icon: I }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
-              {({ isActive }) => (<>
-                <span className={`relative flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden />
-                  {to === '/admin' && asking > 0 && <span className="tnum absolute -right-0.5 -top-1 min-w-5 rounded-full bg-lime px-1 text-center text-[0.6875rem] font-bold leading-5 text-on-lime">{asking}</span>}</span>{label}
-              </>)}
-            </NavLink>
-          ))}
-        </div>
-      </nav>
+      <BottomNav />
     </div>
+  )
+}
+
+/** The phone menu at the bottom of every club page. The account pages (My profile, Find clubs, Site admin) show it too while a club is open. */
+export function BottomNav() {
+  const { auth } = useAuth()
+  const club = useClub()
+  const nav = can(auth?.role, 'admin') ? [...NAV.slice(0, 4), ADMIN, NAV[4]] : NAV
+  const asking = can(auth?.role, 'admin') ? club.data?.join_requests.length ?? 0 : 0
+  return (
+    <nav aria-label="Main" className="bottom-nav safe-b fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav/95 backdrop-blur-md lg:hidden">
+      <div className={`mx-auto grid max-w-md ${nav.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
+        {nav.map(({ to, label, icon: I }) => (
+          <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-[60px] flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${isActive ? 'text-lime' : 'text-sub'}`}>
+            {({ isActive }) => (<>
+              <span className={`relative flex h-7 w-12 items-center justify-center rounded-full transition ${isActive ? 'bg-lime/12' : ''}`}><I size={20} aria-hidden />
+                {to === '/admin' && asking > 0 && <span className="tnum absolute -right-0.5 -top-1 min-w-5 rounded-full bg-lime px-1 text-center text-[0.6875rem] font-bold leading-5 text-on-lime">{asking}</span>}</span>{label}
+            </>)}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
   )
 }
