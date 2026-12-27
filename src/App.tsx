@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { RolesTest } from './pages/RolesTest'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/lib/session'
 import { Layout } from '@/components/Layout'
@@ -39,6 +40,7 @@ export function App() {
         <Route path="/find" element={<FindClubs />} />
         <Route path="/me" element={<MePage />} />
         <Route path="/site" element={<SitePage />} />
+        <Route path="/roles-test" element={<RolesTest />} />
         {!auth ? (
           <>
             <Route path="/" element={<WelcomePage />} />
