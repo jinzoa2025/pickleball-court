@@ -56,7 +56,10 @@ export async function apiReply<T>(backend: Backend, method: 'GET' | 'POST', path
   })
   let res: Response
   try { res = await send(backend, req) } catch {
-    throw new PHError('PH_NETWORK', navigator.onLine ? 'Could not reach the club server. Try again.' : 'You are offline. Changes need a connection.')
+    const e = new PHError('PH_NETWORK', navigator.onLine ? 'Could not reach the club server. Try again.' : 'You are offline. Changes need a connection.')
+    // marks a reply that never arrived, so offline saving can keep the change on this device
+    ;(e as PHError & { unreachable?: boolean }).unreachable = true
+    throw e
   }
   let j: { ok: boolean; data?: T; state?: unknown; error?: { code: PHError['code']; message: string } }
   try { j = await res.json() } catch { throw new PHError('PH_NETWORK', 'The club server sent an unexpected reply.') }

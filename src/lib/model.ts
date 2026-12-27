@@ -45,6 +45,8 @@ export interface ClubState {
     session: SessionRow & { config: { [k: string]: unknown; serve?: Record<string, unknown>; claims?: Record<string, ScoreClaim>; pairs?: unknown } }
     courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
   }
+  /** Each player's DUPR ID, admins only. */
+  dupr_ids?: Record<string, string>
   /** Club news from the admins. Pinned first, then newest. Older servers send none. */
   announcements?: Announcement[]
   seq: number; server_time: number

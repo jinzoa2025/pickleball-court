@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderSVG } from 'uqr'
-import { CalendarPlus, Check, Copy, Download, MapPin, Printer, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Trash2, UserPlus, Users } from 'lucide-react'
+import { CalendarPlus, Check, Copy, Download, MapPin, Printer, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Tablet, Trash2, UserPlus, Users } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import type { ClubState, PlayerRow, ScheduledGame } from '@/lib/model'
 import { useMember } from '@/lib/member'
 import { can, useAuth, useOp } from '@/lib/session'
@@ -185,6 +186,7 @@ export function InviteSheet({ s, game, onClose }: { s: ClubState; game: Schedule
  *  The club picks one of two kinds: one code that never changes (print it once), or a new code for each session. */
 export function CheckinQrSheet({ s, onClose }: { s: ClubState; onClose: () => void }) {
   const { auth } = useAuth()
+  const nav = useNavigate()
   const { run, pending } = useOp()
   const admin = can(auth?.role, 'admin')
   const fixed = s.settings.checkin_fixed === 1
@@ -217,7 +219,7 @@ export function CheckinQrSheet({ s, onClose }: { s: ClubState; onClose: () => vo
   const url = key ? `${location.origin}/q/${key}` : ''
   const svg = useMemo(() => (url ? qrSvg(url) : ''), [url])
   return (
-    <Sheet open onClose={onClose} title="Check-in QR code" wide footer={<Button className="flex-1" onClick={onClose}>Done</Button>}>
+    <Sheet open onClose={onClose} title="Check-in QR code" wide footer={<><Button variant="secondary" className="flex-1" onClick={() => { onClose(); nav('/kiosk') }}><Tablet size={17} />Kiosk on this device</Button><Button className="flex-1" onClick={onClose}>Done</Button></>}>
       {admin && (
         <div className="mb-4">
           <p className="mb-1.5 text-sm font-semibold">Which code do you want?</p>

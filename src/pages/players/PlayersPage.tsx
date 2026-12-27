@@ -10,6 +10,7 @@ import { toHistory, toResults, type PlayerRow } from '@/lib/model'
 import { genderLabel, pct, shortName, signed, when } from '@/lib/format'
 import { Avatar, Button, DivisionBadge, Empty, Field, Input, Segmented, Sheet, Spinner, Stat } from '@/components/ui'
 import { AddPlayerSheet } from './AddPlayerSheet'
+import { useToast } from '@/components/Toast'
 import { PasteListSheet } from './PasteListSheet'
 import { JoinRequests } from './JoinRequests'
 import { asset } from '@/lib/format'
@@ -236,15 +237,25 @@ export function EditPlayer({ player, onClose }: { player: PlayerRow; onClose: ()
   const [gender, setGender] = useState(player.gender)
   const [email, setEmail] = useState(player.email ?? '')
   const [phone, setPhone] = useState(player.phone ?? '')
+  const club = useClub()
+  const toast = useToast()
+  const oldDupr = club.data?.dupr_ids?.[player.id] ?? ''
+  const [dupr, setDupr] = useState(oldDupr)
+  const duprOk = !dupr || /^[A-Z0-9]{4,12}$/.test(dupr)
   return (
-    <Sheet open onClose={onClose} title="Edit player" footer={<Button className="flex-1" busy={pending} disabled={!name.trim()} onClick={async () => {
-      if (await run('updatePlayer', { id: player.id, display_name: name.trim(), gender, email: email || null, phone: phone || null }, { success: 'Saved.' })) onClose()
+    <Sheet open onClose={onClose} title="Edit player" footer={<Button className="flex-1" busy={pending} disabled={!name.trim() || !duprOk} onClick={async () => {
+      if (!await run('updatePlayer', { id: player.id, display_name: name.trim(), gender, email: email || null, phone: phone || null })) return
+      if (dupr !== oldDupr && !await run('setDuprId', { player_id: player.id, dupr_id: dupr || null })) return
+      toast.show('Saved.'); onClose()
     }}>Save</Button>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={name} onChange={e => setName(e.target.value)} maxLength={40} /></Field>
         <Field label="Gender"><Segmented label="Gender" value={gender} onChange={setGender} options={[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'unspecified', label: 'Not set' }]} /></Field>
         <Field label="Email"><Input type="email" value={email} onChange={e => setEmail(e.target.value)} /></Field>
         <Field label="Phone"><Input type="tel" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
+        {club.data?.dupr_ids && <Field label="DUPR ID" hint={duprOk ? 'From the player’s DUPR profile, like 0YVNWN. Used for the DUPR results file in History.' : 'A DUPR ID is 4 to 12 letters and numbers.'}>
+          <Input value={dupr} onChange={e => setDupr(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} maxLength={12} autoCapitalize="characters" placeholder="Not added" />
+        </Field>}
       </div>
     </Sheet>
   )

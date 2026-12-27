@@ -505,3 +505,18 @@ describe('winners vs winners', () => {
     if (r.ok) expect([r.chosen.team_a, r.chosen.team_b].find(t => t.includes('w1'))).toContain('w3')
   })
 })
+
+describe('DUPR results file', () => {
+  it('keeps ranked doubles where all four have a DUPR ID, and lists who is missing one', async () => {
+    const { duprFile } = await import('@/domain/dupr')
+    const ids = { a1: 'AAAA11', a2: 'BBBB22', b1: 'CCCC33', b2: 'DDDD44' }
+    const g = (id: string, a: string[], b: string[], extra = {}) => ({ id, ended_at: Date.UTC(2026, 11, 27, 4), ranked: true, score_a: 11, score_b: 7, a, b, ...extra })
+    const f = duprFile([g('m1', ['a1', 'a2'], ['b1', 'b2']), g('m2', ['a1', 'x'], ['b1', 'b2']), g('m3', ['a1', 'a2'], ['b1', 'b2'], { ranked: false })],
+      id => id.toUpperCase(), ids, { tz: 'Asia/Manila', event: 'Thursday open play' })
+    expect(f.ready).toBe(1)
+    expect(f.rows[0]).toEqual(['D', 'SIDEOUT', 'Thursday open play', '2026-12-27', 'A1', 'AAAA11', 'A2', 'BBBB22', 'B1', 'CCCC33', 'B2', 'DDDD44', 11, 7])
+    expect(f.skipped).toBe(1)
+    expect(f.missing).toEqual([{ id: 'x', games: 1 }])
+    expect(duprFile([g('m3', ['a1', 'a2'], ['b1', 'b2'], { ranked: false })], id => id, ids, { event: 'x', casual: true }).ready).toBe(1)
+  })
+})

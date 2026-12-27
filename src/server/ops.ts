@@ -42,9 +42,38 @@ export function requireRole(ctx: Ctx, min: Role) {
 
 export function clubSettings(club: { settings: string }): Omit<Settings, 'club_id'> {
   // the invite key lives in the same JSON, but only admins ever see it
-  const { invite_key: _k, news: _n, checkin_club_key: _c, ...rest } = parse<Partial<Settings> & { invite_key?: unknown; news?: unknown; checkin_club_key?: unknown }>(club.settings, {})
+  const { invite_key: _k, news: _n, checkin_club_key: _c, dupr_ids: _d, ...rest } = parse<Partial<Settings> & { invite_key?: unknown; news?: unknown; checkin_club_key?: unknown; dupr_ids?: unknown }>(club.settings, {})
   return { ...DEFAULT_SETTINGS, ...rest }
 }
+/** Each player's DUPR ID, kept in the club settings JSON so it needs no new column. Only admins see it. */
+export function duprIdsOf(club: { settings: string }): Record<string, string> {
+  const d = parse<{ dupr_ids?: unknown }>(club.settings, {}).dupr_ids
+  if (!d || typeof d !== 'object') return {}
+  return Object.fromEntries(Object.entries(d as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'))
+}
+/** DUPR IDs are short codes of letters and digits, such as 0YVNWN. */
+export const DUPR_ID = /^[A-Z0-9]{4,12}$/
+
+/** Set or clear a player's DUPR ID, used for the DUPR results file. */
+export async function setDuprId(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const pid = idArg(a.player_id, 'Player')
+  const raw = a.dupr_id == null ? '' : String(a.dupr_id).trim().toUpperCase().replace(/\s+/g, '')
+  if (raw && !DUPR_ID.test(raw)) throw err('PH_INVALID', 'A DUPR ID is 4 to 12 letters and numbers, like 0YVNWN. You can find it on the player’s DUPR profile.')
+  return mutate(ctx, 'setDuprId', requestId(a.request_id), async club => {
+    if (!await row(ctx.db, 'SELECT 1 FROM players WHERE id = ? AND club_id = ?', pid, club.id)) throw err('PH_NOT_FOUND', 'Player not found.')
+    const taken = raw ? Object.entries(duprIdsOf(club)).find(([id, v]) => v === raw && id !== pid) : undefined
+    if (taken) throw err('PH_CONFLICT', 'Another player already has this DUPR ID.')
+    return {
+      stmts: [raw
+        ? st(ctx.db, "UPDATE clubs SET settings = json_set(coalesce(settings, '{}'), '$.dupr_ids.' || ?, ?) WHERE id = ?", pid, raw, club.id)
+        : st(ctx.db, "UPDATE clubs SET settings = json_remove(coalesce(settings, '{}'), '$.dupr_ids.' || ?) WHERE id = ?", pid, club.id),
+        audit(ctx, 'player.dupr', pid, { dupr_id: raw || null })],
+      result: { player_id: pid, dupr_id: raw || null },
+    }
+  })
+}
+
 /** The secret in the club's invite link. Anyone who opens that link can see the club's games and join without waiting. */
 export function inviteKeyOf(club: { settings: string }): string | null {
   const k = parse<{ invite_key?: unknown }>(club.settings, {}).invite_key
@@ -1613,7 +1642,7 @@ export const OPS = {
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
   scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, clubCheckinLink, inviteLink, decideJoin, removeMember, restoreMember,
-  checkIn, checkOut, setResting, setPair, setTarget,
+  checkIn, checkOut, setResting, setPair, setTarget, setDuprId,
   generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, undoFinish, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
 export type OpName = keyof typeof OPS

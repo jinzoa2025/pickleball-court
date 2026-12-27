@@ -23,6 +23,7 @@ const SitePage = lazy(() => import('@/pages/account/SitePage').then(m => ({ defa
 const AdminPage = lazy(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
 const TournamentsPage = lazy(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentsPage })))
 const TournamentPage = lazy(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentPage })))
+const KioskPage = lazy(() => import('@/pages/KioskPage').then(m => ({ default: m.KioskPage })))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
 export function App() {
@@ -44,6 +45,8 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </>
         ) : (
+          <>
+          <Route path="/kiosk" element={<KioskPage />} />
           <Route element={<Layout />}>
             <Route path="/play" element={<PlayPage />} />
             <Route path="/players" element={<PlayersPage />} />
@@ -57,6 +60,7 @@ export function App() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/play" replace />} />
           </Route>
+          </>
         )}
       </Routes>
     </Suspense>

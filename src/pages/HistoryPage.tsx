@@ -12,12 +12,14 @@ import { Button, Empty, Select, Spinner, Stat } from '@/components/ui'
 import { RatingsHelp } from '@/components/RatingsHelp'
 import { Highlights } from './history/Highlights'
 import { GameSheet } from '@/components/GameSheet'
+import { DuprSheet } from './history/DuprSheet'
 
 export function HistoryPage() {
   const club = useClub()
   const res = useResults()
   const [player, setPlayer] = useState('all')
   const [showCancelled, setShowCancelled] = useState(false)
+  const [dupr, setDupr] = useState(false)
   const [params, setParams] = useSearchParams()
   const open = params.get('game')
   const setOpen = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('game', id); else n.delete('game'); return n }, { replace: true })
@@ -49,7 +51,7 @@ export function HistoryPage() {
     <div>
       <div className="flex items-end justify-between gap-3">
         <div><div className="eyebrow">Last 30 days</div><h1 className="display text-[1.75rem] leading-tight">History</h1></div>
-        <div className="flex items-center gap-1"><Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button></div>
+        <div className="flex items-center gap-1.5">{s.dupr_ids && <Button variant="secondary" size="sm" onClick={() => setDupr(true)}>DUPR</Button>}<Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv}><Download size={17} />CSV</Button></div>
       </div>
       <RatingsHelp variant="card" className="mt-3" />
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -108,6 +110,7 @@ export function HistoryPage() {
           </section>
         ))
       )}
+      {dupr && <DuprSheet s={s} matches={res.data.matches} mps={res.data.match_players} onClose={() => setDupr(false)} />}
       {open && (() => {
         const m = res.data!.matches.find(x => x.id === open)
         return m ? <GameSheet m={m} players={res.data!.match_players.filter(x => x.match_id === m.id)} byId={new Map(s.players.map(p => [p.id, p]))} tz={tz} onClose={() => setOpen(null)} /> : null

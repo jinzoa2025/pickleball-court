@@ -6,6 +6,9 @@ import { Logo } from './ui'
 import { can, useAuth, useClub } from '@/lib/session'
 import { InstallEntry } from './Install'
 import { useMe } from '@/lib/member'
+import { loadOutbox } from '@/lib/outbox'
+import { useToast } from './Toast'
+import { CloudUpload } from 'lucide-react'
 
 const NAV = [
   { to: '/play', label: 'Play', icon: Zap },
@@ -28,10 +31,30 @@ export function useOnline() {
   return on
 }
 
+/** Changes saved on this device that the club server does not have yet. */
+export function usePending(clubId?: string) {
+  const [n, setN] = useState(() => (clubId ? loadOutbox(clubId).length : 0))
+  useEffect(() => {
+    if (!clubId) return
+    setN(loadOutbox(clubId).length)
+    const on = () => setN(loadOutbox(clubId).length)
+    window.addEventListener('ph:outbox', on); window.addEventListener('storage', on)
+    return () => { window.removeEventListener('ph:outbox', on); window.removeEventListener('storage', on) }
+  }, [clubId])
+  return n
+}
+
 export function Layout() {
   const { auth } = useAuth()
   const club = useClub()
   const online = useOnline()
+  const pending = usePending(auth?.backend === 'cloud' ? auth.club.id : undefined)
+  const toast = useToast()
+  useEffect(() => {
+    const on = (e: Event) => { const n = (e as CustomEvent<number>).detail; toast.show(`${n} ${n === 1 ? 'change' : 'changes'} saved offline could not be sent, because the game changed on another device. The screen now shows the club’s latest.`, 'error') }
+    window.addEventListener('ph:outbox-failed', on)
+    return () => window.removeEventListener('ph:outbox-failed', on)
+  }, [toast])
   // the site owner gets Site admin in the menu, so it is never hidden away
   const owner = !!useMe().data?.site_admin
   const live = !!club.data?.live
@@ -92,8 +115,11 @@ export function Layout() {
         {auth?.backend === 'demo' && (
           <div className="flex items-center gap-2 border-b border-line bg-info-bg px-4 py-2 text-xs text-ink"><FlaskConical size={14} aria-hidden />Demo data on this device. Nothing is sent to a server.</div>
         )}
-        {!online && (
-          <div role="status" className="flex items-center gap-2 border-b border-warn/30 bg-warn-bg px-4 py-2 text-xs text-warn"><WifiOff size={14} aria-hidden />You are offline. You can look around, and changes wait until you reconnect.</div>
+        {!online ? (
+          <div role="status" className="flex items-center gap-2 border-b border-warn/30 bg-warn-bg px-4 py-2 text-xs text-warn"><WifiOff size={14} className="shrink-0" aria-hidden />
+            <span>You are offline. Scores, finished games and check ins save on this phone{pending ? ` (${pending} waiting)` : ''} and send when you reconnect.</span></div>
+        ) : pending > 0 && (
+          <div role="status" className="flex items-center gap-2 border-b border-line bg-info-bg px-4 py-2 text-xs text-ink"><CloudUpload size={14} className="shrink-0" aria-hidden />Sending {pending} {pending === 1 ? 'change' : 'changes'} saved on this phone…</div>
         )}
         <main className="mx-auto w-full max-w-[1180px] xl:max-w-[1320px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 lg:px-8 lg:pb-12 lg:pt-7">
           <Outlet />

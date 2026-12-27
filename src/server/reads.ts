@@ -1,5 +1,5 @@
 import type { Ctx } from './ops'
-import { clubSettings, newsOf, requireRole } from './ops'
+import { clubSettings, duprIdsOf, newsOf, requireRole } from './ops'
 import type { DB, Stmt } from './db'
 import { err, idArg, parse, row, rows, st } from './util'
 import { STREAK_SQL, streakOf } from '../domain/streak'
@@ -79,6 +79,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     announcements: newsOf(club),
     me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null, streak: r.myGames ? streakOf(r.myGames.map(x => !!x.won)) : null },
     schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
+    ...(admin ? { dupr_ids: duprIdsOf(club) } : {}),
     players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),
     courts: r.courts, sessions: r.sessions, live, seq: club.write_seq as number, server_time: now,
   }

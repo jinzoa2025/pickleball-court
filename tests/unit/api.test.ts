@@ -1382,3 +1382,30 @@ describe('winners vs winners and pair up', () => {
     expect(pairsOf(await state(owner))).toEqual([])
   })
 })
+
+describe('offline saving replay', () => {
+  it('takes changes kept on a phone in order, and a change sent twice counts once', async () => {
+    const { owner } = await newClub()
+    const names = ['O1', 'O2', 'O3', 'O4', 'O5']
+    const ids = await roster(owner, names.map(n => [n, 'male', 1400] as [string, 'male', number]))
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const n of names.slice(0, 4)) await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })
+    const p = await op(owner, 'manualProposal', { session_id: sid, team_a: [ids.O1, ids.O2], team_b: [ids.O3, ids.O4], reason: 'Test game' })
+    const court = (await state(owner)).live.courts[0].id
+    const mid = (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })).data.id
+    // what the phone kept while offline: 11 points with chained versions, the finish, and a late check in
+    const kept: [string, Record<string, unknown>][] = []
+    for (let v = 0; v < 11; v++) kept.push(['recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v, request_id: `offline-pt-${v}` }])
+    kept.push(['finalizeMatch', { match_id: mid, expected_version: 11, request_id: 'offline-finish' }])
+    kept.push(['checkIn', { session_id: sid, player_id: ids.O5, request_id: 'offline-checkin' }])
+    for (const [name, args] of kept) {
+      const r = await op(owner, name, args)
+      expect(r.ok, `${name} ${JSON.stringify(r.error)}`).toBe(true)
+      if (name === 'recordScore' && args.expected_version === 4) expect((await op(owner, name, args)).ok).toBe(true) // the reply was lost, so it is sent again
+    }
+    const s = await state(owner)
+    const m = (await call('GET', '/api/results', undefined, owner)).data.matches.find((x: any) => x.id === mid)
+    expect([m.score_a, m.score_b, m.status]).toEqual([11, 0, 'completed'])
+    expect(s.live.queue.find((q: any) => q.player_id === ids.O5).state).toBe('waiting')
+  })
+})

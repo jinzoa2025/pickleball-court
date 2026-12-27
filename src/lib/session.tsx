@@ -5,6 +5,7 @@ import { api, apiReply, loadAuth, requestId, saveAuth, signOutEverything, type A
 import type { ClubState, Results } from './model'
 import { useToast } from '@/components/Toast'
 import { setChatMark } from './chat'
+import { OFFLINE_OPS, applyLocal, loadOutbox, loadSavedState, saveOutbox, saveState, withPending, type OutItem } from './outbox'
 
 interface AuthCtx {
   auth: Auth | null
@@ -36,8 +37,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw e
     }
   }, [auth])
+  // ---- offline saving: changes wait on this device, in order, until the club server can be reached
+  const flushing = useRef<Promise<void> | null>(null)
+  const flush = useCallback(async () => {
+    if (!auth || auth.backend !== 'cloud') return
+    if (flushing.current) return flushing.current
+    flushing.current = (async () => {
+      const clubId = auth.club.id
+      let sent = 0, failed = 0
+      for (;;) {
+        const items = loadOutbox(clubId)
+        if (!items.length) break
+        const it = items[0]
+        try {
+          await apiReply(auth.backend, 'POST', `/api/op/${it.name}`, it.args, auth.token)
+          saveOutbox(clubId, loadOutbox(clubId).slice(1)); sent++
+        } catch (e) {
+          if (e instanceof PHError && (e as PHError & { unreachable?: boolean }).unreachable) break
+          if (e instanceof PHError && e.code === 'PH_AUTH') break
+          // the server said no (for example the game was changed on another device): drop it and the rest for that game
+          const rest = loadOutbox(clubId).slice(1)
+          const mid = it.args.match_id
+          const keep = mid ? rest.filter(x => x.args.match_id !== mid) : rest
+          failed += 1 + rest.length - keep.length
+          saveOutbox(clubId, keep)
+        }
+      }
+      if (sent || failed) await qc.invalidateQueries({ queryKey: ['state'] })
+      if (failed) window.dispatchEvent(new CustomEvent('ph:outbox-failed', { detail: failed }))
+    })().finally(() => { flushing.current = null })
+    return flushing.current
+  }, [auth, qc])
+  useEffect(() => {
+    if (!auth || auth.backend !== 'cloud') return
+    const go = () => { if (navigator.onLine && loadOutbox(auth.club.id).length) void flush() }
+    go()
+    addEventListener('online', go)
+    const t = setInterval(go, 15_000)
+    return () => { removeEventListener('online', go); clearInterval(t) }
+  }, [auth, flush])
+  const keepOffline = useCallback((name: string, args: Record<string, unknown>) => {
+    const clubId = auth!.club.id
+    const qk = ['state', clubId]
+    const cur = qc.getQueryData<ClubState>(qk)
+    if (!cur) throw new PHError('PH_NETWORK', 'You are offline. Open the club once with a connection first.')
+    const now = Date.now()
+    const r = applyLocal(cur, name, args, now)
+    if ('error' in r) throw new PHError('PH_CONFLICT', r.error)
+    const items: OutItem[] = [...loadOutbox(clubId), { name, args, at: now }]
+    saveOutbox(clubId, items)
+    qc.setQueryData(qk, r.state); saveState(clubId, r.state)
+    if (navigator.onLine) void flush()
+    return { data: r.reply, state: r.state }
+  }, [auth, qc, flush])
+
   const callOp = useCallback(async <T,>(name: string, args: Record<string, unknown>, fresh = true) => {
     if (!auth) throw new PHError('PH_AUTH', 'Sign in with your club access code.')
+    if (auth.backend === 'cloud') {
+      const waiting = loadOutbox(auth.club.id).length > 0
+      if (OFFLINE_OPS.has(name)) {
+        const full = { request_id: requestId(), ...args }
+        // keep the order: while older changes wait, a new one waits behind them
+        if (waiting || !navigator.onLine) return keepOffline(name, full) as { data: T; state?: ClubState }
+        try { return await apiReply<T>(auth.backend, 'POST', `/api/op/${name}${fresh ? '?with=state' : ''}`, full, auth.token) as { data: T; state?: ClubState } } catch (e) {
+          if (e instanceof PHError && (e as PHError & { unreachable?: boolean }).unreachable) return keepOffline(name, full) as { data: T; state?: ClubState }
+          if (e instanceof PHError && e.code === 'PH_AUTH') { saveAuth(null); setAuth(null) }
+          throw e
+        }
+      }
+      if (waiting) {
+        await flush()
+        if (loadOutbox(auth.club.id).length) throw new PHError('PH_NETWORK', 'This needs a connection. Scores, finished games and check ins are saved on this phone and sent when you are back online.')
+      }
+    }
     try { return await apiReply<T>(auth.backend, 'POST', `/api/op/${name}${fresh ? '?with=state' : ''}`, { request_id: requestId(), ...args }, auth.token) as { data: T; state?: ClubState } } catch (e) {
       if (e instanceof PHError && e.code === 'PH_AUTH') { saveAuth(null); setAuth(null) }
       throw e
@@ -58,7 +130,17 @@ export function useClub() {
   const qc = useQueryClient()
   const q = useQuery({
     queryKey: ['state', auth?.club.id],
-    queryFn: () => call<ClubState>('GET', '/api/state'),
+    queryFn: async () => {
+      const s = await call<ClubState>('GET', '/api/state')
+      if (auth?.backend !== 'cloud') return s
+      saveState(auth.club.id, s)
+      // changes still waiting on this device stay on screen until the server has them
+      const pending = loadOutbox(auth.club.id)
+      return pending.length ? withPending(s, pending) : s
+    },
+    // with no signal, the app opens with the last club state seen on this device
+    initialData: () => (auth?.backend === 'cloud' ? loadSavedState(auth.club.id) : undefined),
+    initialDataUpdatedAt: 0,
     enabled: !!auth, staleTime: 2_000, refetchOnWindowFocus: true,
   })
   const seq = q.data?.seq
