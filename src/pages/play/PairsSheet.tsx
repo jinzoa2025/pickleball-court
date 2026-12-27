@@ -7,7 +7,7 @@ import { Avatar, Button, Field, IconButton, Select, Sheet } from '@/components/u
 
 interface Props { open: boolean; onClose: () => void; sessionId: string; pairs: unknown; queue: QueueRow[]; byId: Map<string, PlayerRow> }
 
-/** Always pair: two players who always play on the same team in this session. */
+/** Pair up: two players who always play on the same team in this session. */
 export function PairsSheet({ open, onClose, sessionId, pairs, queue, byId }: Props) {
   const { run, pendingName } = useOp()
   const pm = useMemo(() => pairMap(pairs), [pairs])
@@ -24,8 +24,8 @@ export function PairsSheet({ open, onClose, sessionId, pairs, queue, byId }: Pro
     if (ok) { setA(''); setB('') }
   }
   return (
-    <Sheet open={open} onClose={onClose} title="Always pair" footer={<Button className="flex-1" onClick={onClose}>Done</Button>}>
-      <p className="mb-3 text-sm text-sub">A pair always plays on the same team. When one of them is next in line, the other plays too. If one is resting or on court, the other plays without them.</p>
+    <Sheet open={open} onClose={onClose} title="Pair up" footer={<Button className="flex-1" onClick={onClose}>Done</Button>}>
+      <p className="mb-3 text-sm text-sub">Two players who want to play together. They wait in line as one, and every draw puts them on the same team. They stay paired until you tap the cross, or one of them checks out.</p>
       {list.length > 0 && (
         <ul className="mb-4 divide-y divide-line rounded-[var(--radius-card)] border border-line">
           {list.map(([x, y]) => (

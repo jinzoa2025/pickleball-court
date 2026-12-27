@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Clock, Dices, Hand, HelpCircle, Shuffle, Sparkles, UserRoundCog } from 'lucide-react'
+import { ArrowRight, Clock, Dices, Hand, HelpCircle, Shuffle, Sparkles, Trophy, UserRoundCog } from 'lucide-react'
 import { DrawHelp } from '@/components/DrawHelp'
 import { BouncingBall } from '@/components/PickleBall'
-import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
+import { FORMAT_LABEL, MODE_LABEL, PHError, type MatchFormat } from '@/domain/types'
+import { useToast } from '@/components/Toast'
 import type { PlayerRow, ProposalRow, SessionCourtRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
@@ -44,12 +45,21 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
   const [why, setWhy] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [sending, setSending] = useState<string | null>(null)
-  const draw = async (how: 'new' | 'partners' | 'names' = 'new') => {
+  /** Winners vs winners: the group up next is waiting for a game on court to finish */
+  const [waitNote, setWaitNote] = useState<string | null>(null)
+  const toast = useToast()
+  const draw = async (how: 'new' | 'partners' | 'names' = 'new', mix = false) => {
     if (drawing) return
     setDrawing(true)
-    await Promise.all([run('generateProposal', { session_id: sessionId, format, reshuffle: how === 'partners', redraw: how === 'names' }), pause(700)])
+    const go = run('generateProposal', { session_id: sessionId, format, reshuffle: how === 'partners', redraw: how === 'names', ...(mix ? { mix: true } : {}) }, { raw: true })
+      .then(() => setWaitNote(null), (e: unknown) => {
+        if (e instanceof PHError && e.code === 'PH_WAITING') setWaitNote(e.message)
+        else toast.show(e instanceof Error ? e.message : 'Something went wrong.', 'error')
+      })
+    await Promise.all([go, pause(700)])
     setDrawing(false)
   }
+  useEffect(() => { if (proposal) setWaitNote(null) }, [proposal])
   const assign = async (scId: string) => {
     if (sending) return
     setSending(scId)
@@ -79,6 +89,13 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
           <span className="contents sm:hidden"><Button disabled={!ready} className={`flex-1 whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={17} />Draw teams</Button></span>
           <span className="hidden sm:block"><Button size="sm" disabled={!ready} className={`whitespace-nowrap ${ready ? 'btn-shine' : ''}`} onClick={() => draw()}><Sparkles size={16} />Draw teams</Button></span>
         </div>}
+        {canScore && waitNote && ready && (
+          <div className="flex w-full flex-wrap items-center gap-2 rounded-[var(--radius-btn)] border border-warn/40 bg-warn/10 p-2.5" role="status">
+            <Trophy size={17} className="shrink-0 text-warn" aria-hidden />
+            <p className="min-w-0 flex-1 text-sm leading-snug">{waitNote.replace(/^Winners vs winners: /, '')}</p>
+            <Button size="sm" variant="secondary" className="whitespace-nowrap" onClick={() => draw('new', true)}><Shuffle size={15} />Mix this once</Button>
+          </div>
+        )}
       </section>
     )
   }

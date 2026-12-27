@@ -1334,3 +1334,51 @@ describe('undo finish', () => {
     expect(log).toContain('match.reopen')
   })
 })
+
+describe('winners vs winners and pair up', () => {
+  it('draws winners against winners, waits for a court, mixes once on request, and unpairs a player who leaves', async () => {
+    const { owner } = await newClub()
+    const names = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']
+    const ids = await roster(owner, names.map(n => [n, 'male', 1400] as [string, 'male', number]))
+    const sid = (await op(owner, 'createSession', { court_count: 2, winners: true })).data.id
+    expect((await state(owner)).live.session.config.winners).toBe(true)
+    for (const n of names) await op(owner, 'checkIn', { session_id: sid, player_id: ids[n] })
+    const [c1, c2] = (await state(owner)).live.courts
+    const start = async (a: string[], b: string[], court: string) => {
+      const p = await op(owner, 'manualProposal', { session_id: sid, team_a: a, team_b: b, reason: 'Test game' })
+      return (await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })).data.id as string
+    }
+    const finish = async (mid: string) => {
+      let v = 0
+      for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: 1, expected_version: v })).data.version
+      expect((await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v })).ok).toBe(true)
+    }
+    const m1 = await start([ids.A1, ids.A2], [ids.A3, ids.A4], c1.id)
+    const m2 = await start([ids.B1, ids.B2], [ids.B3, ids.B4], c2.id)
+    await finish(m1)
+    // only court 1 has finished: the winners and losers of court 1 must wait for court 2
+    const w = await op(owner, 'generateProposal', { session_id: sid })
+    expect(w.error?.code).toBe('PH_WAITING')
+    // Mix this once draws anyway
+    expect((await op(owner, 'generateProposal', { session_id: sid, mix: true })).ok).toBe(true)
+    await finish(m2)
+    const p = await op(owner, 'generateProposal', { session_id: sid, seed: 7 })
+    expect(p.ok, JSON.stringify(p)).toBe(true)
+    const teams = [p.data.team_a, p.data.team_b].map((t: string[]) => [...t].sort().join())
+    expect(teams.sort()).toEqual([[ids.A1, ids.A2].sort().join(), [ids.B1, ids.B2].sort().join()].sort())
+    expect(p.data.explanation.rule).toMatch(/winners play winners/)
+    // turning off "keep teams" gives the four winners new partners
+    expect((await op(owner, 'updateSession', { session_id: sid, keep_teams: false })).ok).toBe(true)
+    const q = await op(owner, 'generateProposal', { session_id: sid, seed: 7 })
+    expect([...q.data.team_a, ...q.data.team_b].sort()).toEqual([ids.A1, ids.A2, ids.B1, ids.B2].sort())
+    expect([q.data.team_a, q.data.team_b].map((t: string[]) => [...t].sort().join())).not.toContain([ids.A1, ids.A2].sort().join())
+    // turning it off draws the normal way again
+    expect((await op(owner, 'updateSession', { session_id: sid, winners: false })).ok).toBe(true)
+    expect((await op(owner, 'generateProposal', { session_id: sid })).data.explanation.rule).not.toMatch(/winners/)
+    // pair up ends when one of the two checks out
+    await op(owner, 'setPair', { session_id: sid, player_a: ids.A3, player_b: ids.B3 })
+    expect(pairsOf(await state(owner))).toHaveLength(1)
+    expect((await op(owner, 'checkOut', { session_id: sid, player_id: ids.B3 })).ok).toBe(true)
+    expect(pairsOf(await state(owner))).toEqual([])
+  })
+})

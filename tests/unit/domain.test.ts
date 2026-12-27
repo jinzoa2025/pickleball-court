@@ -450,3 +450,58 @@ describe('Rankings ties', () => {
     expect(b.ranked.map(r => [r.player.display_name, r.rank])).toEqual([['Mica', 1], ['Nikki', 1], ['Ana', 3], ['Leo', 3]])
   })
 })
+
+describe('winners vs winners', () => {
+  const mk = (id: string, i: number, extra: Partial<QueueCandidate> = {}): QueueCandidate => ({ id, name: id, gender: 'male', rating: 1400, eligible_since: i * 1000, games_played: 1, queue_order: i, bypass_count: 0, ...extra })
+  const res = (list: [string, boolean, string, string][]) => new Map(list.map(([id, won, partner, match]) => [id, { won, partner, match }]))
+  const base = { format: 'open' as const, mode: 'balanced' as const, cfg: { ...cfg, winners: true }, history: [], seed: 3 }
+  // court 1: w1+w2 beat l1+l2; court 2: w3+w4 beat l3+l4
+  const results = res([['w1', true, 'w2', 'c1'], ['w2', true, 'w1', 'c1'], ['l1', false, 'l2', 'c1'], ['l2', false, 'l1', 'c1'],
+    ['w3', true, 'w4', 'c2'], ['w4', true, 'w3', 'c2'], ['l3', false, 'l4', 'c2'], ['l4', false, 'l3', 'c2']])
+  const line = ['w1', 'w2', 'l1', 'l2', 'w3', 'w4', 'l3', 'l4'].map((id, i) => mk(id, i))
+
+  it('draws the winning teams against each other, partners kept', () => {
+    const r = propose({ ...base, players: line, results })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect([...r.quartet].sort()).toEqual(['w1', 'w2', 'w3', 'w4'])
+    expect([r.chosen.team_a, r.chosen.team_b].map(t => [...t].sort().join())).toEqual(expect.arrayContaining(['w1,w2', 'w3,w4']))
+    expect(r.rule).toMatch(/winners play winners/)
+  })
+  it('gives new partners when keep teams is off, and still only winners', () => {
+    const r = propose({ ...base, cfg: { ...base.cfg, winners_keep_teams: false }, players: line, results, seed: 0 })
+    expect(r.ok && [...r.quartet].sort()).toEqual(['w1', 'w2', 'w3', 'w4'])
+  })
+  it('lets losers play when not enough winners wait, so no court stands empty', () => {
+    const ps = ['w1', 'w2', 'l1', 'l2', 'l3', 'l4'].map((id, i) => mk(id, i))
+    const r = propose({ ...base, players: ps, results, moreComing: true })
+    expect(r.ok && [...r.quartet].sort()).toEqual(['l1', 'l2', 'l3', 'l4'])
+    expect(r.ok && r.rule).toMatch(/losers play losers/)
+  })
+  it('lets players who have not played yet fill in', () => {
+    const ps = [mk('w1', 0), mk('w2', 1), mk('l1', 2), mk('l2', 3), mk('n1', 4, { games_played: 0 }), mk('n2', 5, { games_played: 0 })]
+    const r = propose({ ...base, players: ps, results, moreComing: true })
+    expect(r.ok && [...r.quartet].sort()).toEqual(['n1', 'n2', 'w1', 'w2'])
+  })
+  it('waits for the game on court when neither group has four, and mixes when nothing is on court', () => {
+    const ps = ['w1', 'w2', 'l1', 'l2'].map((id, i) => mk(id, i))
+    const wait = propose({ ...base, players: ps, results, moreComing: true })
+    expect(wait.ok).toBe(false)
+    expect(!wait.ok && wait.wait).toBe(true)
+    const history = [{ id: 'c1', ended_at: 1, players: [{ player_id: 'w1', team: 'A' as const }, { player_id: 'w2', team: 'A' as const }, { player_id: 'l1', team: 'B' as const }, { player_id: 'l2', team: 'B' as const }] }]
+    const mix = propose({ ...base, history, players: ps, results, moreComing: false })
+    expect(mix.ok && mix.rule).toMatch(/mixed/)
+    // mixing never puts the same two teams back against each other: the old partners are split
+    if (mix.ok) expect([mix.chosen.team_a, mix.chosen.team_b].map(t => [...t].sort().join())).not.toContain('w1,w2')
+  })
+  it('a player passed over too often plays next whatever their group', () => {
+    const ps = [mk('w1', 0, { bypass_count: 1 }), mk('l1', 1), mk('l2', 2), mk('l3', 3), mk('l4', 4)]
+    const r = propose({ ...base, players: ps, results, moreComing: true })
+    expect(r.ok && r.quartet).toContain('w1')
+  })
+  it('keeps a set pair together inside winners vs winners', () => {
+    const r = propose({ ...base, cfg: { ...base.cfg, pairs: [['w1', 'w3']] }, players: line, results })
+    expect(r.ok).toBe(true)
+    if (r.ok) expect([r.chosen.team_a, r.chosen.team_b].find(t => t.includes('w1'))).toContain('w3')
+  })
+})

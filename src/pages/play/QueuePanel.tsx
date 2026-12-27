@@ -23,8 +23,16 @@ export function QueuePanel({ sessionId, pairs, queue, byId, players, maxBypasses
       const p = byId.get(q.player_id)!
       return { id: p.id, name: p.display_name, gender: p.gender, rating: p.current_rating, eligible_since: q.eligible_since, games_played: q.games_played, queue_order: q.queue_order, bypass_count: q.bypass_count, row: q }
     })
-    return priorityOrder(c, maxBypasses)
-  }, [queue, byId, maxBypasses])
+    // Pair up: a pair waits in line as one, at the place of whichever partner is further ahead
+    const ordered = priorityOrder(c, maxBypasses), out: typeof ordered = [], seen = new Set<string>()
+    for (const x of ordered) {
+      if (seen.has(x.id)) continue
+      out.push(x); seen.add(x.id)
+      const mate = ordered.find(y => y.id === pm.get(x.id))
+      if (mate && !seen.has(mate.id)) { out.push(mate); seen.add(mate.id) }
+    }
+    return out
+  }, [queue, byId, maxBypasses, pm])
   const resting = queue.filter(q => q.state === 'resting')
   const onCourt = queue.filter(q => q.state === 'playing' || q.state === 'reserved').length
   const list = useFlip<HTMLOListElement>(waiting.map(c => c.id).join() + '|' + resting.map(r => r.player_id).join())
@@ -34,7 +42,7 @@ export function QueuePanel({ sessionId, pairs, queue, byId, players, maxBypasses
       <div className="mb-2.5 flex min-h-9 items-center justify-between gap-3">
         <h2 className="display text-[1.25rem]">Queue <span className="tnum text-lime">{waiting.length}</span><span className="ml-2 text-sm font-medium normal-case tracking-normal text-sub">{onCourt} on court</span></h2>
         {canScore && <div className="flex shrink-0 items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setPairing(true)} aria-label="Always pair players"><Link2 size={16} />Pairs{pm.size > 0 && <span className="tnum text-lime">{pm.size / 2}</span>}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setPairing(true)} aria-label="Pair up players"><Link2 size={16} />Pair up{pm.size > 0 && <span className="tnum text-lime">{pm.size / 2}</span>}</Button>
           <Button size="sm" variant="secondary" onClick={() => setCheckIn(true)}><UserPlus size={16} />Check in</Button>
         </div>}
       </div>
@@ -58,7 +66,7 @@ export function QueuePanel({ sessionId, pairs, queue, byId, players, maxBypasses
                     <span className="flex items-center gap-1" aria-label={`${c.games_played} ${c.games_played === 1 ? 'game' : 'games'} played`}><PickleBall size={12} />{c.games_played}</span>
                     <span className={`flex items-center gap-1 ${frozen ? 'text-warn' : ''}`} aria-label={`${frozen ? 'paused at' : 'waiting'} ${minutes(Math.max(0, now - c.eligible_since))}`}>{frozen ? <Pause size={12} /> : <Clock size={12} />}{minutes(Math.max(0, now - c.eligible_since))}</span>
                     <DivisionBadge rating={p.current_rating} size="sm" />
-                    {pm.has(c.id) && byId.has(pm.get(c.id)!) && <span className="flex min-w-0 items-center gap-1 truncate text-lime" aria-label={`Always paired with ${byId.get(pm.get(c.id)!)!.display_name}`}><Link2 size={12} className="shrink-0" />{byId.get(pm.get(c.id)!)!.display_name.split(' ')[0]}</span>}
+                    {pm.has(c.id) && byId.has(pm.get(c.id)!) && <span className="flex min-w-0 items-center gap-1 truncate text-lime" aria-label={`Paired with ${byId.get(pm.get(c.id)!)!.display_name}`}><Link2 size={12} className="shrink-0" />{byId.get(pm.get(c.id)!)!.display_name.split(' ')[0]}</span>}
                   </div>
                 </div>
                 {canScore && <>

@@ -31,7 +31,7 @@ export const SIGNUP_LIMITS = { perAddressPerDay: 3, allPerHour: 30 }
 const DAY = 864e5
 const STATUS: Record<PHError['code'], number> = {
   PH_AUTH: 401, PH_FORBIDDEN: 403, PH_NOT_FOUND: 404, PH_INVALID: 400, PH_CONFLICT: 409, PH_STALE: 409, PH_DUPLICATE_NAME: 409,
-  PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503, PH_LIMIT: 429,
+  PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503, PH_LIMIT: 429, PH_WAITING: 422,
 }
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status, headers: HEADERS })

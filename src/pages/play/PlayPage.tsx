@@ -17,6 +17,7 @@ import { StandbyCard, StandbySheet, standbyOf } from './Standby'
 import { YouAreUp, type MyCall } from './YouAreUp'
 import { FinishedGames } from './FinishedGames'
 import { TargetSheet } from './TargetSheet'
+import { TeamsSheet } from './TeamsSheet'
 import { TournamentEntry } from '@/pages/tournament/TournamentEntry'
 
 function useNow(ms = 15_000) {
@@ -36,6 +37,7 @@ export function PlayPage() {
   const [qr, setQr] = useState(false)
   const [standbyEdit, setStandbyEdit] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
+  const [teamsOpen, setTeamsOpen] = useState(false)
   const s = club.data
   const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
   if (club.isLoading) return <Spinner />
@@ -81,6 +83,8 @@ export function PlayPage() {
   const myMatch = myMp ? liveMatches.find(m => m.id === myMp.match_id) : undefined
   const myCall: MyCall | null = myMp && myMatch ? { matchId: myMatch.id, court: live.courts.find(c => c.id === myMatch.session_court_id)?.name ?? 'Court',
     myTeam: myMp.team, teams: teamsOf(myMatch.id), assignedAt: myMatch.assigned_at } : null
+  const winnersOn = !!session.config.winners
+  const teamsLabel = winnersOn ? `${MODE_LABEL[session.competition_mode]}, winners vs winners` : MODE_LABEL[session.competition_mode]
   const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
 
   return (
@@ -92,7 +96,9 @@ export function PlayPage() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[0.6875rem] font-bold uppercase tracking-[.12em] text-lime"><span className={`size-1.5 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} />{session.ranked_default ? 'Ranked' : 'Casual'} · {standby ? 'Standby' : 'Live'}</div>
           <h1 className="display truncate text-[1.375rem] leading-tight">{session.title}</h1>
-          <p className="truncate text-xs text-sub">{MODE_LABEL[session.competition_mode]} · {FORMAT_LABEL[session.default_format]} · {scorer
+          <p className="truncate text-xs text-sub">{scorer
+            ? <button type="button" onClick={() => setTeamsOpen(true)} className="text-lime underline decoration-dotted underline-offset-2">{teamsLabel}</button>
+            : teamsLabel} · {FORMAT_LABEL[session.default_format]} · {scorer
             ? <button type="button" onClick={() => setTargetOpen(true)} className="text-lime underline decoration-dotted underline-offset-2">To {session.target_points}</button>
             : <>To {session.target_points}</>}</p>
         </div>
@@ -125,6 +131,8 @@ export function PlayPage() {
           <span className="flex items-center gap-1 whitespace-nowrap" title="Games played" aria-label={`${doneHere} ${doneHere === 1 ? "game" : "games"} played`}><Trophy size={14} />{doneHere}</span>
           {scorer ? <button type="button" onClick={() => setTargetOpen(true)} className="-my-1 whitespace-nowrap py-1 font-semibold text-lime underline decoration-dotted underline-offset-2" aria-label={`New games play to ${session.target_points}. Change`}>To {session.target_points}</button>
             : <span className="whitespace-nowrap">To {session.target_points}</span>}
+          {scorer ? <button type="button" onClick={() => setTeamsOpen(true)} className="-my-1 flex items-center gap-1 whitespace-nowrap py-1 font-semibold text-lime underline decoration-dotted underline-offset-2" aria-label={`Teams: ${teamsLabel}. Change`}>{winnersOn && <Trophy size={13} aria-hidden />}{teamsLabel}</button>
+            : <span className="flex items-center gap-1 whitespace-nowrap">{winnersOn && <Trophy size={13} aria-hidden />}{teamsLabel}</span>}
         </div>
       </div>
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
@@ -161,6 +169,7 @@ export function PlayPage() {
       <ScheduleSection s={s} />
       <div className="mt-6 empty:hidden"><TournamentEntry where="bottom" /></div>
       {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
+      {scorer && <TeamsSheet open={teamsOpen} onClose={() => setTeamsOpen(false)} sessionId={session.id} mode={session.competition_mode} winners={winnersOn} keepTeams={session.config.winners_keep_teams !== false} />}
       {scorer && <TargetSheet open={targetOpen} onClose={() => setTargetOpen(false)} sessionId={session.id} sessionTarget={session.target_points} />}
       {scorer && <StandbySheet open={standbyEdit} onClose={() => setStandbyEdit(false)} sessionId={session.id} current={standby} />}
       <YouAreUp call={myCall} />

@@ -21,7 +21,14 @@ export interface MatchConfig {
   skip_weight: number
   /** Always pair: two players who always play on the same team when both are waiting. Kept in the session config. */
   pairs?: unknown
+  /** Winners vs winners: after a game, winners are drawn against winners and losers against losers. Kept in the session config. */
+  winners?: unknown
+  /** In winners vs winners, partners who won (or lost) together stay a team. On unless set to false. */
+  winners_keep_teams?: unknown
 }
+
+/** A waiting player's last finished game in this session, for winners vs winners. */
+export interface LastResult { won: boolean; partner: string | null; match: string }
 
 /** Each paired player mapped to their partner. Bad entries are ignored. */
 export function pairMap(pairs: unknown): Map<string, string> {
@@ -118,7 +125,7 @@ export function priorityOrder<T extends QueueCandidate>(players: T[], maxBypasse
     x.eligible_since - y.eligible_since || x.games_played - y.games_played || x.queue_order - y.queue_order || cmp(x.id, y.id))
 }
 
-export type QuartetResult = { ok: true; ids: string[]; rule: string } | { ok: false; reason: string }
+export type QuartetResult = { ok: true; ids: string[]; rule: string } | { ok: false; reason: string; wait?: boolean }
 
 export function pickQuartet(players: QueueCandidate[], format: MatchFormat, maxBypasses: number): QuartetResult {
   const ordered = priorityOrder(players, maxBypasses)
@@ -200,14 +207,18 @@ export interface ProposeInput {
   /** Reshuffle: the team splits already shown for these players, newest first. The draw shows a different split,
    *  the fairest one not yet shown, so pressing Reshuffle again walks through every way to pair the same four. */
   avoid?: { team_a: string[]; team_b: string[] } | { team_a: string[]; team_b: string[] }[] | null
+  /** Winners vs winners: each waiting player's last game this session. Leave out for a normal draw. */
+  results?: Map<string, LastResult> | null
+  /** Winners vs winners: a game is still on court, so more winners or losers will join the line soon. */
+  moreComing?: boolean
 }
 export type ProposeResult =
   | { ok: true; quartet: string[]; rule: string; skipped: string[]; chosen: SplitScore; candidates: SplitScore[]; all: SplitScore[]; best: number; tolerance: number }
-  | { ok: false; reason: string }
+  | { ok: false; reason: string; wait?: boolean }
 
 const sameSet = (x: string[], y: string[]) => x.length === y.length && x.every(v => y.includes(v))
 
-function splitsFor(ids: string[], byId: Map<string, QueueCandidate>, inp: ProposeInput): SplitScore[] {
+function splitsFor(ids: string[], byId: Map<string, QueueCandidate>, inp: ProposeInput, pm: Map<string, string>): SplitScore[] {
   const r = ids.map(id => byId.get(id)!.rating), g = ids.map(id => byId.get(id)!.gender)
   const h = pairHistory(inp.history, ids, inp.cfg.repeat_window)
   const splits: SplitScore[] = []
@@ -216,7 +227,7 @@ function splitsFor(ids: string[], byId: Map<string, QueueCandidate>, inp: Propos
     if (formatFits(inp.format, [g[0], g[k]], rest.map(i => g[i])))
       splits.push(scoreSplit(h, [ids[0], ids[k]], rest.map(i => ids[i]), [r[0], r[k]], rest.map(i => r[i]), inp.mode, inp.cfg))
   }
-  return keepPairs(splits, pairMap(inp.cfg.pairs))
+  return keepPairs(splits, pm)
 }
 
 function combos<T>(xs: T[], k: number): T[][] {
@@ -232,19 +243,76 @@ function combos<T>(xs: T[], k: number): T[][] {
  * groups. The longest-waiting player of each slot always plays, mandatory players always play, and every player
  * passed over gets a bypass, so nobody waits more than max_bypasses extra games.
  */
-export function chooseQuartet(inp: ProposeInput): QuartetResult & { skipped?: string[]; lookahead_cost?: number } {
-  const pm = pairMap(inp.cfg.pairs)
+type Chosen = (QuartetResult & { skipped?: string[]; lookahead_cost?: number; wait?: boolean }) & { pairs?: Map<string, string> }
+
+export function chooseQuartet(inp: ProposeInput): Chosen {
+  const set = pairMap(inp.cfg.pairs)
+  if (!inp.results) return { ...chooseCore(inp, set), pairs: set }
+  return winnersDraw(inp, inp.results, set)
+}
+
+/** Teams from the last game stay together: both partners waiting, both last played in that same game, neither in a set pair. */
+export function teamPairs(results: Map<string, LastResult>, set: Map<string, string>): Map<string, string> {
+  const m = new Map(set)
+  for (const [id, r] of results) {
+    const q = r.partner
+    if (!q || m.has(id) || m.has(q) || results.get(q)?.match !== r.match) continue
+    m.set(id, q); m.set(q, id)
+  }
+  return m
+}
+
+/**
+ * Winners vs winners. Winners from different courts are drawn together, and so are losers. Players who have not
+ * played yet this session can join either. The line keeps its order: the group of whoever is first in line is tried
+ * first, then the other group, so free courts never stand empty while people wait. Anyone passed over gets a bypass
+ * as usual, and a player who was passed over too often must play next, in any group.
+ * When neither group has four and a game is still on court, the draw waits for it. When nothing is on court, it mixes.
+ */
+function winnersDraw(inp: ProposeInput, results: Map<string, LastResult>, set: Map<string, string>): Chosen {
+  const max = inp.cfg.max_bypasses
+  const ordered = priorityOrder(inp.players, max)
+  const tierOf = (id: string) => results.get(id)?.won
+  const tiers: boolean[] = []
+  for (const p of ordered) { const t = tierOf(p.id); if (t !== undefined && !tiers.includes(t)) tiers.push(t) }
+  if (!tiers.length) return { ...chooseCore(inp, set), pairs: set }
+  // reshuffling partners breaks up the old teams on purpose
+  const keep = inp.cfg.winners_keep_teams !== false && !inp.avoid
+  const pm = keep ? teamPairs(new Map([...results].filter(([id]) => inp.players.some(p => p.id === id))), set) : set
+  for (const t of tiers) {
+    const eligible = ordered.filter(p => { const x = tierOf(p.id); return x === undefined || x === t || p.bypass_count >= max })
+    if (!eligible.some(p => tierOf(p.id) === t)) continue
+    let r = chooseCore({ ...inp, players: eligible }, pm)
+    // a player who must play next is never kept out by an old team staying together
+    const must = eligible.filter(p => p.bypass_count >= max)
+    if (r.ok && pm !== set && must.some(p => !(r as { ids: string[] }).ids.includes(p.id))) {
+      const r2 = chooseCore({ ...inp, players: eligible }, set)
+      if (r2.ok && must.every(p => r2.ids.includes(p.id))) r = r2
+    }
+    if (!r.ok || !r.ids.some(id => tierOf(id) === t)) continue
+    return { ...r, rule: `${t ? 'winners play winners' : 'losers play losers'}, ${r.rule}`, skipped: bypassedIds(inp.players, r.ids, inp.format, max), pairs: pm }
+  }
+  if (inp.moreComing) {
+    const next = ordered.find(p => tierOf(p.id) !== undefined)!
+    const group = tierOf(next.id) ? 'winners' : 'losers'
+    return { ok: false, wait: true, reason: `Winners vs winners: not enough ${group} are waiting yet. The next game to finish brings more. To play now, use Mix this once.` }
+  }
+  const r = chooseCore(inp, set)
+  return r.ok ? { ...r, rule: `${r.rule}, mixed because nobody else is on court to wait for`, pairs: set } : { ...r, pairs: set }
+}
+
+function chooseCore(inp: ProposeInput, pm: Map<string, string>): QuartetResult & { skipped?: string[]; lookahead_cost?: number } {
   const paired = pickWithPairs(inp.players, inp.format, inp.cfg.max_bypasses, pm)
-  if (!paired?.ok) return chooseFree(inp)
+  if (!paired?.ok) return chooseFree(inp, pm)
   const withPair = paired.ids.some(id => paired.ids.includes(pm.get(id) ?? ''))
   const waiting = new Set(inp.players.map(p => p.id))
-  const free = withPair ? null : chooseFree(inp)
+  const free = withPair ? null : chooseFree(inp, pm)
   // Use the normal draw only when it keeps every waiting pair whole.
   if (free?.ok && !free.ids.some(id => { const q = pm.get(id); return !!q && waiting.has(q) && !free.ids.includes(q) })) return free
   return { ...paired, skipped: bypassedIds(inp.players, paired.ids, inp.format, inp.cfg.max_bypasses) }
 }
 
-function chooseFree(inp: ProposeInput): QuartetResult & { skipped?: string[]; lookahead_cost?: number } {
+function chooseFree(inp: ProposeInput, pm: Map<string, string>): QuartetResult & { skipped?: string[]; lookahead_cost?: number } {
   const base = pickQuartet(inp.players, inp.format, inp.cfg.max_bypasses)
   const L = Math.max(0, Math.floor(inp.cfg.lookahead))
   if (!base.ok || inp.mode === 'pure_random' || L === 0) return base
@@ -296,7 +364,7 @@ function chooseFree(inp: ProposeInput): QuartetResult & { skipped?: string[]; lo
   const walk = (i: number, ids: string[], skip: number) => {
     if (i === perClass.length) {
       const ranked = ordered.filter(p => ids.includes(p.id)).map(p => p.id)
-      const splits = splitsFor(ranked, byId, inp)
+      const splits = splitsFor(ranked, byId, inp, pm)
       if (!splits.length) return
       // When mixing, prefer the four who have shared the fewest recent games, so every group gets broken up in turn.
       const shared = repeatGroup ? [...pairHistory(inp.history, ranked, inp.cfg.repeat_window).values()].reduce((n, [a, b]) => n + a + b, 0) : 0
@@ -359,10 +427,10 @@ export function redrawQuartet(players: QueueCandidate[], format: MatchFormat, ma
 export function propose(inp: ProposeInput): ProposeResult {
   if (!Number.isInteger(inp.seed) || inp.seed < 0) return { ok: false, reason: 'Seed must be a positive whole number' }
   const q = chooseQuartet(inp)
-  if (!q.ok) return q
+  if (!q.ok) return { ok: false, reason: q.reason, ...(q.wait ? { wait: true } : {}) }
   const byId = new Map(inp.players.map(p => [p.id, p]))
   const ids = q.ids
-  const splits = splitsFor(ids, byId, inp)
+  const splits = splitsFor(ids, byId, inp, q.pairs ?? pairMap(inp.cfg.pairs))
   const best = Math.min(...splits.map(s => s.cost))
   const tolerance = inp.mode === 'competitive' ? inp.cfg.competitive_tolerance : inp.mode === 'balanced' ? inp.cfg.near_best_tolerance : 0
   let cands = splits.filter(s => s.cost <= best + tolerance + 1e-9)

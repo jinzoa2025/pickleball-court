@@ -4,14 +4,10 @@ import type { ClubState, PlayerRow, QueueRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { Avatar, Button, Field, Input, Segmented, Select, Sheet, Toggle } from '@/components/ui'
 import { FORMAT_HINT } from '@/components/DrawHelp'
+import { MODE_HINT, WinnersToggles } from './TeamsSheet'
 
 const FORMATS = Object.keys(FORMAT_LABEL) as MatchFormat[]
 const MODES = Object.keys(MODE_LABEL) as CompetitionMode[]
-const MODE_HINT: Record<CompetitionMode, string> = {
-  pure_random: 'Teams are split at random. Skill is ignored.',
-  balanced: 'Teams are split so both sides are close in skill, and partners rotate.',
-  competitive: 'Closest possible teams. Skill matters most.',
-}
 
 export function StartSessionSheet({ open, onClose, state }: { open: boolean; onClose: () => void; state: ClubState }) {
   const { run, pending } = useOp()
@@ -21,9 +17,12 @@ export function StartSessionSheet({ open, onClose, state }: { open: boolean; onC
   const [mode, setMode] = useState<CompetitionMode>('balanced')
   const [format, setFormat] = useState<MatchFormat>('open')
   const [ranked, setRanked] = useState(true)
+  const [winners, setWinners] = useState(false)
+  const [keepTeams, setKeepTeams] = useState(true)
   const [target, setTarget] = useState(String(state.settings.default_target))
   const start = async () => {
-    const r = await run('createSession', { title: title.trim() || 'Open play', court_count: courts, mode, format, ranked, target: Number(target) }, { success: 'Session started. Check players in.' })
+    const r = await run<{ id: string }>('createSession', { title: title.trim() || 'Open play', court_count: courts, mode, format, ranked, target: Number(target), winners }, { success: 'Session started. Check players in.' })
+    if (r && winners && !keepTeams) await run('updateSession', { session_id: r.id, keep_teams: false }, { quiet: true })
     if (r) onClose()
   }
   return (
@@ -40,6 +39,7 @@ export function StartSessionSheet({ open, onClose, state }: { open: boolean; onC
         <Field label="How teams are made" hint={MODE_HINT[mode]}>
           <Select value={mode} onChange={e => setMode(e.target.value as CompetitionMode)}>{MODES.map(m => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}</Select>
         </Field>
+        <WinnersToggles winners={winners} keepTeams={keepTeams} onWinners={setWinners} onKeepTeams={setKeepTeams} />
         <Field label="Format" hint={FORMAT_HINT[format]}><Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{FORMATS.map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select></Field>
         <Field label="Play to">
           <Segmented label="Play to" value={target} onChange={setTarget} options={['11', '15', '21'].map(v => ({ value: v, label: `${v} points` }))} />

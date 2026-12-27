@@ -5,7 +5,7 @@
  * changes one-at-a-time without row locks. A request_id makes retries safe: the first result is stored and replayed.
  */
 import { DEFAULT_SETTINGS, FORMAT_LABEL, LEVELS, levelRating, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
-import { bypassedIds, formatFits, pairMap, priorityOrder, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
+import { bypassedIds, formatFits, pairMap, priorityOrder, propose, redrawQuartet, type HistoryMatch, type LastResult, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
 import { clampRating, marginFactor, playerK, ratingChange } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
@@ -525,6 +525,7 @@ export async function createSession(ctx: Ctx, a: Record<string, unknown>) {
   const title = str(a.title ?? 'Open play', 'Title', 1, 80), courtCount = int(a.court_count ?? 2, 'Courts', 1, 12)
   const mode = oneOf(a.mode ?? 'balanced', 'Mode', MODES), format = oneOf(a.format ?? 'open', 'Format', FORMATS)
   const ranked = a.ranked === undefined ? true : bool(a.ranked, 'Ranked')
+  const winners = a.winners === undefined ? false : bool(a.winners, 'Winners vs winners')
   return mutate(ctx, 'createSession', requestId(a.request_id), async club => {
     if (await row(ctx.db, "SELECT 1 FROM sessions WHERE club_id = ? AND state = 'active'", club.id)) throw err('PH_CONFLICT', 'Close the current session before starting a new one.')
     const s = clubSettings(club)
@@ -532,9 +533,9 @@ export async function createSession(ctx: Ctx, a: Record<string, unknown>) {
     if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
     const id = newId(), now = ctx.now()
     const stmts: Stmt[] = [st(ctx.db, 'INSERT INTO sessions (id, club_id, title, starts_at, state, competition_mode, default_format, ranked_default, target_points, config, checkin_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, club.id, title, now, 'active', mode, format, ranked ? 1 : 0, target, JSON.stringify(sessionConfig(s)), newCheckinKey(), now)]
+      id, club.id, title, now, 'active', mode, format, ranked ? 1 : 0, target, JSON.stringify({ ...sessionConfig(s), ...(winners ? { winners: true } : {}) }), newCheckinKey(), now)]
     stmts.push(...await courtStmts(ctx, club, id, courtCount))
-    stmts.push(audit(ctx, 'session.create', id, { title, courtCount, mode, format, ranked, target }))
+    stmts.push(audit(ctx, 'session.create', id, { title, courtCount, mode, format, ranked, target, winners }))
     return { stmts, result: { id } }
   })
 }
@@ -841,11 +842,16 @@ export async function updateSession(ctx: Ctx, a: Record<string, unknown>) {
     const target = a.target === undefined ? s.target_points : int(a.target, 'Target', 11, 21)
     if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
     const title = a.title === undefined ? s.title : str(a.title, 'Title', 1, 80)
+    // winners vs winners and its "keep teams" choice live in the session config, so they need no new column
+    const cfg = parse<Record<string, unknown>>(s.config, {})
+    const winners = a.winners === undefined ? !!cfg.winners : bool(a.winners, 'Winners vs winners')
+    const keepTeams = a.keep_teams === undefined ? cfg.winners_keep_teams !== false : bool(a.keep_teams, 'Keep teams')
+    const config = { ...cfg, winners, winners_keep_teams: keepTeams }
     return {
-      stmts: [st(ctx.db, 'UPDATE sessions SET title = ?, competition_mode = ?, default_format = ?, ranked_default = ?, target_points = ? WHERE id = ?', title, mode, format, ranked, target, id),
+      stmts: [st(ctx.db, 'UPDATE sessions SET title = ?, competition_mode = ?, default_format = ?, ranked_default = ?, target_points = ?, config = ? WHERE id = ?', title, mode, format, ranked, target, JSON.stringify(config), id),
         st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", id), ...bumpQueue(ctx, id),
-        audit(ctx, 'session.update', id, { mode, format, ranked: !!ranked, target })],
-      result: { id, mode, format, ranked: !!ranked, target },
+        audit(ctx, 'session.update', id, { mode, format, ranked: !!ranked, target, winners, keep_teams: keepTeams })],
+      result: { id, mode, format, ranked: !!ranked, target, winners, keep_teams: keepTeams },
     }
   })
 }
@@ -996,7 +1002,7 @@ export async function checkOut(ctx: Ctx, a: Record<string, unknown>) {
     if (!q || q.state === 'left') return { stmts: [], result: { player_id: pid, state: 'left' } }
     if (q.state === 'reserved' || q.state === 'playing') throw err('PH_CONFLICT', 'This player is on court. Finish or cancel the match first.')
     return {
-      stmts: [st(ctx.db, "UPDATE queue_entries SET state = 'left' WHERE id = ?", q.id), ...bumpQueue(ctx, sid),
+      stmts: [st(ctx.db, "UPDATE queue_entries SET state = 'left' WHERE id = ?", q.id), ...bumpQueue(ctx, sid), ...await unpairStmts(ctx, sid, pid),
         st(ctx.db, "INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, 'check_out', ?, ?)", club.id, sid, pid, ctx.actorLabel, ctx.now())],
       result: { player_id: pid, state: 'left' },
     }
@@ -1021,6 +1027,33 @@ export async function setResting(ctx: Ctx, a: Record<string, unknown>) {
     stmts.push(st(ctx.db, 'INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)', club.id, sid, pid, resting ? 'rest' : 'resume', ctx.actorLabel, now))
     return { stmts, result: { player_id: pid, state: resting ? 'resting' : 'waiting' } }
   })
+}
+
+/** Pair up ends when one of the two leaves the session. */
+async function unpairStmts(ctx: Ctx, sid: string, pid: string): Promise<Stmt[]> {
+  const s = await getSession(ctx, sid)
+  const cfg = parse<Record<string, unknown>>(s.config, {})
+  const pm = pairMap(cfg.pairs)
+  if (!pm.has(pid)) return []
+  const pairs = [...pm.entries()].filter(([x, y]) => x < y && x !== pid && y !== pid).map(([x, y]) => [x, y])
+  return [st(ctx.db, 'UPDATE sessions SET config = ? WHERE id = ?', JSON.stringify({ ...cfg, pairs }), sid),
+    st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", sid)]
+}
+
+/** Each waiting player's last finished game in this session: did they win, and who was their partner. */
+async function lastResults(ctx: Ctx, sid: string): Promise<Map<string, LastResult>> {
+  const rs = await rows<{ match_id: string; player_id: string; team: Team; winning_team: Team | null }>(ctx.db,
+    `SELECT mp.match_id, mp.player_id, mp.team, m.winning_team FROM match_players mp JOIN matches m ON m.id = mp.match_id
+     WHERE m.session_id = ? AND m.status = 'completed' AND mp.rating_after IS NOT NULL ORDER BY m.ended_at, m.id`, sid)
+  const byMatch = new Map<string, typeof rs>()
+  for (const r of rs) byMatch.set(r.match_id, [...(byMatch.get(r.match_id) ?? []), r])
+  const out = new Map<string, LastResult>()
+  for (const r of rs) {
+    if (!r.winning_team) continue
+    const mate = byMatch.get(r.match_id)!.find(x => x.team === r.team && x.player_id !== r.player_id)
+    out.set(r.player_id, { won: r.team === r.winning_team, partner: mate?.player_id ?? null, match: r.match_id })
+  }
+  return out
 }
 
 /** Always pair: two players who always play on the same team. Kept in the session config, so it needs no new table.
@@ -1116,8 +1149,12 @@ export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
       players = cands.filter(c => r.ids.includes(c.id))
       redrawn = true
     }
-    const found = propose({ players, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid })
-    if (!found.ok) throw err('PH_UNAVAILABLE', found.reason)
+    // Winners vs winners, unless names are drawn again or the organizer mixes this one draw
+    const wvw = !!cfg.winners && !redrawn && a.mix !== true
+    const results = wvw ? await lastResults(ctx, sid) : null
+    const moreComing = wvw ? !!await row(ctx.db, "SELECT 1 FROM matches WHERE session_id = ? AND status IN ('assigned', 'in_progress')", sid) : false
+    const found = propose({ players, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid, results, moreComing })
+    if (!found.ok) throw err(found.wait ? 'PH_WAITING' : 'PH_UNAVAILABLE', found.reason)
     const res = redrawn ? { ...found, rule: 'names drawn again among players with the same place in line' } : found
     const now = ctx.now()
     const bypassed = bypassedIds(cands, res.quartet, format, cfg.max_bypasses)
