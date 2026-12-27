@@ -58,6 +58,8 @@ export interface BoardRow {
   rank: number; player: Player; rating: number; division: Division; provisional: boolean
   /** points won minus points lost, across the ranked games on this board */
   diff: number
+  /** points this player's teams scored, and gave up, across the ranked games on this board */
+  pf: number; pa: number
   wins: number; losses: number; games: number; win_rate: number | null; change: number
 }
 export interface BoardOptions { minGames: number; gender?: Gender | 'all'; format?: MatchFormat | 'all'; period?: Period }
@@ -77,16 +79,17 @@ export function leaderboard(players: Player[], results: Result[], history: Ratin
   for (const p of players) {
     if (p.archived_at) continue
     if (o.gender && o.gender !== 'all' && p.gender !== o.gender) continue
-    let wins = 0, losses = 0, diff = 0
+    let wins = 0, losses = 0, diff = 0, pf = 0, pa = 0
     for (const r of scoped) {
       const me = r.players.find(x => x.player_id === p.id); if (!me) continue
       if (r.match.winning_team === me.team) wins++; else losses++
-      diff += me.team === 'A' ? r.match.score_a - r.match.score_b : r.match.score_b - r.match.score_a
+      const mine = me.team === 'A' ? r.match.score_a : r.match.score_b, theirs = me.team === 'A' ? r.match.score_b : r.match.score_a
+      pf += mine; pa += theirs; diff += mine - theirs
     }
     const change = history.filter(h => h.player_id === p.id && h.reason !== 'initial' && inPeriod(t(h.created_at), period)).reduce((a, h) => a + h.delta, 0)
     const games = wins + losses
     rows.push({ rank: 0, player: p, rating: p.current_rating, division: divisionOf(p.current_rating),
-      provisional: (lifetimeRanked.get(p.id) ?? 0) < o.minGames, wins, losses, games, diff,
+      provisional: (lifetimeRanked.get(p.id) ?? 0) < o.minGames, wins, losses, games, diff, pf, pa,
       win_rate: games ? Math.round((wins / games) * 1000) / 10 : null, change })
   }
   // order inside a tie only: by name, so the list reads the same each time

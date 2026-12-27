@@ -50,7 +50,7 @@ export function RankingsPage() {
           <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </Select>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. When ratings are equal, the bigger point difference (points won minus points lost) ranks higher. Players who match on both share a place. A yellow "New rating" tag means that player has played fewer than ${club.data.settings.min_rank_games} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
+      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. When ratings are equal, the bigger diff ranks higher. Players who match on both share a place. A yellow "New rating" tag means that player has played fewer than ${club.data.settings.min_rank_games} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
 
       {!board.ranked.length ? (
         <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
@@ -91,7 +91,6 @@ export function RankingsPage() {
 
 const photoOf = (r: BoardRow) => r.player.photo_key ?? null
 /** point difference, like "+18 pts" or "−4 pts" */
-const diffText = (d: number) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} pts`
 
 /** Gold, silver and bronze for the top three: a ring round the photo and a medal with the place. */
 const MEDAL: Record<number, { ring: string; chip: string; ink: string }> = {
@@ -117,7 +116,8 @@ function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric:
         <span className="mt-3 line-clamp-2 w-full break-words px-0.5 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
         <span className={`display tnum mt-1 leading-none ${tall ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
         <span className="tnum mt-1.5 whitespace-nowrap text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
-        <span className="tnum whitespace-nowrap text-[0.6875rem] text-mute" title="Points won minus points lost in ranked games">{diffText(r.diff)}</span>
+        <span className="tnum mt-0.5 whitespace-nowrap text-[0.6875rem] text-sub" title={`${r.pf} points scored, ${r.pa} given up in ranked games`}><b className="font-semibold text-ink">{r.pf}</b> scored</span>
+        <span className={`tnum whitespace-nowrap text-[0.6875rem] ${r.diff > 0 ? 'text-lime' : r.diff < 0 ? 'text-err' : 'text-mute'}`} title="Points scored minus points given up in ranked games">{signedNum(r.diff)} diff</span>
         <span className="mt-1.5 flex items-center justify-center gap-1"><DivisionBadge division={r.division} size="sm" /></span>
         {r.provisional && need > 0 && <span className="mt-2 flex w-full justify-center px-0.5"><Settling games={r.games} need={need} center /></span>}
       </Link>
@@ -138,6 +138,8 @@ function Settling({ games, need, center }: { games: number; need: number; center
   )
 }
 
+const signedNum = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`
+
 function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metric: 'rating' | 'change'; need?: number; unplaced?: boolean; tied?: boolean }) {
   const settling = r.provisional && need > 0 && !unplaced
   return (
@@ -150,7 +152,8 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
         <span className="shrink-0"><Avatar name={r.player.display_name} photo={photoOf(r)} size={36} /></span>
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-tight">{r.player.display_name}</div>
-          <div className="tnum mt-0.5 text-[0.75rem] leading-snug text-sub">{unplaced ? 'No ranked games yet' : <>{r.wins}–{r.losses} · {pct(r.win_rate)} · <span className="whitespace-nowrap">{diffText(r.diff)}</span></>}</div>
+          <div className="tnum mt-0.5 text-[0.75rem] leading-snug text-sub">{unplaced ? 'No ranked games yet' : <>{r.wins}–{r.losses} · {pct(r.win_rate)}</>}</div>
+          {!unplaced && <div className="tnum text-[0.75rem] leading-snug text-sub" title={`${r.pf} points scored, ${r.pa} given up in ranked games`}><b className="font-semibold text-ink">{r.pf}</b> scored · <span className={r.diff > 0 ? 'text-lime' : r.diff < 0 ? 'text-err' : ''}>{signedNum(r.diff)} diff</span></div>}
           {settling && <div className="mt-1"><Settling games={r.games} need={need} /></div>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
