@@ -142,7 +142,7 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
         </div>
       </div>
       <p className="mt-2 text-xs text-sub">{r.next
-        ? <><b className="tnum text-ink">{wins}</b> {wins === 1 ? 'win' : 'wins'} in a row to {r.next}. {r.stars} of {r.need} stars now.</>
+        ? <><b className="tnum text-ink">{wins}</b> more {wins === 1 ? 'win' : 'wins'} to reach {r.next}, with no losses on the way.</>
         : <>Top tier. Every win adds a star.</>}</p>
     </section>
   )
