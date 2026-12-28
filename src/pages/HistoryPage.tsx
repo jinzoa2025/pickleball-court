@@ -6,7 +6,7 @@ import { clubSummary } from '@/domain/stats'
 import { downloadCsv, toCsv } from '@/domain/csv'
 import { FORMAT_LABEL } from '@/domain/types'
 import { useClub, useResults } from '@/lib/session'
-import { toPlayer, toResults } from '@/lib/model'
+import { partsOf, toPlayer, toResults } from '@/lib/model'
 import { dayKey, dayLabel, shortName, signed } from '@/lib/format'
 import { Button, Empty, Select, Spinner, Stat } from '@/components/ui'
 import { RatingsHelp } from '@/components/RatingsHelp'
@@ -94,7 +94,7 @@ export function HistoryPage() {
                     return (
                       <div key={t} className={`min-w-0 ${i ? 'order-3 text-right' : ''}`}>
                         <div className={`text-[0.8125rem] leading-tight ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => <span key={x.player_id} className="block break-words">{shortName(name(x.player_id))}</span>)}</div>
-                        <div className="mt-0.5 text-[0.6875rem] text-mute">{m.ranked && d != null ? <span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span> : m.ranked ? '' : 'casual'}</div>
+                        <div className="mt-0.5 text-[0.6875rem] text-mute">{m.ranked && d != null ? <><span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span>{extras(ps[0]) && <span className="block leading-tight">{extras(ps[0])}</span>}</> : m.ranked ? '' : 'casual'}</div>
                       </div>
                     )
                   })}
@@ -117,4 +117,10 @@ export function HistoryPage() {
       })()}
     </div>
   )
+}
+
+/** The extras on top of a plain win or loss, like "Upset win, Big win", for a short line under the points. */
+function extras(x?: { rating_parts?: string | null }) {
+  const p = x ? partsOf(x).filter(y => y.k !== 'win' && y.k !== 'loss') : []
+  return p.length ? p.map(y => y.label).join(', ') : ''
 }

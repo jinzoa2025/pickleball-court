@@ -1,6 +1,7 @@
+import { recountState } from './recount'
 import { clubEvents } from './events'
 import type { Ctx } from './ops'
-import { clubSettings, duprIdsOf, newsOf, requireRole } from './ops'
+import { clubSettings, duprIdsOf, hasParts, newsOf, requireRole } from './ops'
 import type { DB, Stmt } from './db'
 import { err, idArg, parse, row, rows, st } from './util'
 import { STREAK_SQL, streakOf } from '../domain/streak'
@@ -18,6 +19,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
   const sidSql = sessionId ? '?' : "(SELECT id FROM sessions WHERE club_id = ? AND state = 'active' ORDER BY starts_at DESC LIMIT 1)"
   const sidArg = sessionId ? idArg(sessionId, 'Session') : ctx.clubId
   const liveMatches = `SELECT id FROM matches WHERE session_id = ${sidSql} AND (status IN ('assigned', 'in_progress') OR ended_at > 0) ORDER BY assigned_at DESC LIMIT 60`
+  const parts = (await hasParts(db)) ? 'rating_parts, ' : ''
   const q: Record<string, Stmt> = {
     club: st(db, 'SELECT id, name, slug, timezone, public_visibility, listed, area, about, join_policy, settings, write_seq, created_at FROM clubs WHERE id = ?', ctx.clubId),
     players: st(db, `SELECT p.id, p.display_name, p.gender, p.initial_rating, p.current_rating, p.archived_at, p.created_at, p.member_id IS NOT NULL AS has_account, ph.photo_key${admin ? ', p.email, p.phone' : ''}
@@ -47,7 +49,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     sessionCourts: st(db, `SELECT sc.id, sc.court_id, sc.available, sc.display_order, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ${sidSql} ORDER BY sc.display_order`, sidArg),
     queue: st(db, `SELECT player_id, state, checked_in_at, eligible_since, queue_order, games_played, bypass_count, total_wait_seconds, reserved_match_id FROM queue_entries WHERE session_id = ${sidSql}`, sidArg),
     matches: st(db, `SELECT * FROM matches WHERE id IN (${liveMatches}) ORDER BY assigned_at DESC`, sidArg),
-    matchPlayers: st(db, `SELECT match_id, player_id, team, rating_before, rating_after, rating_delta, wait_seconds, active FROM match_players WHERE match_id IN (${liveMatches})`, sidArg),
+    matchPlayers: st(db, `SELECT match_id, player_id, team, rating_before, rating_after, rating_delta, ${parts}wait_seconds, active FROM match_players WHERE match_id IN (${liveMatches})`, sidArg),
     proposal: st(db, `SELECT * FROM match_proposals WHERE session_id = ${sidSql} AND status = 'open' AND expires_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, sidArg, now),
   }
   const keys = Object.keys(q)
@@ -90,7 +92,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     announcements: newsOf(club),
     me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null, streak: r.myGames ? streakOf(r.myGames.map(x => !!x.won)) : null },
     schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
-    ...(admin ? { dupr_ids: duprIdsOf(club) } : {}),
+    ...(admin ? { dupr_ids: duprIdsOf(club), recount: await recountState(ctx, ctx.clubId) } : {}),
     players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),
     courts: r.courts, sessions: r.sessions, live, seq: club.write_seq as number, server_time: now,
   }
@@ -108,7 +110,7 @@ export async function results(ctx: Ctx, q: { from?: number; to?: number; player?
         ${pf ? 'AND EXISTS (SELECT 1 FROM match_players x WHERE x.match_id = m.id AND x.player_id = ?)' : ''}
       ORDER BY m.ended_at DESC LIMIT 5000`, ...[ctx.clubId, from, to, ...(pf ? [pf] : [])])
   const mps = await rows(db,
-    `SELECT mp.match_id, mp.player_id, mp.team, mp.rating_before, mp.rating_after, mp.rating_delta, mp.wait_seconds FROM match_players mp
+    `SELECT mp.match_id, mp.player_id, mp.team, mp.rating_before, mp.rating_after, mp.rating_delta, ${(await hasParts(db)) ? 'mp.rating_parts, ' : ''}mp.wait_seconds FROM match_players mp
       WHERE mp.match_id IN (SELECT m.id FROM matches m WHERE m.club_id = ? AND m.status IN ('completed', 'cancelled') AND m.ended_at >= ? AND m.ended_at < ? ORDER BY m.ended_at DESC LIMIT 5000)`, ctx.clubId, from, to)
   const history = await rows(db, `SELECT id, player_id, match_id, rating_before, delta, rating_after, reason, note, created_at FROM rating_history WHERE club_id = ? ${pf ? 'AND player_id = ?' : ''} ORDER BY created_at, id`, ...[ctx.clubId, ...(pf ? [pf] : [])])
   return { matches: ms, match_players: mps, rating_history: history }

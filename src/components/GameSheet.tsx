@@ -6,10 +6,11 @@ import { can, useAuth, useOp } from '@/lib/session'
 import { minutes, signed, when } from '@/lib/format'
 import { Avatar, Button, Field, Input, Sheet } from '@/components/ui'
 import { isGameComplete } from '@/domain/scoring'
-import type { MatchRow, PlayerRow } from '@/lib/model'
+import { partsOf, type MatchRow, type PlayerRow } from '@/lib/model'
+import { partsLine } from '@/domain/elo'
 
 /** One finished game: full names, the score, and each player's rating change. */
-export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null }[]
+export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null; rating_parts?: string | null }[]
   byId: Map<string, PlayerRow>; tz?: string; onClose: () => void; reopen?: boolean }) {
   const cancelled = m.status === 'cancelled'
   const { auth } = useAuth()
@@ -34,8 +35,9 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
               <ul>
                 {players.filter(x => x.team === t).map(x => {
                   const p = byId.get(x.player_id)
+                  const parts = m.ranked ? partsOf(x) : []
                   return (
-                    <li key={x.player_id} className="flex items-center gap-2 py-1">
+                    <li key={x.player_id} className="flex flex-wrap items-center gap-x-2 py-1">
                       <Avatar name={p?.display_name ?? '?'} photo={p?.photo_key} team={t} size={28} />
                       <span className="min-w-0 flex-1 text-sm font-medium">{p?.display_name ?? 'Former player'}</span>
                       {m.ranked && x.rating_delta != null && (
@@ -44,6 +46,7 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
                           <span className="ml-1.5 text-mute">{Math.round(x.rating_before)} → {Math.round(x.rating_after ?? x.rating_before)}</span>
                         </span>
                       )}
+                      {parts.length > 0 && <span className="tnum w-full pl-9 text-[0.6875rem] text-sub">{partsLine(parts, x.rating_delta ?? undefined)}</span>}
                     </li>
                   )
                 })}

@@ -49,6 +49,7 @@ export function SettingsPage() {
           </Card>
         )}
         {admin && <MatchmakingCard />}
+        {admin && <PointsCard />}
         {admin && <AuditCard />}
       </div>
     </div>
@@ -162,8 +163,6 @@ const KNOBS: { key: string; label: string; hint: string; step?: number }[] = [
   { key: 'skill_weight', label: 'Balance by skill', hint: 'Used by balanced open play. 0 ignores skill.', step: 0.1 },
   { key: 'lookahead', label: 'Look further down the queue', hint: 'Extra players the draw may consider to mix groups. 0 keeps strict order.' },
   { key: 'max_bypasses', label: 'Most times a player can wait extra', hint: 'After this many, they must play next.' },
-  { key: 'min_rank_games', label: 'Games before ranking', hint: 'Players are provisional until then.' },
-  { key: 'k_factor', label: 'Rating speed (K)', hint: 'How much one game moves a rating. 32 is standard. New players move 25% faster, and regulars 25% slower.' },
 ]
 function MatchmakingCard() {
   const s = useClub().data!
@@ -185,6 +184,56 @@ function MatchmakingCard() {
         <Button variant="ghost" disabled={!Object.keys(changed).length} onClick={() => setV(Object.fromEntries(KNOBS.map(k => [k.key, String(cur[k.key])])))}>Undo</Button>
       </div>
       <p className="mt-2 text-xs text-mute">A running session keeps the settings it started with.</p>
+    </Card>
+  )
+}
+
+const POINTS: { key: string; label: string; hint: string }[] = [
+  { key: 'pts_win', label: 'Win', hint: 'Points every player on the winning team gets.' },
+  { key: 'pts_loss', label: 'Loss', hint: 'Points every player on the losing team gives up.' },
+  { key: 'pts_upset', label: 'Upset win, extra', hint: 'For beating a pair rated higher by the gap below.' },
+  { key: 'pts_big_win', label: 'Big win, extra', hint: 'For winning by the margin below or more.' },
+  { key: 'pts_tough_loss', label: 'Tough opponent, back', hint: 'Taken off a loss to a pair rated higher by the gap below.' },
+  { key: 'pts_close_loss', label: 'Close game, back', hint: 'Taken off a loss by just 2 points.' },
+  { key: 'upset_gap', label: 'Stronger pair gap', hint: 'A pair counts as stronger when its average rating is this much higher.' },
+  { key: 'big_win_by', label: 'Big win margin', hint: 'A win by this many points or more is a big win.' },
+  { key: 'min_rank_games', label: 'New rating tag', hint: 'Shows "New" on a player until this many ranked games. It does not change their points.' },
+]
+function PointsCard() {
+  const s = useClub().data!
+  const { run, pending } = useOp()
+  const cur = s.settings as unknown as Record<string, number>
+  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(POINTS.map(k => [k.key, String(cur[k.key])])))
+  const [ask, setAsk] = useState(false)
+  const changed = Object.fromEntries(POINTS.filter(k => Number(v[k.key]) !== cur[k.key] && v[k.key] !== '').map(k => [k.key, Number(v[k.key])]))
+  const rc = s.recount
+  return (
+    <Card title="Ranked points" sub="Every ranked game gives set points for a win or a loss, plus these extras. Each game shows how its points add up.">
+      <div className="grid grid-cols-2 gap-3">
+        {POINTS.map(k => (
+          <Field key={k.key} label={k.label} hint={k.hint}>
+            <Input inputMode="numeric" value={v[k.key]} onChange={e => setV({ ...v, [k.key]: e.target.value.replace(/[^\d]/g, '') })} />
+          </Field>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2">
+        <Button busy={pending} disabled={!Object.keys(changed).length} onClick={() => run('updateSettings', { settings: changed }, { success: 'Saved. The next ranked games use these points.' })}><Check size={17} />Save</Button>
+        <Button variant="ghost" disabled={!Object.keys(changed).length} onClick={() => setV(Object.fromEntries(POINTS.map(k => [k.key, String(cur[k.key])])))}>Undo</Button>
+      </div>
+      <div className="mt-5 border-t border-line pt-4">
+        <div className="font-semibold">Recount past games</div>
+        <p className="mt-1 text-sm text-sub">Counts every ranked game again with these points, from each player's starting rating. Today's ratings are saved first, so you can undo it until the next ranked game ends.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setAsk(true)}><RotateCcw size={16} />Recount past games</Button>
+          {rc?.can_undo && <Button variant="ghost" busy={pending} onClick={() => run('undoRecount', {}, { success: 'Undone. Ratings are back to before the recount.' })}>Undo the recount</Button>}
+        </div>
+        {rc && <p className="mt-2 text-xs text-mute">Last recount {when(rc.at, s.club.timezone)}{rc.can_undo ? '' : '. Ranked games have ended since, so it can no longer be undone.'}</p>}
+      </div>
+      <Sheet open={ask} onClose={() => setAsk(false)} title="Recount past games?"
+        footer={<><Button variant="ghost" className="flex-1" onClick={() => setAsk(false)}>Not now</Button>
+          <Button className="flex-1" busy={pending} onClick={async () => { if (await run('recountRatings', { confirm: 'RECOUNT' }, { success: 'Recounted. Every ranked game now uses fixed points.' })) setAsk(false) }}>Recount</Button></>}>
+        <p className="text-sm text-sub">Every player's rating and place can change. Each past game will show its points breakdown. You can undo this until the next ranked game ends.</p>
+      </Sheet>
     </Card>
   )
 }

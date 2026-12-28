@@ -6,7 +6,7 @@
  */
 import { DEFAULT_SETTINGS, FORMAT_LABEL, LEVELS, levelRating, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
 import { bypassedIds, formatFits, pairMap, priorityOrder, propose, redrawQuartet, type HistoryMatch, type LastResult, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
-import { clampRating, marginFactor, playerK, ratingChange } from '../domain/elo'
+import { clampRating, fixedPoints, type PointPart, type PointRules } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
 import { newSeed } from '../domain/rng'
@@ -229,6 +229,8 @@ const SETTING_LIMITS: Record<string, [number, number, boolean]> = {
   lookahead: [0, 6, true], skip_weight: [0, 500, false], min_rank_games: [0, 100, true], k_factor: [1, 100, true], default_target: [11, 21, true],
   rating_beginner: [100, 3500, true], rating_novice: [100, 3500, true], rating_intermediate: [100, 3500, true], rating_advanced: [100, 3500, true],
   player_scoring: [0, 1, true], chat_on: [0, 1, true], checkin_fixed: [0, 1, true],
+  pts_win: [1, 50, true], pts_loss: [0, 50, true], pts_upset: [0, 50, true], pts_big_win: [0, 50, true], pts_tough_loss: [0, 50, true], pts_close_loss: [0, 50, true],
+  upset_gap: [10, 1000, true], big_win_by: [2, 21, true],
 }
 export async function updateSettings(ctx: Ctx, a: { settings?: unknown }) {
   requireRole(ctx, 'admin')
@@ -1447,22 +1449,31 @@ async function configWithClaim(ctx: Ctx, s: SessionRow, matchId: string, claim: 
   return JSON.stringify({ ...parse<Record<string, unknown>>(s.config, {}), claims: kept })
 }
 
+/** Whether the database has the fixed points column yet (migration 0007). Remembered once it is there. */
+const partsReady = new WeakSet<object>()
+export async function hasParts(db: DB): Promise<boolean> {
+  if (partsReady.has(db)) return true
+  try { await rows(db, 'SELECT rating_parts FROM match_players LIMIT 0'); partsReady.add(db); return true } catch { return false }
+}
+
+/** Fixed points for each player of a finished ranked game, from both pairs' average ratings before it. */
+export function pointsFor(mps: { player_id: string; team: Team; rating_before: number }[], winner: Team, scoreA: number, scoreB: number, rules: Partial<PointRules>) {
+  const avg = (t: Team) => { const xs = mps.filter(x => x.team === t); return xs.reduce((s2, x) => s2 + x.rating_before, 0) / Math.max(1, xs.length) }
+  return (x: { team: Team }): { delta: number; parts: PointPart[] } => {
+    const other: Team = x.team === 'A' ? 'B' : 'A'
+    const mine = x.team === 'A' ? scoreA : scoreB, theirs = x.team === 'A' ? scoreB : scoreA
+    return fixedPoints(avg(x.team), avg(other), x.team === winner, mine, theirs, rules)
+  }
+}
+
 /** The statements that finish a game: ratings, history, and players back in the queue. */
 async function finishPlan(ctx: Ctx, club: ClubRow, m: MatchRow, s: SessionRow, how: string, extra: Record<string, unknown> = {}) {
   const id = m.id
-  const cfg = sessionCfg(club, s)
   const winner: Team = m.score_a > m.score_b ? 'A' : 'B'
   const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; wait_seconds: number }>(ctx.db, 'SELECT id, player_id, team, rating_before, wait_seconds FROM match_players WHERE match_id = ? AND active = 1', id)
   const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
-  const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / 2
-  // rating speed per player: faster for new players, steadier after; a bigger score gap moves more
-  const played = new Map((m.ranked ? await rows<{ player_id: string; n: number }>(ctx.db, `SELECT mp.player_id, count(*) n FROM match_players mp JOIN matches mm ON mm.id = mp.match_id
-    WHERE mm.club_id = ? AND mm.status = 'completed' AND mm.ranked = 1 AND mp.player_id IN (${mps.map(() => '?').join(',')}) GROUP BY mp.player_id`, club.id, ...mps.map(x => x.player_id)) : []).map(r => [r.player_id, r.n]))
-  const gap = marginFactor(Math.max(m.score_a, m.score_b), Math.min(m.score_a, m.score_b), m.target_points)
-  const change = (x: { player_id: string; team: Team }) => {
-    const other: Team = x.team === 'A' ? 'B' : 'A'
-    return ratingChange(avg(x.team), avg(other), x.team === winner, playerK(cfg.k_factor, played.get(x.player_id) ?? 0, cfg.min_rank_games), gap)
-  }
+  const pts = pointsFor(mps, winner, m.score_a, m.score_b, clubSettings(club))
+  const withParts = await hasParts(ctx.db)
   const now = ctx.now()
   const stmts: Stmt[] = [st(ctx.db, "UPDATE matches SET status = 'completed', winning_team = ?, ended_at = ?, version = version + 1 WHERE id = ?", winner, now, id)]
   const changes: { player_id: string; before: number; delta: number; after: number }[] = []
@@ -1470,10 +1481,12 @@ async function finishPlan(ctx: Ctx, club: ClubRow, m: MatchRow, s: SessionRow, h
   const order = [...mps].sort((x, y) => Number(y.team === winner) - Number(x.team === winner) || (x.player_id < y.player_id ? -1 : 1))
   order.forEach((x, i) => {
     const before = cur.get(x.player_id) ?? x.rating_before
-    const d = m.ranked ? change(x) : 0
-    const after = clampRating(before + d)
+    const p = m.ranked ? pts(x) : null
+    const after = clampRating(before + (p?.delta ?? 0))
     changes.push({ player_id: x.player_id, before, delta: after - before, after })
-    stmts.push(st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, active = 0 WHERE id = ?', after, after - before, x.id))
+    stmts.push(withParts
+      ? st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, rating_parts = ?, active = 0 WHERE id = ?', after, after - before, p ? JSON.stringify(p.parts) : null, x.id)
+      : st(ctx.db, 'UPDATE match_players SET rating_after = ?, rating_delta = ?, active = 0 WHERE id = ?', after, after - before, x.id))
     if (m.ranked) {
       stmts.push(st(ctx.db, 'UPDATE players SET current_rating = ?, updated_at = ? WHERE id = ?', after, now, x.player_id))
       stmts.push(st(ctx.db, "INSERT INTO rating_history (club_id, player_id, match_id, rating_before, delta, rating_after, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, 'match', ?)", club.id, x.player_id, id, before, after - before, after, now))
@@ -1573,25 +1586,22 @@ export async function correctResult(ctx: Ctx, a: Record<string, unknown>) {
     if (m.status !== 'completed') throw err('PH_CONFLICT', 'Only a finished game can be fixed here.')
     if (!isGameComplete(sa, sb, m.target_points)) throw err('PH_INVALID', `That is not a finished score. Play to ${m.target_points}, win by 2.`)
     if (sa === m.score_a && sb === m.score_b) throw err('PH_INVALID', 'That is the same score.')
-    const s = await getSession(ctx, m.session_id, false)
-    const cfg = sessionCfg(club, s)
+    await getSession(ctx, m.session_id, false)
     const winner: Team = sa > sb ? 'A' : 'B'
     const mps = await rows<{ id: string; player_id: string; team: Team; rating_before: number; rating_delta: number | null }>(ctx.db, 'SELECT id, player_id, team, rating_before, rating_delta FROM match_players WHERE match_id = ?', id)
     const now = ctx.now()
     const stmts: Stmt[] = [st(ctx.db, 'UPDATE matches SET score_a = ?, score_b = ?, winning_team = ?, override_reason = ?, version = version + 1 WHERE id = ?', sa, sb, winner, reason, id)]
     const changes: { player_id: string; delta: number }[] = []
     if (m.ranked && mps.length) {
-      const avg = (t: Team) => mps.filter(x => x.team === t).reduce((s2, x) => s2 + x.rating_before, 0) / Math.max(1, mps.filter(x => x.team === t).length)
-      // games each player had finished before this one, so the rating speed matches the first time
-      const played = new Map((await rows<{ player_id: string; n: number }>(ctx.db, `SELECT mp.player_id, count(*) n FROM match_players mp JOIN matches mm ON mm.id = mp.match_id
-        WHERE mm.club_id = ? AND mm.status = 'completed' AND mm.ranked = 1 AND mm.ended_at < ? AND mp.player_id IN (${mps.map(() => '?').join(',')}) GROUP BY mp.player_id`, club.id, m.ended_at, ...mps.map(x => x.player_id))).map(r => [r.player_id, r.n]))
-      const gap = marginFactor(Math.max(sa, sb), Math.min(sa, sb), m.target_points)
+      const pts = pointsFor(mps, winner, sa, sb, clubSettings(club))
       const cur = new Map((await rows<{ id: string; current_rating: number }>(ctx.db, `SELECT id, current_rating FROM players WHERE id IN (${mps.map(() => '?').join(',')})`, ...mps.map(x => x.player_id))).map(p => [p.id, p.current_rating]))
       for (const x of mps) {
-        const other: Team = x.team === 'A' ? 'B' : 'A'
-        const want = clampRating(x.rating_before + ratingChange(avg(x.team), avg(other), x.team === winner, playerK(cfg.k_factor, played.get(x.player_id) ?? 0, cfg.min_rank_games), gap)) - x.rating_before
+        const p = pts(x)
+        const want = clampRating(x.rating_before + p.delta) - x.rating_before
         const fix = want - (x.rating_delta ?? 0)
-        stmts.push(st(ctx.db, 'UPDATE match_players SET rating_delta = ?, rating_after = ? WHERE id = ?', want, x.rating_before + want, x.id))
+        stmts.push(await hasParts(ctx.db)
+          ? st(ctx.db, 'UPDATE match_players SET rating_delta = ?, rating_after = ?, rating_parts = ? WHERE id = ?', want, x.rating_before + want, JSON.stringify(p.parts), x.id)
+          : st(ctx.db, 'UPDATE match_players SET rating_delta = ?, rating_after = ? WHERE id = ?', want, x.rating_before + want, x.id))
         if (!fix) continue
         const before = cur.get(x.player_id) ?? x.rating_before, after = clampRating(before + fix)
         changes.push({ player_id: x.player_id, delta: after - before })

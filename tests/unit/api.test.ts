@@ -246,9 +246,8 @@ describe('a full open play session', () => {
     const fin = await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v, request_id: 'finalize-1' })
     expect(fin.ok).toBe(true)
     expect(fin.data.winning_team).toBe('A')
-    // new players, 11-5: 40 x 0.97 x 0.5 = 19
-    expect(fin.data.changes.map((c: any) => Math.abs(c.delta))).toEqual([19, 19, 19, 19])
-    expect(fin.data.changes.reduce((s: number, c: any) => s + c.delta, 0)).toBe(0)
+    // fixed points, 11-5 between even pairs: winners Win +10 and Big win +3, losers Loss -8
+    expect(fin.data.changes.map((c: any) => c.delta)).toEqual([13, 13, -8, -8])
     expect((await op(owner, 'finalizeMatch', { match_id: mid, expected_version: v, request_id: 'finalize-1' })).data).toEqual(fin.data)
 
     const st2 = await state(owner)
@@ -369,7 +368,7 @@ describe('formats and ratings', () => {
     const g = (await state(owner)).players.reduce((m: any, p: any) => ({ ...m, [p.id]: p.gender }), {})
     for (const t of [ok.data.team_a, ok.data.team_b]) expect(t.map((i: string) => g[i]).sort()).toEqual(['female', 'male'])
   })
-  it('gives new underdogs +38 for an 11-0 upset and leaves casual games unrated', async () => {
+  it('gives underdogs Win, Upset win and Big win for an 11-0 upset and leaves casual games unrated', async () => {
     const { owner } = await newClub()
     const ids = await roster(owner, [['L1', 'male', 1500], ['L2', 'male', 1500], ['H1', 'male', 1700], ['H2', 'male', 1700]])
     const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
@@ -380,7 +379,9 @@ describe('formats and ratings', () => {
     let v = 0
     for (let i = 0; i < 11; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
     const f = await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })
-    expect(Object.fromEntries(f.data.changes.map((c: any) => [c.player_id, c.delta]))).toEqual({ [ids.L1]: 38, [ids.L2]: 38, [ids.H1]: -38, [ids.H2]: -38 })
+    expect(Object.fromEntries(f.data.changes.map((c: any) => [c.player_id, c.delta]))).toEqual({ [ids.L1]: 18, [ids.L2]: 18, [ids.H1]: -8, [ids.H2]: -8 })
+    const res0 = await call('GET', '/api/results', undefined, owner)
+    expect(JSON.parse(res0.data.match_players.find((x: any) => x.player_id === ids.L1).rating_parts).map((x: any) => x.k)).toEqual(['win', 'upset', 'big_win'])
 
     const p2 = await op(owner, 'generateProposal', { session_id: sid })
     const m2 = await op(owner, 'assignMatch', { proposal_id: p2.data.id, session_court_id: court, ranked: false })
@@ -391,7 +392,7 @@ describe('formats and ratings', () => {
     const audit = await call('GET', '/api/audit', undefined, owner)
     expect(audit.data.some((x: any) => x.action === 'match.assign_manual' && JSON.parse(x.details).reason === 'Grudge match')).toBe(true)
   })
-  it('moves a settled player slower than a new partner in the same game', async () => {
+  it('gives a new player the same points as a settled partner', async () => {
     const { owner } = await newClub()
     expect((await op(owner, 'updateSettings', { settings: { min_rank_games: 1 } })).ok).toBe(true)
     const ids = await roster(owner, [['S1', 'male', 1400], ['S2', 'male', 1400], ['S3', 'male', 1400], ['S4', 'male', 1400], ['N1', 'male', 1400]])
@@ -409,7 +410,46 @@ describe('formats and ratings', () => {
     await play([ids.S1, ids.S2], [ids.S3, ids.S4])
     const f = await play([ids.S1, ids.N1], [ids.S3, ids.S4])
     const d = Object.fromEntries(f.changes.map((c: any) => [c.player_id, c.delta]))
-    expect(Math.abs(d[ids.N1])).toBeGreaterThan(Math.abs(d[ids.S1]))
+    expect(d[ids.N1]).toBe(d[ids.S1])
+    expect(d[ids.N1]).toBe(10)
+  })
+  it('recounts past games with fixed points and can undo the recount', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['R1', 'male', 1200], ['R2', 'male', 1200], ['R3', 'male', 1400], ['R4', 'male', 1400]])
+    const sid = (await op(owner, 'createSession', { court_count: 1 })).data.id
+    for (const id of Object.values(ids)) await op(owner, 'checkIn', { session_id: sid, player_id: id })
+    const court = (await state(owner)).live.courts[0].id
+    const play = async (a: string[], b: string[], sa: number, sb: number) => {
+      const p = await op(owner, 'manualProposal', { session_id: sid, team_a: a, team_b: b, reason: 'Test game' })
+      const m = await op(owner, 'assignMatch', { proposal_id: p.data.id, session_court_id: court })
+      let v = 0
+      for (let i = 0; i < sb; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'B', delta: 1, expected_version: v })).data.version
+      for (let i = 0; i < sa; i++) v = (await op(owner, 'recordScore', { match_id: m.data.id, team: 'A', delta: 1, expected_version: v })).data.version
+      return (await op(owner, 'finalizeMatch', { match_id: m.data.id, expected_version: v })).data
+    }
+    await play([ids.R1, ids.R2], [ids.R3, ids.R4], 11, 3) // upset, big win: +18 / -8
+    await play([ids.R3, ids.R4], [ids.R1, ids.R2], 11, 9) // 1392 v 1218: +10 / tough opponent and close game -3
+    const before = Object.fromEntries((await state(owner)).players.map((p: any) => [p.id, p.current_rating]))
+    expect(before[ids.R1]).toBe(1200 + 18 - 3)
+    // the club changes its numbers, then recounts
+    expect((await op(owner, 'updateSettings', { settings: { pts_win: 20 } })).ok).toBe(true)
+    expect((await op(owner, 'recountRatings', {})).error?.code).toBe('PH_INVALID')
+    const rc = await op(owner, 'recountRatings', { confirm: 'RECOUNT' })
+    expect(rc.ok).toBe(true)
+    expect(rc.data.games).toBe(2)
+    const after = Object.fromEntries((await state(owner)).players.map((p: any) => [p.id, p.current_rating]))
+    expect(after[ids.R1]).toBe(1200 + 28 - 3)
+    expect(after[ids.R3]).toBe(1400 - 8 + 20)
+    const res = await call('GET', '/api/results', undefined, owner)
+    const first = res.data.match_players.filter((x: any) => x.player_id === ids.R1).sort((x: any, y: any) => x.rating_before - y.rating_before)[0]
+    expect(JSON.parse(first.rating_parts)[0]).toMatchObject({ k: 'win', pts: 20 })
+    expect(res.data.rating_history.filter((h: any) => h.reason === 'match' && h.player_id === ids.R1).map((h: any) => h.delta)).toEqual([28, -3])
+    expect((await state(owner)).recount.can_undo).toBe(true)
+    // undo puts every number back
+    expect((await op(owner, 'undoRecount', {})).ok).toBe(true)
+    const back = Object.fromEntries((await state(owner)).players.map((p: any) => [p.id, p.current_rating]))
+    expect(back).toEqual(before)
+    expect((await op(owner, 'undoRecount', {})).error?.code).toBe('PH_NOT_FOUND')
   })
   it('records admin rating changes with a reason, but not during a match', async () => {
     const { owner } = await newClub()

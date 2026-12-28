@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, X } from 'lucide-react'
-import { divisionOf, type Division } from '@/domain/elo'
+import { divisionOf, rankOf, type Division } from '@/domain/elo'
 import { initials } from '@/lib/format'
 import { photoSrc } from '@/lib/api'
 import { asset } from '@/lib/format'
@@ -115,22 +115,60 @@ export function Logo({ size = 30 }: { size?: number }) {
 
 const DIV_COLOR: Record<Division, [string, string]> = {
   Rookie: ['#3A4A40', '#C9D6CD'], Bronze: ['#6B4426', '#E8B98A'], Silver: ['#4B5663', '#DCE3EA'],
-  Gold: ['#6E5512', '#F6D879'], Platinum: ['#1E5458', '#9EE9E4'], Diamond: ['#3B2E6E', '#CDBEFF'],
+  Gold: ['#6E5512', '#F6D879'], Platinum: ['#1E5458', '#9EE9E4'], Diamond: ['#3B2E6E', '#CDBEFF'], Champion: ['#7A1F2B', '#FFC66E'],
 }
 export function DivisionBadge({ rating, division, size = 'md', provisional }: { rating?: number; division?: Division; size?: 'sm' | 'md' | 'lg'; provisional?: boolean }) {
   const d = division ?? divisionOf(rating ?? 0)
   const [bg, fg] = DIV_COLOR[d]
   const px = size === 'sm' ? 18 : size === 'lg' ? 44 : 26
+  const label = rating != null && division == null ? rankOf(rating).label : d
   return (
-    <span className="inline-flex items-center gap-1.5" title={`${d} division${provisional ? ' (provisional)' : ''}`}>
+    <span className="inline-flex items-center gap-1.5" title={`${label}${provisional ? ' (new rating)' : ''}`}>
       <svg width={px} height={px * 1.15} viewBox="0 0 20 23" aria-hidden>
         <path d="M10 1 18.5 4.2v7.3c0 5-3.7 8.6-8.5 10.5C5.2 20.1 1.5 16.5 1.5 11.5V4.2Z" fill={bg} stroke={fg} strokeWidth="1.4" />
-        {d === 'Diamond' ? <path d="m10 6.5 3.6 4L10 16l-3.6-5.5Z" fill={fg} />
+        {d === 'Champion' ? <path d="M5.2 14.6 4.4 8.4l3.2 2.4L10 6.4l2.4 4.4 3.2-2.4-.8 6.2Z" fill={fg} />
+          : d === 'Diamond' ? <path d="m10 6.5 3.6 4L10 16l-3.6-5.5Z" fill={fg} />
           : d === 'Rookie' ? <circle cx="10" cy="11" r="3" fill={fg} />
           : <path d="m10 6.2 1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4L5.1 9.8l3.4-.5Z" fill={fg} />}
       </svg>
       {size !== 'sm' && <span className="text-xs font-semibold" style={{ color: fg }}>{d}{provisional ? ' · P' : ''}</span>}
     </span>
+  )
+}
+
+/** A player's rank like a game ladder: the tier badge, its division (V to I) and stars, 5 stars to a division. */
+export function RankTag({ rating, size = 'sm', center }: { rating: number; size?: 'sm' | 'md'; center?: boolean }) {
+  const r = rankOf(rating)
+  const [bg, fg] = DIV_COLOR[r.tier]
+  const star = size === 'sm' ? 8 : 11
+  return (
+    <span className={`rank-ink inline-flex flex-col gap-0.5 ${center ? 'items-center' : 'items-end'}`} style={{ '--rk-d': bg, '--rk-l': fg } as React.CSSProperties} title={r.next ? `${r.label} · ${r.toNext} points to ${r.next}` : `${r.label} · ${r.stars} stars`}>
+      <span className="inline-flex items-center gap-1">
+        <DivisionBadge division={r.tier} size="sm" />
+        <span className={`whitespace-nowrap font-bold leading-none ${size === 'sm' ? 'text-[0.6875rem]' : 'text-sm'}`}>{r.label}</span>
+      </span>
+      {r.tier === 'Champion'
+        ? <span className="tnum text-[0.625rem] font-semibold leading-none">★ {r.stars}</span>
+        : r.tier !== 'Rookie' && (
+          <span className="inline-flex gap-[2px]" aria-label={`${r.stars} of 5 stars`}>
+            {[0, 1, 2, 3, 4].map(i => <svg key={i} width={star} height={star} viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" fill={i < r.stars ? 'currentColor' : 'var(--rk-off)'} /></svg>)}
+          </span>
+        )}
+    </span>
+  )
+}
+
+/** How far a player is into their division, and the points to the next one. */
+export function RankProgress({ rating }: { rating: number }) {
+  const r = rankOf(rating)
+  if (!r.next) return <p className="relative mt-3 text-xs text-sub">Top rank. Every 10 points is another star.</p>
+  const span = r.tier === 'Rookie' ? 100 : 50
+  const done = Math.max(0, Math.min(1, 1 - r.toNext / span))
+  return (
+    <div className="relative mt-3">
+      <div className="flex items-center justify-between text-xs"><span className="font-semibold">{r.label}</span><span className="text-sub"><b className="tnum text-ink">{r.toNext}</b> {r.toNext === 1 ? 'point' : 'points'} to {r.next}</span></div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elev"><div className="h-full rounded-full bg-lime" style={{ width: `${Math.max(4, Math.round(done * 100))}%` }} /></div>
+    </div>
   )
 }
 

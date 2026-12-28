@@ -14,6 +14,12 @@ export interface Settings {
   repeat_window: number; near_best_tolerance: number; competitive_tolerance: number; max_bypasses: number
   lookahead: number; skip_weight: number
   min_rank_games: number; k_factor: number; default_target: number
+  /** Fixed rating points for ranked games: a set amount for a win or a loss, plus named extras. */
+  pts_win: number; pts_loss: number; pts_upset: number; pts_big_win: number; pts_tough_loss: number; pts_close_loss: number
+  /** A team rated this much higher (by pair average) counts as stronger, for the upset and tough loss extras. */
+  upset_gap: number
+  /** A win by this many points or more is a big win. */
+  big_win_by: number
   rating_beginner: number; rating_novice: number; rating_intermediate: number; rating_advanced: number
   /** 1: players in a game may keep score and send the final score for the other team to confirm. 0: scorers only. */
   player_scoring: number
@@ -73,6 +79,7 @@ export interface RatingHistory {
 export const DEFAULT_SETTINGS: Omit<Settings, 'club_id'> = {
   skill_weight: 1, partner_weight: 35, opponent_weight: 8, competitive_skill_weight: 1.5, repeat_window: 12,
   near_best_tolerance: 20, competitive_tolerance: 10, max_bypasses: 1, lookahead: 2, skip_weight: 12, min_rank_games: 10, k_factor: 32, default_target: 11,
+  pts_win: 10, pts_loss: 8, pts_upset: 5, pts_big_win: 3, pts_tough_loss: 3, pts_close_loss: 2, upset_gap: 100, big_win_by: 6,
   rating_beginner: 1200, rating_novice: 1300, rating_intermediate: 1400, rating_advanced: 1600,
   player_scoring: 1, chat_on: 1, checkin_fixed: 0,
 }

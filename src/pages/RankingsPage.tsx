@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Crown, Sparkles } from 'lucide-react'
-import { DIVISIONS } from '@/domain/elo'
+import { DIVISIONS, ROMAN } from '@/domain/elo'
 import { leaderboard, type BoardRow } from '@/domain/stats'
 import { FORMAT_LABEL, type Gender, type MatchFormat } from '@/domain/types'
 import { useClub, useResults } from '@/lib/session'
 import { toHistory, toPlayer, toResults } from '@/lib/model'
 import { ordinal, pct, signed } from '@/lib/format'
-import { Avatar, DivisionBadge, Empty, Segmented, Select, Spinner } from '@/components/ui'
+import { Avatar, DivisionBadge, Empty, RankTag, Segmented, Select, Spinner } from '@/components/ui'
 import { asset } from '@/lib/format'
 import { RatingsHelp } from '@/components/RatingsHelp'
 
@@ -83,15 +83,26 @@ export function RankingsPage() {
         </>
       )}
 
-      <h2 className="display mb-2 mt-7 text-[1.25rem]">Divisions</h2>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {DIVISIONS.map((d, i) => (
-          <div key={d.name} className="card flex flex-col items-center gap-1 px-2 py-3 text-center">
-            <DivisionBadge division={d.name} size="lg" />
-            <span className="tnum text-xs text-sub">{i === 0 ? 'under 1200' : `${d.min}+`}</span>
-          </div>
-        ))}
-      </div>
+      <h2 className="display mb-1 mt-7 text-[1.25rem]">Ranks</h2>
+      <p className="mb-2 text-xs text-sub">Each tier has five divisions, V up to I. Every 10 points is a star, and 5 stars move you up a division, so a plain win is one star.</p>
+      <ol className="card divide-y divide-line">
+        {[...DIVISIONS].reverse().map((d, i, all) => {
+          const next = all[i - 1]
+          const range = d.name === 'Rookie' ? `under ${DIVISIONS[1].min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`
+          const divs = d.name === 'Rookie' || d.name === 'Champion' ? null : [5, 4, 3, 2, 1].map(n => ROMAN[n]).join(' · ')
+          const here = board.ranked.filter(r => r.division === d.name).length
+          return (
+            <li key={d.name} className="flex items-center gap-3 px-3 py-2">
+              <DivisionBadge division={d.name} size="lg" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2"><span className="font-semibold">{d.name}</span><span className="tnum text-xs text-sub">{range}</span></div>
+                <div className="text-xs text-mute">{divs ?? (d.name === 'Champion' ? 'Top tier. Stars keep counting.' : 'Before Bronze V')}</div>
+              </div>
+              {here > 0 && <span className="tnum shrink-0 rounded-full bg-lime/12 px-2 py-0.5 text-xs font-semibold text-lime">{here} {here === 1 ? 'player' : 'players'}</span>}
+            </li>
+          )
+        })}
+      </ol>
     </div>
   )
 }
@@ -125,7 +136,7 @@ function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric:
         <span className="tnum mt-1.5 whitespace-nowrap text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <span className="tnum mt-0.5 whitespace-nowrap text-[0.6875rem] text-sub" title={`${r.pf} points scored, ${r.pa} given up in ranked games`}><b className="font-semibold text-ink">{r.pf}</b> scored</span>
         <span className={`tnum whitespace-nowrap text-[0.6875rem] ${r.diff > 0 ? 'text-lime' : r.diff < 0 ? 'text-err' : 'text-mute'}`} title="Points scored minus points given up in ranked games">{signedNum(r.diff)} diff</span>
-        <span className="mt-1.5 flex items-center justify-center gap-1"><DivisionBadge division={r.division} size="sm" /></span>
+        <span className="mt-1.5 flex items-center justify-center"><RankTag rating={r.rating} center /></span>
         {r.provisional && need > 0 && <span className="mt-2 flex w-full justify-center px-0.5"><Settling games={r.games} need={need} center /></span>}
       </Link>
     </li>
@@ -165,7 +176,7 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="display tnum text-right text-[1.375rem] leading-none">{metric === 'rating' ? r.rating : signed(r.change)}</span>
-          <DivisionBadge division={r.division} size="sm" />
+          <RankTag rating={r.rating} />
         </div>
       </Link>
     </li>

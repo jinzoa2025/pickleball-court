@@ -24,6 +24,7 @@ import { handleSite } from './site'
 import { chatDelete, chatList, chatMark, chatPost } from './chat'
 import { TOURNAMENT_OPS, publicTournament, tournamentGet, tournamentList } from './tournaments'
 import { EVENT_OPS } from './events'
+import { RECOUNT_OPS } from './recount'
 import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -153,10 +154,11 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     const tg = /^\/api\/tournaments\/([a-f0-9]{32})$/.exec(path)
     if (req.method === 'GET' && tg) return ok(await tournamentGet(ctx, tg[1]))
     const op = /^\/api\/op\/([A-Za-z]+)$/.exec(path)
-    if (req.method === 'POST' && op && (Object.hasOwn(OPS, op[1]) || Object.hasOwn(TOURNAMENT_OPS, op[1]) || Object.hasOwn(EVENT_OPS, op[1]))) {
+    if (req.method === 'POST' && op && (Object.hasOwn(OPS, op[1]) || Object.hasOwn(TOURNAMENT_OPS, op[1]) || Object.hasOwn(EVENT_OPS, op[1]) || Object.hasOwn(RECOUNT_OPS, op[1]))) {
       const a = await body(req)
       const data = Object.hasOwn(OPS, op[1]) ? await OPS[op[1] as OpName](ctx, a)
         : Object.hasOwn(EVENT_OPS, op[1]) ? await EVENT_OPS[op[1] as keyof typeof EVENT_OPS](ctx, a)
+        : Object.hasOwn(RECOUNT_OPS, op[1]) ? await RECOUNT_OPS[op[1] as keyof typeof RECOUNT_OPS](ctx, a)
         : await TOURNAMENT_OPS[op[1] as keyof typeof TOURNAMENT_OPS](ctx, a)
       // ?with=state sends the fresh screen back with the answer, so the app needs no second trip to show the change
       if (url.searchParams.get('with') !== 'state') return ok(data)

@@ -20,7 +20,7 @@ type ReadBody = (limit?: number) => Promise<Record<string, unknown>>
 const SITE_CODE_LABEL = 'Site admin'
 
 /** Club rows go child first, so nothing points at a row that is gone. */
-const CLUB_TABLES = ['score_events', 'match_players', 'matches', 'match_proposals', 'queue_entries', 'attendance_events', 'session_rsvps', 'event_signups', 'game_events',
+const CLUB_TABLES = ['rating_snapshots', 'score_events', 'match_players', 'matches', 'match_proposals', 'queue_entries', 'attendance_events', 'session_rsvps', 'event_signups', 'game_events',
   'rating_history', 'session_courts', 'sessions', 'courts', 'auth_sessions', 'club_members', 'players', 'access_codes', 'operation_receipts', 'audit_log']
 
 export async function handleSite(req: Request, db: DB, path: string, now: number, readBody: ReadBody) {

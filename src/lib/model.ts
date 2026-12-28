@@ -1,3 +1,4 @@
+import type { PointPart } from '@/domain/elo'
 import type { Streak } from '@/domain/streak'
 /** Shapes the API returns (times are epoch milliseconds), plus adapters to the domain types used by stats. */
 import type { CompetitionMode, Explanation, Gender, Match, MatchFormat, MatchPlayer, Player, QueueState, RatingHistory, Role, Settings, Team } from '@/domain/types'
@@ -29,6 +30,13 @@ export interface MatchRow {
 export interface MatchPlayerRow {
   match_id: string; player_id: string; team: Team; rating_before: number; rating_after: number | null; rating_delta: number | null
   wait_seconds: number; active?: number
+  /** JSON list of fixed points parts, like [{"k":"win","label":"Win","pts":10}]. Missing for games before fixed points. */
+  rating_parts?: string | null
+}
+/** The fixed points breakdown of one player's game, or an empty list for older games. */
+export function partsOf(x: { rating_parts?: string | null }): PointPart[] {
+  if (!x.rating_parts) return []
+  try { const v = JSON.parse(x.rating_parts); return Array.isArray(v) ? v as PointPart[] : [] } catch { return [] }
 }
 export interface ProposalRow {
   id: string; session_id: string; format: MatchFormat; mode: CompetitionMode; team_a: string[]; team_b: string[]
@@ -51,6 +59,8 @@ export interface ClubState {
   }
   /** Each player's DUPR ID, admins only. */
   dupr_ids?: Record<string, string>
+  /** The last recount of ratings, and whether it can still be undone. Admins only. */
+  recount?: { at: number; can_undo: boolean } | null
   /** Club news from the admins. Pinned first, then newest. Older servers send none. */
   announcements?: Announcement[]
   seq: number; server_time: number

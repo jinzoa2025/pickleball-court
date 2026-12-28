@@ -1,6 +1,6 @@
 import { courtState } from '@/pages/PublicBoard'
 import { describe, expect, it } from 'vitest'
-import { eloDelta, divisionOf, expectedScore, marginFactor, playerK, ratingChange } from '@/domain/elo'
+import { eloDelta, divisionOf, expectedScore, fixedPoints, marginFactor, partsLine, playerK, rankOf, ratingChange } from '@/domain/elo'
 import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
 import { bypassedIds, pickQuartet, propose, redrawQuartet, type HistoryMatch, type MatchConfig, type QueueCandidate } from '@/domain/matchmaking'
 import { mulberry32 } from '@/domain/rng'
@@ -26,9 +26,26 @@ describe('Elo', () => {
     expect(expectedScore(1500, 1500)).toBeCloseTo(0.5)
     for (const [a, b] of [[1320, 1610], [1800, 1210], [1400, 1401]]) expect(eloDelta(a, b, true) + eloDelta(b, a, false)).toBe(0)
   })
-  it('maps ratings to divisions', () => {
-    expect([1199, 1200, 1399, 1400, 1600, 1800, 2000, 2400].map(divisionOf))
-      .toEqual(['Rookie', 'Bronze', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Diamond'])
+  it('maps ratings to tiers', () => {
+    expect([1099, 1100, 1349, 1350, 1600, 1850, 2100, 2350].map(divisionOf))
+      .toEqual(['Rookie', 'Bronze', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Champion'])
+  })
+  it('splits each tier into divisions V to I, with 5 stars of 10 points each', () => {
+    expect(rankOf(1200)).toMatchObject({ label: 'Bronze III', stars: 0, next: 'Bronze II', toNext: 50 })
+    expect(rankOf(1238)).toMatchObject({ label: 'Bronze III', stars: 3, toNext: 12 })
+    expect(rankOf(1349)).toMatchObject({ label: 'Bronze I', stars: 4, next: 'Silver V', toNext: 1 })
+    expect(rankOf(2349)).toMatchObject({ label: 'Diamond I', next: 'Champion' })
+    expect(rankOf(2377)).toMatchObject({ label: 'Champion', stars: 2, next: null })
+    expect(rankOf(1000)).toMatchObject({ label: 'Rookie', next: 'Bronze V', toNext: 100 })
+  })
+  it('gives fixed points with named extras', () => {
+    const big = fixedPoints(1200, 1320, true, 11, 3)
+    expect(big.delta).toBe(18)
+    expect(partsLine(big.parts, big.delta)).toBe('Win +10 · Upset win +5 · Big win +3 = +18')
+    expect(fixedPoints(1300, 1200, true, 11, 9).delta).toBe(10)
+    expect(fixedPoints(1200, 1320, false, 9, 11).delta).toBe(-3)
+    expect(fixedPoints(1300, 1200, false, 2, 11).delta).toBe(-8)
+    expect(fixedPoints(1300, 1200, false, 9, 11, { pts_loss: 1, pts_close_loss: 4 }).delta).toBe(0)
   })
 })
 

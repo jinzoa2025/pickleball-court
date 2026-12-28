@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight, HelpCircle } from 'lucide-react'
-import { DIVISIONS, marginFactor, playerK, ratingChange } from '@/domain/elo'
+import { DIVISIONS, POINT_DEFAULTS, ROMAN } from '@/domain/elo'
 import { useClub } from '@/lib/session'
 import { Button, DivisionBadge, Sheet } from './ui'
 
@@ -9,16 +9,8 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
   const [open, setOpen] = useState(false)
   const club = useClub()
   const s = club.data?.settings
-  const k = s?.k_factor ?? 32
   const min = s?.min_rank_games ?? 10
-  const steady = playerK(k, min, min), fresh = playerK(k, 0, min)
-  const close = marginFactor(11, 9, 11), big = marginFactor(11, 2, 11)
-  const even = ratingChange(1400, 1400, true, steady, close)
-  const evenBig = ratingChange(1400, 1400, true, steady, big)
-  const upset = ratingChange(1300, 1500, true, steady, close)
-  const easy = ratingChange(1500, 1300, true, steady, close)
-  const newEven = ratingChange(1400, 1400, true, fresh, close)
-  const most = Math.round(fresh * 1.25)
+  const P = { ...POINT_DEFAULTS, ...(s ?? {}) }
   const row = 'flex items-center justify-between gap-3 rounded-[var(--radius-btn)] bg-ink/5 px-3 py-2'
   return (
     <>
@@ -36,26 +28,39 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
       <Sheet open={open} onClose={() => setOpen(false)} title="How ratings work">
         <div className="space-y-4 text-[0.9375rem] leading-relaxed">
           {children}
-          <p>Every player has a rating. It goes up when your team wins a ranked game and down when it loses. Numbers like <b className="text-lime">+16</b> or <b>-12</b> are rating points, not game points.</p>
+          <p>Every player has a rating. Ranked games add or take away set points, like a game score. Casual games never change it.</p>
 
           <section>
-            <h3 className="mb-1 font-bold">How many points?</h3>
-            <p className="text-sub">Three things decide it. Who you played, how big the win was, and how many ranked games you have played.</p>
-            <ul className="mt-2 space-y-1.5 text-sub">
-              <li><b className="text-ink">Who you played.</b> The app compares the two teams' average ratings. Beating a stronger team gives more points. Losing to a weaker team costs more.</li>
-              <li><b className="text-ink">The score gap.</b> A bigger win moves more points, up to a limit. An 11 to 9 win counts a bit less, and a shutout counts a bit more.</li>
-              <li><b className="text-ink">New players.</b> For their first {min} ranked games, ratings move faster so new players reach their real level sooner. After that, ratings move more steadily.</li>
+            <h3 className="mb-1 font-bold">Points for each ranked game</h3>
+            <ul className="space-y-1.5">
+              <li className={row}><span>Win</span><b className="tnum text-lime">+{P.pts_win}</b></li>
+              <li className={row}><span>Loss</span><b className="tnum text-err">−{P.pts_loss}</b></li>
             </ul>
-            <p className="mt-3 text-sm font-semibold">Examples for a regular player</p>
+            <p className="mt-3 text-sm font-semibold">Extras, added on top</p>
             <ul className="mt-1.5 space-y-1.5">
-              <li className={row}><span>Teams with about the same rating, win 11 to 9</span><b className="tnum text-lime">+{even}</b></li>
-              <li className={row}><span>Teams with about the same rating, win 11 to 2</span><b className="tnum text-lime">+{evenBig}</b></li>
-              <li className={row}><span>Beat a stronger team, 11 to 9</span><b className="tnum text-lime">+{upset}</b></li>
-              <li className={row}><span>Beat a weaker team, 11 to 9</span><b className="tnum text-lime">+{easy}</b></li>
-              <li className={row}><span>New player, teams with about the same rating, 11 to 9</span><b className="tnum text-lime">+{newEven}</b></li>
+              {P.pts_upset > 0 && <li className={row}><span>Upset win: you beat a pair rated {P.upset_gap}+ higher</span><b className="tnum text-lime">+{P.pts_upset}</b></li>}
+              {P.pts_big_win > 0 && <li className={row}><span>Big win: you win by {P.big_win_by} or more</span><b className="tnum text-lime">+{P.pts_big_win}</b></li>}
+              {P.pts_tough_loss > 0 && <li className={row}><span>Tough opponent: you lose to a pair rated {P.upset_gap}+ higher</span><b className="tnum text-lime">+{P.pts_tough_loss} back</b></li>}
+              {P.pts_close_loss > 0 && <li className={row}><span>Close game: you lose by just 2</span><b className="tnum text-lime">+{P.pts_close_loss} back</b></li>}
             </ul>
-            <p className="mt-3 rounded-xl bg-lime/10 px-3 py-2 text-sm text-ink">Why only +{easy} for beating a weaker team? Your team was expected to win, so the win earns only a few points. If you lose to that team, you lose more points.</p>
-            <p className="mt-2 text-sm text-mute">The stronger and weaker examples use teams 200 points apart. A loss takes away points the same way. Partners can get different points when one of them is still new. One game can move a rating by at most {most} points.</p>
+            <p className="mt-3 rounded-xl bg-lime/10 px-3 py-2 text-sm text-ink">Example: your pair beats a stronger pair 11 to 4. Win +{P.pts_win} · Upset win +{P.pts_upset} · Big win +{P.pts_big_win} = +{P.pts_win + P.pts_upset + P.pts_big_win}. Each game in History shows its own breakdown like this.</p>
+            <p className="mt-2 text-sm text-mute">Everyone on a team gets the same points, new players too. "Stronger" compares the two pairs' average ratings before the game. A loss never turns into a gain.</p>
+          </section>
+
+          <section>
+            <h3 className="mb-1 font-bold">Ranks</h3>
+            <p className="text-sub">Ranks climb like a game ladder. Each tier has five divisions, V up to I. Every 10 points is a star, and 5 stars move you up a division, so a plain win is one star.</p>
+            <ul className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              {DIVISIONS.map((d, i) => {
+                const next = DIVISIONS[i + 1]
+                return (
+                  <li key={d.name} className="flex items-center gap-2 rounded-[var(--radius-btn)] bg-ink/5 px-2.5 py-1.5 text-sm">
+                    <DivisionBadge division={d.name} size="sm" />
+                    <span><b>{d.name}</b><span className="block text-xs text-mute">{d.min === -Infinity ? `below ${next!.min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`}{d.name !== 'Rookie' && d.name !== 'Champion' ? ` · ${ROMAN[5]} to ${ROMAN[1]}` : ''}</span></span>
+                  </li>
+                )
+              })}
+            </ul>
           </section>
 
           <section>
@@ -73,23 +78,8 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
           </section>
 
           <section>
-            <h3 className="mb-1 font-bold">Levels</h3>
-            <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {DIVISIONS.map((d, i) => {
-                const next = DIVISIONS[i + 1]
-                return (
-                  <li key={d.name} className="flex items-center gap-2 rounded-[var(--radius-btn)] bg-ink/5 px-2.5 py-1.5 text-sm">
-                    <DivisionBadge division={d.name} size="sm" />
-                    <span><b>{d.name}</b><span className="block text-xs text-mute">{d.min === -Infinity ? `below ${next!.min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`}</span></span>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-
-          <section>
             <h3 className="mb-1 font-bold">New players</h3>
-            <p className="text-sub">New players start at {s?.rating_beginner ?? 1200} for Beginner, {s?.rating_novice ?? 1300} for Novice, {s?.rating_intermediate ?? 1400} for Intermediate and {s?.rating_advanced ?? 1600} for Advanced. Beginner is the starting level unless the organizer picks another. A player gets a place on Rankings after their first ranked game, with a New rating tag until they have played {min}.</p>
+            <p className="text-sub">New players start at {s?.rating_beginner ?? 1200} for Beginner, {s?.rating_novice ?? 1300} for Novice, {s?.rating_intermediate ?? 1400} for Intermediate and {s?.rating_advanced ?? 1600} for Advanced. Beginner is the starting level unless the organizer picks another. A player gets a place on Rankings after their first ranked game. A New tag shows until they have played {min}, but their points are the same as everyone's.</p>
           </section>
         </div>
       </Sheet>
