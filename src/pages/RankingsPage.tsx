@@ -97,18 +97,20 @@ export function RankingsPage() {
           const here = [...board.ranked, ...board.provisional].filter(r => r.division === d.name).length
           const mine = focusRank?.tier === d.name
           return (
-            <li key={d.name} className={`flex items-center gap-2 px-3 py-1.5 text-sm ${mine ? 'bg-lime/10' : ''}`}>
+            <li key={d.name} className={`grid grid-cols-[1.125rem_6.5rem_5.25rem_1fr_auto] items-center gap-x-2 px-3 py-1.5 text-sm ${mine ? 'bg-lime/10' : ''}`}>
               <DivisionBadge division={d.name} size="sm" />
-              <span className="font-semibold">{d.name}</span>
+              <span className="truncate font-semibold">{d.name}</span>
               <span className="tnum text-xs text-sub">{range}</span>
-              <span className="flex-1" />
-              {mine && <span className="shrink-0 rounded-full bg-lime px-2 py-0.5 text-[0.6875rem] font-bold text-on-lime">{focusRank!.label}</span>}
-              {here > 0 && <span className="tnum shrink-0 text-xs text-mute">{here}</span>}
+              <span className="text-xs text-mute">{d.name === 'Warrior' || d.name === 'Mythic' ? '' : 'V to I'}</span>
+              <span className="flex items-center justify-end gap-1.5">
+                {mine && <span className="rounded-full bg-lime px-2 py-0.5 text-[0.6875rem] font-bold text-on-lime">{focusRank!.label}</span>}
+                <span className="tnum w-4 text-right text-xs text-mute">{here || ''}</span>
+              </span>
             </li>
           )
         })}
       </ol>
-      <p className="mt-1.5 text-xs text-mute">Elite to Legend each have divisions V up to I. 10 points is a star, and 5 stars move you up one division.</p>
+      <p className="mt-1.5 text-xs text-mute">10 points is a star. 5 stars move you up a division.</p>
     </div>
   )
 }
