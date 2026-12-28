@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ChevronRight, HelpCircle } from 'lucide-react'
 import { DIVISIONS, marginFactor, playerK, ratingChange } from '@/domain/elo'
 import { useClub } from '@/lib/session'
 import { Button, DivisionBadge, Sheet } from './ui'
 
 /** A plain-words note on how rating points like +11 or -15 are worked out. Numbers come from this club's own settings. */
-export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 'button' | 'card'; className?: string }) {
+export function RatingsHelp({ variant = 'button', className = '', children }: { variant?: 'button' | 'card' | 'chip'; className?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const club = useClub()
   const s = club.data?.settings
@@ -28,9 +28,14 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
           <span className="min-w-0 flex-1"><span className="block font-semibold">How do points like +11 work?</span><span className="block text-sm text-sub">Tap to see how ratings go up and down</span></span>
           <ChevronRight size={18} className="shrink-0 text-mute" aria-hidden />
         </button>
+      ) : variant === 'chip' ? (
+        <button type="button" onClick={() => setOpen(true)} className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surf px-3 text-[0.8125rem] font-semibold text-lime transition hover:border-lime/50 ${className}`}>
+          <HelpCircle size={15} aria-hidden />How it works
+        </button>
       ) : <Button variant="ghost" size="sm" onClick={() => setOpen(true)}><HelpCircle size={16} />How ratings work</Button>}
       <Sheet open={open} onClose={() => setOpen(false)} title="How ratings work">
         <div className="space-y-4 text-[0.9375rem] leading-relaxed">
+          {children}
           <p>Every player has a rating. It goes up when your team wins a ranked game and down when it loses. Numbers like <b className="text-lime">+16</b> or <b>-12</b> are rating points, not game points.</p>
 
           <section>
@@ -84,7 +89,7 @@ export function RatingsHelp({ variant = 'button', className = '' }: { variant?: 
 
           <section>
             <h3 className="mb-1 font-bold">New players</h3>
-            <p className="text-sub">New players start at {s?.rating_beginner ?? 1200} for Beginner, {s?.rating_novice ?? 1300} for Novice, {s?.rating_intermediate ?? 1400} for Intermediate and {s?.rating_advanced ?? 1600} for Advanced. Beginner is the starting level unless the organizer picks another. A player appears on the Rankings list after {min} ranked games.</p>
+            <p className="text-sub">New players start at {s?.rating_beginner ?? 1200} for Beginner, {s?.rating_novice ?? 1300} for Novice, {s?.rating_intermediate ?? 1400} for Intermediate and {s?.rating_advanced ?? 1600} for Advanced. Beginner is the starting level unless the organizer picks another. A player gets a place on Rankings after their first ranked game, with a New rating tag until they have played {min}.</p>
           </section>
         </div>
       </Sheet>

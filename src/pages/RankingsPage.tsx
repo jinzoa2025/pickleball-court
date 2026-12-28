@@ -36,27 +36,34 @@ export function RankingsPage() {
 
   return (
     <div>
-      <div className="flex items-end justify-between gap-3">
-        <div><div className="eyebrow">Ranked arena</div>
-        <h1 className="display text-[1.75rem] leading-tight">Rankings</h1></div>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="display text-[1.375rem] leading-none">Rankings</h1>
+        <RatingsHelp variant="chip">
+          <section>
+            <h3 className="mb-1 font-bold">How places are decided</h3>
+            <p className="text-sub">{metric === 'rating'
+              ? `Places go by rating, 1st to last, for everyone with a ranked game. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. When ratings are equal, the bigger diff ranks higher. Players who match on both share a place. A yellow "New rating" tag means that player has played fewer than ${minGames} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.`
+              : 'For 30 days and 7 days, places go by rating gained in that period, for players with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
+          </section>
+        </RatingsHelp>
       </div>
-      <RatingsHelp variant="card" className="mt-3" />
-      <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_180px_200px]">
+      <div className="mt-3 space-y-2">
         <Segmented label="Period" value={period} onChange={setPeriod} options={[{ value: 'all', label: 'All time' }, { value: 'month', label: '30 days' }, { value: 'week', label: '7 days' }]} />
-        <Select aria-label="Gender" value={gender} onChange={e => setGender(e.target.value as Gender | 'all')}>
-          <option value="all">Everyone</option><option value="male">Men</option><option value="female">Women</option>
-        </Select>
-        <Select aria-label="Format" value={format} onChange={e => setFormat(e.target.value as MatchFormat | 'all')} disabled={period === 'all'}>
-          <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
-        </Select>
+        <div className="grid grid-cols-2 gap-2">
+          <Select aria-label="Gender" className="!min-h-9 rounded-full text-[0.8125rem]" value={gender} onChange={e => setGender(e.target.value as Gender | 'all')}>
+            <option value="all">Everyone</option><option value="male">Men</option><option value="female">Women</option>
+          </Select>
+          <Select aria-label="Format" className="!min-h-9 rounded-full text-[0.8125rem] disabled:opacity-60" value={format} onChange={e => setFormat(e.target.value as MatchFormat | 'all')} disabled={period === 'all'} title={period === 'all' ? 'Pick 30 days or 7 days to filter by format' : undefined}>
+            <option value="all">All formats</option>{(Object.keys(FORMAT_LABEL) as MatchFormat[]).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
+          </Select>
+        </div>
       </div>
-      <p className="mt-2 text-xs text-mute">{metric === 'rating' ? `Places go by rating, 1st to last, for everyone with a ranked game. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. When ratings are equal, the bigger diff ranks higher. Players who match on both share a place. A yellow "New rating" tag means that player has played fewer than ${club.data.settings.min_rank_games} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.` : 'Ranked by rating gained in this period, with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
 
       {!board.ranked.length ? (
-        <div className="mt-5"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
+        <div className="mt-4"><Empty title="No rankings yet" body="Ranked games build the board. Casual games never change ratings." image={asset('images/paddle.webp')} /></div>
       ) : (
         <>
-          <ol className="mt-5 grid grid-cols-3 items-end gap-2" aria-label="Top three">
+          <ol className="mt-3 grid grid-cols-3 items-end gap-2" aria-label="Top three">
             {[top[1], top[0], top[2]].map((r, i) => r ? <Podium key={r.player.id} r={r} tied={tiedAt(r.rank)} metric={metric} need={metric === 'rating' ? minGames : 0} /> : <li key={i} />)}
           </ol>
           {rest.length > 0 && (
