@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Crown, Sparkles } from 'lucide-react'
-import { DIVISIONS, ROMAN } from '@/domain/elo'
+import { DIVISIONS, rankOf, STAR_POINTS } from '@/domain/elo'
 import { leaderboard, type BoardRow } from '@/domain/stats'
 import { FORMAT_LABEL, type Gender, type MatchFormat } from '@/domain/types'
 import { useClub, useResults } from '@/lib/session'
@@ -19,6 +19,7 @@ export function RankingsPage() {
   const [period, setPeriod] = useState<PeriodKey>('all')
   const [gender, setGender] = useState<Gender | 'all'>('all')
   const [format, setFormat] = useState<MatchFormat | 'all'>('all')
+  const [focus, setFocus] = useState<string | null>(() => localStorage.getItem('ph-rank-focus'))
   const board = useMemo(() => {
     if (!club.data || !res.data) return null
     const now = Date.now()
@@ -32,6 +33,10 @@ export function RankingsPage() {
   const rest = board.ranked.slice(3)
   const metric = board.metric
   const minGames = club.data.settings.min_rank_games
+  const everyone = [...board.ranked, ...board.provisional]
+  const focusId = club.data.me.player_id && everyone.some(r => r.player.id === club.data!.me.player_id) ? club.data.me.player_id : focus && everyone.some(r => r.player.id === focus) ? focus : board.ranked[0]?.player.id ?? null
+  const focusRow = everyone.find(r => r.player.id === focusId)
+  const focusRank = focusRow ? rankOf(focusRow.rating) : null
   const tiedAt = (rank: number) => board.ranked.filter(x => x.rank === rank).length > 1
 
   return (
@@ -83,27 +88,70 @@ export function RankingsPage() {
         </>
       )}
 
-      <h2 className="display mb-1 mt-7 text-[1.25rem]">Ranks</h2>
-      <p className="mb-2 text-xs text-sub">Each tier has five divisions, V up to I. Every 10 points is a star, and 5 stars move you up a division, so a plain win is one star.</p>
-      <ol className="card divide-y divide-line">
+      <h2 className="display mb-2 mt-7 text-[1.25rem]">Ranks</h2>
+      <RankCard players={[...board.ranked, ...board.provisional].map(r => ({ id: r.player.id, name: r.player.display_name, rating: r.rating }))} me={club.data.me.player_id} onPick={setFocus} focus={focusId} />
+      <ol className="card mt-2 divide-y divide-line">
         {[...DIVISIONS].reverse().map((d, i, all) => {
           const next = all[i - 1]
-          const range = d.name === 'Rookie' ? `under ${DIVISIONS[1].min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`
-          const divs = d.name === 'Rookie' || d.name === 'Champion' ? null : [5, 4, 3, 2, 1].map(n => ROMAN[n]).join(' · ')
-          const here = board.ranked.filter(r => r.division === d.name).length
+          const range = d.name === 'Rookie' ? `under ${DIVISIONS[1].min}` : next ? `${d.min}–${next.min - 1}` : `${d.min}+`
+          const here = [...board.ranked, ...board.provisional].filter(r => r.division === d.name).length
+          const mine = focusRank?.tier === d.name
           return (
-            <li key={d.name} className="flex items-center gap-3 px-3 py-2">
-              <DivisionBadge division={d.name} size="lg" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2"><span className="font-semibold">{d.name}</span><span className="tnum text-xs text-sub">{range}</span></div>
-                <div className="text-xs text-mute">{divs ?? (d.name === 'Champion' ? 'Top tier. Stars keep counting.' : 'Before Bronze V')}</div>
-              </div>
-              {here > 0 && <span className="tnum shrink-0 rounded-full bg-lime/12 px-2 py-0.5 text-xs font-semibold text-lime">{here} {here === 1 ? 'player' : 'players'}</span>}
+            <li key={d.name} className={`flex items-center gap-2 px-3 py-1.5 text-sm ${mine ? 'bg-lime/10' : ''}`}>
+              <DivisionBadge division={d.name} size="sm" />
+              <span className="font-semibold">{d.name}</span>
+              <span className="tnum text-xs text-sub">{range}</span>
+              <span className="flex-1" />
+              {mine && <span className="shrink-0 rounded-full bg-lime px-2 py-0.5 text-[0.6875rem] font-bold text-on-lime">{focusRank!.label}</span>}
+              {here > 0 && <span className="tnum shrink-0 text-xs text-mute">{here}</span>}
             </li>
           )
         })}
       </ol>
+      <p className="mt-1.5 text-xs text-mute">Bronze to Diamond each have divisions V up to I. 10 points is a star, and 5 stars move you up one division.</p>
     </div>
+  )
+}
+
+/** One player's rank like a game: tier and division, stars, and a bar to the next division. Shows your own when you are a player here. */
+function RankCard({ players, me, focus, onPick }: { players: { id: string; name: string; rating: number }[]; me: string | null; focus: string | null; onPick: (id: string) => void }) {
+  const p = players.find(x => x.id === focus)
+  if (!p) return null
+  const r = rankOf(p.rating)
+  const mineIsLinked = !!me && me === p.id
+  const span = r.tier === 'Champion' ? STAR_POINTS : r.tier === 'Rookie' ? 100 : 50
+  const done = r.tier === 'Champion' ? 1 - r.toNext / STAR_POINTS : Math.max(0, Math.min(1, 1 - r.toNext / span))
+  const wins = Math.ceil(r.toNext / 10)
+  return (
+    <section className="card relative overflow-hidden p-3">
+      <div className="flex items-center gap-3">
+        <DivisionBadge division={r.tier} size="lg" bare />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-xs text-sub">
+            {mineIsLinked ? <span>Your rank</span> : (
+              <select aria-label="Player" value={p.id} onChange={e => { onPick(e.target.value); localStorage.setItem('ph-rank-focus', e.target.value) }}
+                className="max-w-[12rem] truncate rounded-full border border-line bg-bg px-2 py-0.5 text-xs font-semibold text-ink">
+                {players.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            )}
+            <span className="tnum">{p.rating}</span>
+          </div>
+          <div className="display text-[1.375rem] leading-tight">{r.label}</div>
+          {r.tier !== 'Rookie' && <RankStars n={r.tier === 'Champion' ? Math.min(5, r.stars) : r.stars} extra={r.tier === 'Champion' ? r.stars : undefined} />}
+        </div>
+      </div>
+      <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-elev"><div className="h-full rounded-full bg-lime" style={{ width: `${Math.max(4, Math.round(done * 100))}%` }} /></div>
+      <p className="mt-1 text-xs text-sub">{r.next ? <><b className="tnum text-ink">{r.toNext}</b> points to {r.next}, about {wins} {wins === 1 ? 'win' : 'wins'}</> : <><b className="tnum text-ink">{r.toNext}</b> points to the next star</>}</p>
+    </section>
+  )
+}
+
+function RankStars({ n, extra }: { n: number; extra?: number }) {
+  return (
+    <span className="mt-0.5 inline-flex items-center gap-[3px]" aria-label={`${extra ?? n} stars`}>
+      {[0, 1, 2, 3, 4].map(i => <svg key={i} width="14" height="14" viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" className={i < n ? 'fill-[#E0A82E]' : 'fill-ink/15'} /></svg>)}
+      {extra != null && extra > 5 && <span className="tnum ml-1 text-xs font-semibold text-sub">×{extra}</span>}
+    </span>
   )
 }
 

@@ -117,7 +117,7 @@ const DIV_COLOR: Record<Division, [string, string]> = {
   Rookie: ['#3A4A40', '#C9D6CD'], Bronze: ['#6B4426', '#E8B98A'], Silver: ['#4B5663', '#DCE3EA'],
   Gold: ['#6E5512', '#F6D879'], Platinum: ['#1E5458', '#9EE9E4'], Diamond: ['#3B2E6E', '#CDBEFF'], Champion: ['#7A1F2B', '#FFC66E'],
 }
-export function DivisionBadge({ rating, division, size = 'md', provisional }: { rating?: number; division?: Division; size?: 'sm' | 'md' | 'lg'; provisional?: boolean }) {
+export function DivisionBadge({ rating, division, size = 'md', provisional, bare }: { rating?: number; division?: Division; size?: 'sm' | 'md' | 'lg'; provisional?: boolean; bare?: boolean }) {
   const d = division ?? divisionOf(rating ?? 0)
   const [bg, fg] = DIV_COLOR[d]
   const px = size === 'sm' ? 18 : size === 'lg' ? 44 : 26
@@ -131,7 +131,7 @@ export function DivisionBadge({ rating, division, size = 'md', provisional }: { 
           : d === 'Rookie' ? <circle cx="10" cy="11" r="3" fill={fg} />
           : <path d="m10 6.2 1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4L5.1 9.8l3.4-.5Z" fill={fg} />}
       </svg>
-      {size !== 'sm' && <span className="text-xs font-semibold" style={{ color: fg }}>{d}{provisional ? ' · P' : ''}</span>}
+      {size !== 'sm' && !bare && <span className="text-xs font-semibold" style={{ color: fg }}>{d}{provisional ? ' · P' : ''}</span>}
     </span>
   )
 }
