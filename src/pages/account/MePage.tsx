@@ -136,6 +136,8 @@ function MyRanks() {
   const avgText = Number.isInteger(avg) ? ordinal(avg) : avg.toFixed(1)
   const avgRating = Math.round(placed.reduce((a, c) => a + c.rating!, 0) / placed.length)
   const best = Math.min(...placed.map(c => c.place!))
+  // the highest star rank across clubs
+  const bestStar = placed.map(c => c.star).filter(Boolean).sort((a, b) => b!.score - a!.score)[0] ?? null
   return (
     <section className="mt-6 rise-in-2" aria-label="My ranks">
       <h2 className="display mb-2 text-2xl">My ranks</h2>
@@ -149,7 +151,7 @@ function MyRanks() {
           <div className="ml-auto text-right">
             <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-sub">{placed.length > 1 ? 'Average rating' : 'Rating'}</div>
             <div className="display tnum text-[1.75rem] leading-none">{avgRating}</div>
-            <div className="mt-1 flex justify-end"><RankTag rating={avgRating} /></div>
+            <div className="mt-1 flex justify-end"><RankTag rank={bestStar} /></div>
           </div>
         </div>
       </div>
@@ -165,7 +167,7 @@ function MyRanks() {
                 <div className="text-xs text-sub">{ordinal(c.place!)} of {c.field} · {c.ranked_games} ranked {c.ranked_games === 1 ? 'game' : 'games'}</div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-elev"><div className="rank-bar h-full rounded-full bg-lime" style={{ width: `${Math.max(6, Math.round(pct * 100))}%` }} /></div>
               </div>
-              <div className="text-right"><div className="display tnum text-[1.25rem] leading-none">{c.rating}</div><div className="mt-1 flex justify-end"><RankTag rating={c.rating!} /></div></div>
+              <div className="text-right"><div className="display tnum text-[1.25rem] leading-none">{c.rating}</div><div className="mt-1 flex justify-end"><RankTag rank={c.star} /></div></div>
             </li>
           )
         })}

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight, HelpCircle } from 'lucide-react'
-import { DIVISIONS, POINT_DEFAULTS, ROMAN } from '@/domain/elo'
+import { POINT_DEFAULTS, ROMAN } from '@/domain/elo'
+import { LADDER } from '@/domain/stars'
 import { useClub } from '@/lib/session'
 import { Button, DivisionBadge, Sheet } from './ui'
 
@@ -49,17 +50,14 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
 
           <section>
             <h3 className="mb-1 font-bold">Ranks</h3>
-            <p className="text-sub">Ranks climb like a game ladder. Each tier has five divisions, V up to I. Every 10 points is a star, and 5 stars move you up a division, so a plain win is one star.</p>
+            <p className="text-sub">Ranks climb like a game ladder, with stars. A ranked win gives you a star and a loss takes one away. Beating a stronger pair gives a bonus star, and losing by just 2 points keeps your star. Fill a division's stars, then win once more to move up and start the next one with 1 star. A loss at 0 stars drops you a division, but never into a lower tier. Rating points still pick fair teams and break ties.</p>
             <ul className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {DIVISIONS.map((d, i) => {
-                const next = DIVISIONS[i + 1]
-                return (
-                  <li key={d.name} className="flex items-center gap-2 rounded-[var(--radius-btn)] bg-ink/5 px-2.5 py-1.5 text-sm">
-                    <DivisionBadge division={d.name} size="sm" />
-                    <span><b>{d.name}</b><span className="block text-xs text-mute">{d.min === -Infinity ? `below ${next!.min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`}{d.name !== 'Warrior' && d.name !== 'Mythic' ? ` · ${ROMAN[5]} to ${ROMAN[1]}` : ''}</span></span>
-                  </li>
-                )
-              })}
+              {LADDER.map(d => (
+                <li key={d.tier} className="flex items-center gap-2 rounded-[var(--radius-btn)] bg-ink/5 px-2.5 py-1.5 text-sm">
+                  <DivisionBadge division={d.tier} size="sm" />
+                  <span><b>{d.tier}</b><span className="block text-xs text-mute">{d.divs ? `${ROMAN[d.divs]} to ${ROMAN[1]} · ${d.stars} stars each` : 'stars keep adding up'}</span></span>
+                </li>
+              ))}
             </ul>
           </section>
 

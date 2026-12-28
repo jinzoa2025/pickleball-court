@@ -1,4 +1,5 @@
 import { recountState } from './recount'
+import { clubStars } from './stars'
 import { clubEvents } from './events'
 import type { Ctx } from './ops'
 import { clubSettings, duprIdsOf, hasParts, newsOf, requireRole } from './ops'
@@ -86,6 +87,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
       proposal: proposal ? { ...proposal, team_a: JSON.parse(proposal.team_a), team_b: JSON.parse(proposal.team_b), explanation: JSON.parse(proposal.explanation) } : null,
     }
   }
+  const stars = await clubStars(db, ctx.clubId, club.settings)
   return {
     club: { ...club, public_visibility: !!club.public_visibility, listed: !!club.listed, settings: undefined },
     settings: clubSettings(club),
@@ -93,7 +95,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null, streak: r.myGames ? streakOf(r.myGames.map(x => !!x.won)) : null },
     schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
     ...(admin ? { dupr_ids: duprIdsOf(club), recount: await recountState(ctx, ctx.clubId) } : {}),
-    players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0 } }),
+    players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0, star: stars.of(p.id) } }),
     courts: r.courts, sessions: r.sessions, live, seq: club.write_seq as number, server_time: now,
   }
 }
@@ -113,6 +115,8 @@ export async function results(ctx: Ctx, q: { from?: number; to?: number; player?
     `SELECT mp.match_id, mp.player_id, mp.team, mp.rating_before, mp.rating_after, mp.rating_delta, ${(await hasParts(db)) ? 'mp.rating_parts, ' : ''}mp.wait_seconds FROM match_players mp
       WHERE mp.match_id IN (SELECT m.id FROM matches m WHERE m.club_id = ? AND m.status IN ('completed', 'cancelled') AND m.ended_at >= ? AND m.ended_at < ? ORDER BY m.ended_at DESC LIMIT 5000)`, ctx.clubId, from, to)
   const history = await rows(db, `SELECT id, player_id, match_id, rating_before, delta, rating_after, reason, note, created_at FROM rating_history WHERE club_id = ? ${pf ? 'AND player_id = ?' : ''} ORDER BY created_at, id`, ...[ctx.clubId, ...(pf ? [pf] : [])])
+  const stars = await clubStars(db, ctx.clubId)
+  for (const x of mps as { match_id: string; player_id: string; star_delta?: number }[]) { const d = stars.deltas.get(`${x.match_id}:${x.player_id}`); if (d != null) x.star_delta = d }
   return { matches: ms, match_players: mps, rating_history: history }
 }
 

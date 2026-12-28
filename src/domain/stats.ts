@@ -1,6 +1,7 @@
 /** Rankings and analytics computed from stored, completed results only. Cancelled matches never count. */
 import type { Gender, Match, MatchFormat, MatchPlayer, Player, RatingHistory } from './types'
 import { divisionOf, type Division } from './elo'
+import type { StarRank } from './stars'
 
 export interface Result { match: Match; players: MatchPlayer[] }
 export interface Period { from?: number; to?: number }
@@ -57,12 +58,13 @@ export function playerStats(playerId: string, results: Result[], p: Period = {})
 export interface BoardRow {
   rank: number; player: Player; rating: number; division: Division; provisional: boolean
   /** points won minus points lost, across the ranked games on this board */
+  star?: StarRank
   diff: number
   /** points this player's teams scored, and gave up, across the ranked games on this board */
   pf: number; pa: number
   wins: number; losses: number; games: number; win_rate: number | null; change: number
 }
-export interface BoardOptions { minGames: number; gender?: Gender | 'all'; format?: MatchFormat | 'all'; period?: Period }
+export interface BoardOptions { minGames: number; gender?: Gender | 'all'; format?: MatchFormat | 'all'; period?: Period; stars?: Map<string, StarRank> }
 
 /**
  * Lifetime board ranks everyone with a ranked game by current Elo; provisional marks those under minGames.
@@ -88,7 +90,8 @@ export function leaderboard(players: Player[], results: Result[], history: Ratin
     }
     const change = history.filter(h => h.player_id === p.id && h.reason !== 'initial' && inPeriod(t(h.created_at), period)).reduce((a, h) => a + h.delta, 0)
     const games = wins + losses
-    rows.push({ rank: 0, player: p, rating: p.current_rating, division: divisionOf(p.current_rating),
+    const star = o.stars?.get(p.id)
+    rows.push({ rank: 0, player: p, rating: p.current_rating, division: star?.tier ?? divisionOf(p.current_rating), star,
       provisional: (lifetimeRanked.get(p.id) ?? 0) < o.minGames, wins, losses, games, diff, pf, pa,
       win_rate: games ? Math.round((wins / games) * 1000) / 10 : null, change })
   }
@@ -101,8 +104,10 @@ export function leaderboard(players: Player[], results: Result[], history: Ratin
     // everyone who played a ranked game gets a place, 1st to last. Players still short of minGames keep their place
     // and carry provisional, so the board can mark them as new. Players with no ranked game yet have no place.
     const played = (r: BoardRow) => (lifetimeRanked.get(r.player.id) ?? 0) > 0
-    const ranked = rows.filter(played).sort((a, b) => b.rating - a.rating || b.diff - a.diff || tie(a, b))
-    place(ranked, r => r.rating)
+    // star rank first, like a game ladder; rating points break ties
+    const sc = (r: BoardRow) => (r.star?.score ?? 0) * 10000 + r.rating
+    const ranked = rows.filter(played).sort((a, b) => sc(b) - sc(a) || b.diff - a.diff || tie(a, b))
+    place(ranked, sc)
     const provisional = rows.filter(r => !played(r)).sort((a, b) => b.rating - a.rating || tie(a, b))
     return { ranked, provisional, metric: 'rating' }
   }

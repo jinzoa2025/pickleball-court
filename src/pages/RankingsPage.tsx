@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Crown, Sparkles } from 'lucide-react'
-import { DIVISIONS, rankOf, STAR_POINTS } from '@/domain/elo'
+import { LADDER, startRank, type StarRank } from '@/domain/stars'
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V']
 import { leaderboard, type BoardRow } from '@/domain/stats'
 import { FORMAT_LABEL, type Gender, type MatchFormat } from '@/domain/types'
 import { useClub, useResults } from '@/lib/session'
@@ -25,7 +27,8 @@ export function RankingsPage() {
     const now = Date.now()
     const from = period === 'week' ? now - 7 * 864e5 : period === 'month' ? now - 30 * 864e5 : undefined
     return leaderboard(club.data.players.map(toPlayer), toResults(res.data), toHistory(res.data),
-      { minGames: period === 'all' ? club.data.settings.min_rank_games : Math.min(3, club.data.settings.min_rank_games), gender, format, period: from ? { from } : {} })
+      { minGames: period === 'all' ? club.data.settings.min_rank_games : Math.min(3, club.data.settings.min_rank_games), gender, format, period: from ? { from } : {},
+        stars: new Map(club.data.players.flatMap(p => p.star ? [[p.id, p.star] as const] : [])) })
   }, [club.data, res.data, period, gender, format])
   if (club.isLoading || res.isLoading) return <Spinner />
   if (!board || !club.data) return null
@@ -36,7 +39,7 @@ export function RankingsPage() {
   const everyone = [...board.ranked, ...board.provisional]
   const focusId = club.data.me.player_id && everyone.some(r => r.player.id === club.data!.me.player_id) ? club.data.me.player_id : focus && everyone.some(r => r.player.id === focus) ? focus : board.ranked[0]?.player.id ?? null
   const focusRow = everyone.find(r => r.player.id === focusId)
-  const focusRank = focusRow ? rankOf(focusRow.rating) : null
+  const focusRank = focusRow ? focusRow.star ?? startRank() : null
   const tiedAt = (rank: number) => board.ranked.filter(x => x.rank === rank).length > 1
 
   return (
@@ -47,7 +50,7 @@ export function RankingsPage() {
           <section>
             <h3 className="mb-1 font-bold">How places are decided</h3>
             <p className="text-sub">{metric === 'rating'
-              ? `Places go by rating, 1st to last, for everyone with a ranked game. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. When ratings are equal, the bigger diff ranks higher. Players who match on both share a place. A yellow "New rating" tag means that player has played fewer than ${minGames} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.`
+              ? `Places go by rank and stars, 1st to last, for everyone with a ranked game. When two players have the same rank and stars, the higher rating places first, then the bigger diff. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. A yellow "New rating" tag means that player has played fewer than ${minGames} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.`
               : 'For 30 days and 7 days, places go by rating gained in that period, for players with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
           </section>
         </RatingsHelp>
@@ -89,19 +92,17 @@ export function RankingsPage() {
       )}
 
       <h2 className="display mb-2 mt-7 text-[1.25rem]">Ranks</h2>
-      <RankCard players={[...board.ranked, ...board.provisional].map(r => ({ id: r.player.id, name: r.player.display_name, rating: r.rating }))} me={club.data.me.player_id} onPick={setFocus} focus={focusId} />
+      <RankCard players={[...board.ranked, ...board.provisional].map(r => ({ id: r.player.id, name: r.player.display_name, rating: r.rating, star: r.star ?? startRank() }))} me={club.data.me.player_id} onPick={setFocus} focus={focusId} />
       <ol className="card mt-2 divide-y divide-line">
-        {[...DIVISIONS].reverse().map((d, i, all) => {
-          const next = all[i - 1]
-          const range = d.name === 'Warrior' ? `under ${DIVISIONS[1].min}` : next ? `${d.min}–${next.min - 1}` : `${d.min}+`
-          const here = [...board.ranked, ...board.provisional].filter(r => r.division === d.name).length
-          const mine = focusRank?.tier === d.name
+        {[...LADDER].reverse().map(d => {
+          const here = [...board.ranked, ...board.provisional].filter(r => (r.star?.tier ?? 'Warrior') === d.tier).length
+          const mine = focusRank?.tier === d.tier
           return (
-            <li key={d.name} className={`grid grid-cols-[1.125rem_6.5rem_5.25rem_1fr_auto] items-center gap-x-2 px-3 py-1.5 text-sm ${mine ? 'bg-lime/10' : ''}`}>
-              <DivisionBadge division={d.name} size="sm" />
-              <span className="truncate font-semibold">{d.name}</span>
-              <span className="tnum text-xs text-sub">{range}</span>
-              <span className="text-xs text-mute">{d.name === 'Warrior' || d.name === 'Mythic' ? '' : 'V to I'}</span>
+            <li key={d.tier} className={`grid grid-cols-[1.125rem_6.5rem_4.5rem_1fr_auto] items-center gap-x-2 px-3 py-1.5 text-sm ${mine ? 'bg-lime/10' : ''}`}>
+              <DivisionBadge division={d.tier} size="sm" />
+              <span className="truncate font-semibold">{d.tier}</span>
+              <span className="text-xs text-sub">{d.divs ? `${ROMAN[d.divs]} to I` : 'no limit'}</span>
+              <span className="text-xs text-mute">{d.divs ? <><span className="tnum">{d.stars}</span> ★ each</> : '★ keep adding'}</span>
               <span className="flex items-center justify-end gap-1.5">
                 {mine && <span className="rounded-full bg-lime px-2 py-0.5 text-[0.6875rem] font-bold text-on-lime">{focusRank!.label}</span>}
                 <span className="tnum w-4 text-right text-xs text-mute">{here || ''}</span>
@@ -110,20 +111,18 @@ export function RankingsPage() {
           )
         })}
       </ol>
-      <p className="mt-1.5 text-xs text-mute">10 points is a star. 5 stars move you up a division.</p>
+      <p className="mt-1.5 text-xs text-mute">Win for a star, lose one on a loss. Fill a division's stars, then win again to move up.</p>
     </div>
   )
 }
 
-/** One player's rank like a game: tier and division, stars, and a bar to the next division. Shows your own when you are a player here. */
-function RankCard({ players, me, focus, onPick }: { players: { id: string; name: string; rating: number }[]; me: string | null; focus: string | null; onPick: (id: string) => void }) {
+/** One player's star rank like a game: tier and division, stars, and the wins to the next division. Shows your own when you are a player here. */
+function RankCard({ players, me, focus, onPick }: { players: { id: string; name: string; rating: number; star: StarRank }[]; me: string | null; focus: string | null; onPick: (id: string) => void }) {
   const p = players.find(x => x.id === focus)
   if (!p) return null
-  const r = rankOf(p.rating)
+  const r = p.star
   const mineIsLinked = !!me && me === p.id
-  const span = r.tier === 'Mythic' ? STAR_POINTS : r.tier === 'Warrior' ? 100 : 50
-  const done = r.tier === 'Mythic' ? 1 - r.toNext / STAR_POINTS : Math.max(0, Math.min(1, 1 - r.toNext / span))
-  const wins = Math.ceil(r.toNext / 10)
+  const wins = r.next ? r.need - r.stars + 1 : 1
   return (
     <section className="card relative overflow-hidden p-3">
       <div className="flex items-center gap-3">
@@ -136,22 +135,23 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
                 {players.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             )}
-            <span className="tnum">{p.rating}</span>
+            <span className="tnum">Rating {p.rating}</span>
           </div>
           <div className="display text-[1.375rem] leading-tight">{r.label}</div>
-          {r.tier !== 'Warrior' && <RankStars n={r.tier === 'Mythic' ? Math.min(5, r.stars) : r.stars} extra={r.tier === 'Mythic' ? r.stars : undefined} />}
+          {r.need ? <RankStars n={r.stars} of={r.need} /> : <RankStars n={Math.min(5, r.stars)} of={5} extra={r.stars} />}
         </div>
       </div>
-      <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-elev"><div className="h-full rounded-full bg-lime" style={{ width: `${Math.max(4, Math.round(done * 100))}%` }} /></div>
-      <p className="mt-1 text-xs text-sub">{r.next ? <><b className="tnum text-ink">{r.toNext}</b> points to {r.next}, about {wins} {wins === 1 ? 'win' : 'wins'}</> : <><b className="tnum text-ink">{r.toNext}</b> points to the next star</>}</p>
+      <p className="mt-2 text-xs text-sub">{r.next
+        ? <><b className="tnum text-ink">{wins}</b> {wins === 1 ? 'win' : 'wins'} in a row to {r.next}. {r.stars} of {r.need} stars now.</>
+        : <>Top tier. Every win adds a star.</>}</p>
     </section>
   )
 }
 
-function RankStars({ n, extra }: { n: number; extra?: number }) {
+function RankStars({ n, of, extra }: { n: number; of: number; extra?: number }) {
   return (
     <span className="mt-0.5 inline-flex items-center gap-[3px]" aria-label={`${extra ?? n} stars`}>
-      {[0, 1, 2, 3, 4].map(i => <svg key={i} width="14" height="14" viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" className={i < n ? 'fill-[#E0A82E]' : 'fill-ink/15'} /></svg>)}
+      {Array.from({ length: of }, (_, i) => i).map(i => <svg key={i} width="14" height="14" viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" className={i < n ? 'fill-[#E0A82E]' : 'fill-ink/15'} /></svg>)}
       {extra != null && extra > 5 && <span className="tnum ml-1 text-xs font-semibold text-sub">×{extra}</span>}
     </span>
   )
@@ -186,7 +186,7 @@ function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric:
         <span className="tnum mt-1.5 whitespace-nowrap text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <span className="tnum mt-0.5 whitespace-nowrap text-[0.6875rem] text-sub" title={`${r.pf} points scored, ${r.pa} given up in ranked games`}><b className="font-semibold text-ink">{r.pf}</b> scored</span>
         <span className={`tnum whitespace-nowrap text-[0.6875rem] ${r.diff > 0 ? 'text-lime' : r.diff < 0 ? 'text-err' : 'text-mute'}`} title="Points scored minus points given up in ranked games">{signedNum(r.diff)} diff</span>
-        <span className="mt-1.5 flex items-center justify-center"><RankTag rating={r.rating} center /></span>
+        <span className="mt-1.5 flex items-center justify-center"><RankTag rank={r.star} center /></span>
         {r.provisional && need > 0 && <span className="mt-2 flex w-full justify-center px-0.5"><Settling games={r.games} need={need} center /></span>}
       </Link>
     </li>
@@ -226,7 +226,7 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="display tnum text-right text-[1.375rem] leading-none">{metric === 'rating' ? r.rating : signed(r.change)}</span>
-          <RankTag rating={r.rating} />
+          <RankTag rank={r.star} />
         </div>
       </Link>
     </li>

@@ -21,6 +21,7 @@
  *   POST /api/clubs/:slug/rsvp     { session_id, going }
  *   POST /api/clubs/:slug/leave
  */
+import { clubStars } from './stars'
 import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
@@ -450,7 +451,7 @@ async function bumpClubs(db: DB, memberId: string) {
 
 /**
  * The player's place on a club's board, the same order as the Rankings page: everyone with a ranked game,
- * by rating, then by point difference. Players who match on both share a place. No place until the first ranked game.
+ * by star rank, then rating, then point difference. Players who match on all three share a place. No place until the first ranked game.
  */
 async function placeIn(db: DB, clubId: string, playerId: string, rating: number) {
   const g = "(SELECT mp.player_id, count(*) AS n, sum(CASE WHEN mp.team = 'A' THEN m.score_a - m.score_b ELSE m.score_b - m.score_a END) AS d FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id)"
@@ -459,9 +460,14 @@ async function placeIn(db: DB, clubId: string, playerId: string, rating: number)
   let minGames = 10
   try { const v = JSON.parse(settings?.settings ?? '{}').min_rank_games; if (typeof v === 'number') minGames = v } catch { /* keep the default */ }
   if (!mine?.n) return { place: null, field: null, ranked_games: 0, min_games: minGames }
-  const r = await row<{ field: number; ahead: number }>(db,
-    `SELECT count(*) AS field, sum(CASE WHEN p.current_rating > ? OR (p.current_rating = ? AND g.d > ?) THEN 1 ELSE 0 END) AS ahead
-       FROM ${g} g JOIN players p ON p.id = g.player_id WHERE p.archived_at IS NULL`, rating, rating, mine.d ?? 0, clubId)
+  // same order as Rankings: star rank first, then rating, then point difference
+  const all = await rows<{ player_id: string; d: number; current_rating: number }>(db,
+    `SELECT g.player_id, g.d, p.current_rating FROM ${g} g JOIN players p ON p.id = g.player_id WHERE p.archived_at IS NULL`, clubId)
+  const stars = await clubStars(db, clubId)
+  const key = (x: { player_id: string; d: number; current_rating: number }) => [stars.of(x.player_id).score, x.current_rating, x.d ?? 0]
+  const me = key({ player_id: playerId, d: mine.d ?? 0, current_rating: rating })
+  const ahead = all.filter(x => { const k = key(x); return k[0] > me[0] || (k[0] === me[0] && (k[1] > me[1] || (k[1] === me[1] && k[2] > me[2]))) }).length
+  const r = { field: all.length, ahead }
   return { place: (r?.ahead ?? 0) + 1, field: r?.field ?? 1, ranked_games: mine.n, min_games: minGames }
 }
 
@@ -477,7 +483,8 @@ async function mySummary(db: DB, m: Member, now: number) {
     const p = c.status === 'approved' && c.player_id ? await row<{ current_rating: number }>(db, 'SELECT current_rating FROM players WHERE id = ?', c.player_id) : null
     const games = p ? await rows<{ won: number }>(db, STREAK_SQL, c.player_id) : []
     const place = p ? await placeIn(db, c.club_id, c.player_id!, p.current_rating) : null
-    return { ...c, revoked_at: undefined, board: !!(c as { board?: number }).board, rating: p?.current_rating ?? null, streak: streakOf(games.map(g => !!g.won)), ...place }
+    const star = p ? (await clubStars(db, c.club_id)).of(c.player_id!) : null
+    return { ...c, revoked_at: undefined, board: !!(c as { board?: number }).board, rating: p?.current_rating ?? null, star, streak: streakOf(games.map(g => !!g.won)), ...place }
   }))
   const ids = mine.filter(c => c.status === 'approved').map(c => c.club_id)
   const upcoming = ids.length ? await rows(db, `SELECT s.id, s.club_id, c.slug, c.name AS club_name, s.title, s.scheduled_at, s.planned_end, s.location, s.capacity,

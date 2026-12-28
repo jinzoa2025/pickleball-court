@@ -1,4 +1,5 @@
 import type { PointPart } from '@/domain/elo'
+import type { StarRank } from '@/domain/stars'
 import type { Streak } from '@/domain/streak'
 /** Shapes the API returns (times are epoch milliseconds), plus adapters to the domain types used by stats. */
 import type { CompetitionMode, Explanation, Gender, Match, MatchFormat, MatchPlayer, Player, QueueState, RatingHistory, Role, Settings, Team } from '@/domain/types'
@@ -8,6 +9,8 @@ export interface PlayerRow {
   id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
   archived_at: number | null; created_at: number; email?: string | null; phone?: string | null
   ranked_games: number; ranked_wins: number; has_account?: boolean; photo_key?: string | null
+  /** star rank, replayed from ranked games */
+  star?: StarRank
 }
 export interface CourtRow { id: string; name: string; display_order: number; active: number }
 export interface SessionRow {
@@ -32,6 +35,8 @@ export interface MatchPlayerRow {
   wait_seconds: number; active?: number
   /** JSON list of fixed points parts, like [{"k":"win","label":"Win","pts":10}]. Missing for games before fixed points. */
   rating_parts?: string | null
+  /** stars this game gave (+1, +2) or took (−1), or 0 for a close loss. Ranked games only. */
+  star_delta?: number
 }
 /** The fixed points breakdown of one player's game, or an empty list for older games. */
 export function partsOf(x: { rating_parts?: string | null }): PointPart[] {

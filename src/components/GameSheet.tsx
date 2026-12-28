@@ -10,7 +10,7 @@ import { partsOf, type MatchRow, type PlayerRow } from '@/lib/model'
 import { partsLine } from '@/domain/elo'
 
 /** One finished game: full names, the score, and each player's rating change. */
-export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null; rating_parts?: string | null }[]
+export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null; rating_parts?: string | null; star_delta?: number }[]
   byId: Map<string, PlayerRow>; tz?: string; onClose: () => void; reopen?: boolean }) {
   const cancelled = m.status === 'cancelled'
   const { auth } = useAuth()
@@ -40,6 +40,10 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
                     <li key={x.player_id} className="flex flex-wrap items-center gap-x-2 py-1">
                       <Avatar name={p?.display_name ?? '?'} photo={p?.photo_key} team={t} size={28} />
                       <span className="min-w-0 flex-1 text-sm font-medium">{p?.display_name ?? 'Former player'}</span>
+                      {m.ranked && x.star_delta != null && (
+                        <span className={`tnum rounded-full px-1.5 py-0.5 text-[0.6875rem] font-bold ${x.star_delta > 0 ? 'bg-[#E0A82E]/15 text-[#B07D10] dark:text-[#F2C14E]' : x.star_delta < 0 ? 'bg-err/10 text-err' : 'bg-ink/5 text-sub'}`}
+                          title={x.star_delta === 0 ? 'Close loss, star kept' : undefined}>{x.star_delta > 0 ? `+${x.star_delta}` : x.star_delta < 0 ? '−1' : '0'} ★</span>
+                      )}
                       {m.ranked && x.rating_delta != null && (
                         <span className="tnum text-right text-xs">
                           <span className={`font-semibold ${x.rating_delta >= 0 ? 'text-lime' : 'text-err'}`}>{signed(x.rating_delta)}</span>

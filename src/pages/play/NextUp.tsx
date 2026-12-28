@@ -1,3 +1,4 @@
+import { startRank } from '@/domain/stars'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Clock, Dices, Hand, HelpCircle, Shuffle, Sparkles, Trophy, UserRoundCog } from 'lucide-react'
 import { DrawHelp } from '@/components/DrawHelp'
@@ -120,7 +121,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
               <div key={p.id} className="flex items-center gap-1.5 py-0.5 sm:gap-2 sm:py-1">
                 <Avatar name={p.display_name} photo={p.photo_key} team={t} size={22} />
                 <span title={p.display_name} className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium leading-tight sm:text-[0.875rem]">{p.display_name}</span>
-                <DivisionBadge rating={p.current_rating} size="sm" />
+                <DivisionBadge rank={p.star ?? startRank()} size="sm" />
               </div>
             ))}
           </div>

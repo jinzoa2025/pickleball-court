@@ -1,3 +1,4 @@
+import { startRank } from '@/domain/stars'
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, CircleCheck, Clock, Coffee, Link2, LogOut, Pause, Play, Search, UserPlus } from 'lucide-react'
 import { useFlip } from '@/lib/flip'
@@ -65,7 +66,7 @@ export function QueuePanel({ sessionId, pairs, queue, byId, players, maxBypasses
                   <div className="tnum mt-0.5 flex items-center gap-2.5 overflow-hidden whitespace-nowrap text-[0.75rem] text-sub">
                     <span className="flex items-center gap-1" aria-label={`${c.games_played} ${c.games_played === 1 ? 'game' : 'games'} played`}><PickleBall size={12} />{c.games_played}</span>
                     <span className={`flex items-center gap-1 ${frozen ? 'text-warn' : ''}`} aria-label={`${frozen ? 'paused at' : 'waiting'} ${minutes(Math.max(0, now - c.eligible_since))}`}>{frozen ? <Pause size={12} /> : <Clock size={12} />}{minutes(Math.max(0, now - c.eligible_since))}</span>
-                    <DivisionBadge rating={p.current_rating} size="sm" />
+                    <DivisionBadge rank={p.star ?? startRank()} size="sm" />
                     {pm.has(c.id) && byId.has(pm.get(c.id)!) && <span className="flex min-w-0 items-center gap-1 truncate text-lime" aria-label={`Paired with ${byId.get(pm.get(c.id)!)!.display_name}`}><Link2 size={12} className="shrink-0" />{byId.get(pm.get(c.id)!)!.display_name.split(' ')[0]}</span>}
                   </div>
                 </div>

@@ -61,7 +61,7 @@ export function PlayersPage() {
                 </div>
                 <div className="text-right">
                   <div className="display tnum text-[1.375rem]">{p.current_rating}</div>
-                  <RankTag rating={p.current_rating} />
+                  <RankTag rank={p.star} />
                 </div>
               </Link>
             </li>
@@ -105,14 +105,14 @@ export function PlayerProfile() {
           <div className="min-w-0 flex-1">
             <h1 className="display truncate text-[2rem]">{p.display_name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-sub">
-              <RankTag rating={p.current_rating} size="md" center />
+              <RankTag rank={p.star} size="md" center />
               <span>{genderLabel[p.gender]}</span>
               {p.archived_at && <span className="text-warn">Archived</span>}
             </div>
           </div>
           <div className="text-right"><div className="display tnum text-[2.875rem] text-lime">{p.current_rating}</div><div className="text-[0.6875rem] uppercase tracking-wider text-sub">Rating</div></div>
         </div>
-        <RankProgress rating={p.current_rating} />
+        <RankProgress rank={p.star} />
         {provisional && <p className="relative mt-3 text-xs text-mute">New rating: {p.ranked_games} of {s.settings.min_rank_games} ranked games played so far.</p>}
         {admin && (
           <div className="relative mt-4 flex flex-wrap gap-2">
