@@ -109,7 +109,7 @@ export function EventPage() {
         {e.waitlist.length > 0 && (
           <section className="card mt-4 p-4" aria-label="Waitlist">
             <h2 className="display text-[1.375rem]">Waitlist <span className="text-mute">· {e.waitlist_seats}</span></h2>
-            <p className="mt-1 text-sm text-sub">Waiting for the organizer to confirm them, usually after payment.</p>
+            <p className="mt-1 text-sm text-sub">{e.fee ? 'Waiting for the organizer to confirm them, usually after payment.' : 'They move up by themselves, in order, when a spot opens.'}</p>
             <ul className="mt-3 grid grid-cols-4 gap-x-2 gap-y-4 sm:grid-cols-6">{e.waitlist.map((p, i) => <Seat key={i} p={p} dim />)}</ul>
           </section>
         )}

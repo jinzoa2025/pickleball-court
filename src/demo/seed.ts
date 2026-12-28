@@ -180,7 +180,7 @@ async function seedEvent(ctx: Ctx, setClock: (t: number) => void, realNow: numbe
   }
   // a free game: no payment, players were confirmed as they signed up; it is full, so two wait
   const free = new Date(realNow + 4 * DAY); free.setHours(7, 0, 0, 0)
-  const f = await OPS.scheduleSession(ctx, { title: 'Free Sunday social', scheduled_at: free.getTime(), planned_end: free.getTime() + 3 * 3_600_000, location: 'Sunset courts',
+  const f = await OPS.scheduleSession(ctx, { title: 'Free morning social', scheduled_at: free.getTime(), planned_end: free.getTime() + 3 * 3_600_000, location: 'Sunset courts',
     capacity: 8, court_count: 2, mode: 'pure_random', format: 'open', fee: 0, guests_max: 0, details: 'Free for members and friends. Bring your own paddle and water.', announce: false }) as { id: string }
   for (const [name, gender, status] of [['Rose Tan', 'female', 'confirmed'], ['Nina Cruz', 'female', 'confirmed'], ['Leo Garcia', 'male', 'confirmed'], ['Faye Lim', 'female', 'confirmed'],
     ['Sam Uy', 'male', 'confirmed'], ['Pia Go', 'female', 'confirmed'], ['Rhea Sy', 'female', 'confirmed'], ['Dan Ong', 'male', 'confirmed'], ['Mark Lee', 'male', 'pending'], ['Vida Ty', 'female', 'pending']] as const) {
