@@ -182,11 +182,14 @@ function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric:
           <span className="tnum absolute -bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-px text-[0.6875rem] font-extrabold leading-tight shadow-sm" style={{ background: medal.chip, color: medal.ink }}>{tied ? `T-${ordinal(place)}` : ordinal(place)}</span>
         </span>
         <span className="mt-3 line-clamp-2 w-full break-words px-0.5 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
-        <span className={`display tnum mt-1 leading-none ${tall ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{metric === 'rating' ? r.rating : signed(r.change)}</span>
+        {metric === 'rating'
+          ? <span className="mt-1.5 flex items-center justify-center"><RankTag rank={r.star} size={tall ? 'lg' : 'md'} center /></span>
+          : <span className={`display tnum mt-1 leading-none ${tall ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{signed(r.change)}</span>}
+        {metric === 'rating' && <span className="tnum mt-1 text-[0.6875rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span>}
         <span className="tnum mt-1.5 whitespace-nowrap text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <span className="tnum mt-0.5 whitespace-nowrap text-[0.6875rem] text-sub" title={`${r.pf} points scored, ${r.pa} given up in ranked games`}><b className="font-semibold text-ink">{r.pf}</b> scored</span>
         <span className={`tnum whitespace-nowrap text-[0.6875rem] ${r.diff > 0 ? 'text-lime' : r.diff < 0 ? 'text-err' : 'text-mute'}`} title="Points scored minus points given up in ranked games">{signedNum(r.diff)} diff</span>
-        <span className="mt-1.5 flex items-center justify-center"><RankTag rank={r.star} center /></span>
+        {metric !== 'rating' && <span className="mt-1.5 flex items-center justify-center"><RankTag rank={r.star} center /></span>}
         {r.provisional && need > 0 && <span className="mt-2 flex w-full justify-center px-0.5"><Settling games={r.games} need={need} center /></span>}
       </Link>
     </li>
@@ -225,8 +228,9 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
           {settling && <div className="mt-1"><Settling games={r.games} need={need} /></div>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="display tnum text-right text-[1.375rem] leading-none">{metric === 'rating' ? r.rating : signed(r.change)}</span>
-          <RankTag rank={r.star} />
+          {metric === 'rating'
+            ? <><RankTag rank={r.star} size="md" /><span className="tnum text-[0.6875rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span></>
+            : <><span className="display tnum text-right text-[1.375rem] leading-none">{signed(r.change)}</span><RankTag rank={r.star} /></>}
         </div>
       </Link>
     </li>

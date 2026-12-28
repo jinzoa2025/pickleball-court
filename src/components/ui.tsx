@@ -138,22 +138,22 @@ export function DivisionBadge({ rating, division, rank, size = 'md', provisional
 }
 
 /** A player's star rank like a game ladder: the tier badge, its division and its stars. */
-export function RankTag({ rank, size = 'sm', center }: { rank?: StarRank | null; size?: 'sm' | 'md'; center?: boolean }) {
+export function RankTag({ rank, size = 'sm', center }: { rank?: StarRank | null; size?: 'sm' | 'md' | 'lg'; center?: boolean }) {
   const r = rank ?? startRank()
   const [bg, fg] = DIV_COLOR[r.tier]
-  const star = size === 'sm' ? 8 : 11
+  const star = size === 'sm' ? 10 : size === 'md' ? 12 : 14
   return (
     <span className={`rank-ink inline-flex flex-col gap-0.5 ${center ? 'items-center' : 'items-end'}`} style={{ '--rk-d': bg, '--rk-l': fg } as React.CSSProperties}
       title={r.next ? `${r.label} · ${r.stars} of ${r.need} stars` : `${r.label} · ${r.stars} stars`}>
       <span className="inline-flex items-center gap-1">
-        <DivisionBadge division={r.tier} size="sm" />
-        <span className={`whitespace-nowrap font-bold leading-none ${size === 'sm' ? 'text-[0.6875rem]' : 'text-sm'}`}>{r.label}</span>
+        <DivisionBadge division={r.tier} size={size === 'lg' ? 'md' : 'sm'} />
+        <span className={`whitespace-nowrap font-bold leading-none ${size === 'sm' ? 'text-[0.75rem]' : size === 'md' ? 'text-sm' : 'display text-[1.0625rem]'}`}>{r.label}</span>
       </span>
       {r.need
         ? <span className="inline-flex gap-[2px]" aria-label={`${r.stars} of ${r.need} stars`}>
-            {Array.from({ length: r.need }, (_, i) => <svg key={i} width={star} height={star} viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" fill={i < r.stars ? 'currentColor' : 'var(--rk-off)'} /></svg>)}
+            {Array.from({ length: r.need }, (_, i) => <svg key={i} width={star} height={star} viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" fill={i < r.stars ? '#E0A82E' : 'var(--rk-off)'} /></svg>)}
           </span>
-        : <span className="tnum text-[0.625rem] font-semibold leading-none">★ {r.stars}</span>}
+        : <span className="tnum text-[0.6875rem] font-bold leading-none text-[#E0A82E]">★ {r.stars}</span>}
     </span>
   )
 }
