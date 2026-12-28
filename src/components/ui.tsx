@@ -146,7 +146,7 @@ export function RankTag({ rank, size = 'sm', center }: { rank?: StarRank | null;
     <span className={`rank-ink inline-flex flex-col gap-0.5 ${center ? 'items-center' : 'items-end'}`} style={{ '--rk-d': bg, '--rk-l': fg } as React.CSSProperties}
       title={r.next ? `${r.label} · ${r.stars} of ${r.need} stars` : `${r.label} · ${r.stars} stars`}>
       <span className="inline-flex items-center gap-1">
-        <DivisionBadge division={r.tier} size={size === 'lg' ? 'md' : 'sm'} />
+        <DivisionBadge division={r.tier} size={size === 'lg' ? 'md' : 'sm'} bare />
         <span className={`whitespace-nowrap font-bold leading-none ${size === 'sm' ? 'text-[0.75rem]' : size === 'md' ? 'text-sm' : 'display text-[1.0625rem]'}`}>{r.label}</span>
       </span>
       {r.need
