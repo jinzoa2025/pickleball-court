@@ -60,8 +60,8 @@ export function EventPage() {
   const slots = e.capacity ? Math.max(0, e.capacity - e.confirmed.length - e.confirmed.reduce((n, p) => n + p.guests, 0)) : 0
 
   return (
-    <AccountShell back={{ to: `/c/${e.club.slug}`, label: e.club.name }}>
-      <div className="pb-28">
+    <AccountShell back={{ to: `/c/${e.club.slug}`, label: e.club.name }} noNav>
+      <div className="pb-6">
         <header className="event-hero card relative overflow-hidden p-5">
           <div aria-hidden className="pointer-events-none absolute -right-10 -top-12 size-48 rounded-full bg-lime/10 blur-2xl" />
           <div className="flex items-center gap-2">

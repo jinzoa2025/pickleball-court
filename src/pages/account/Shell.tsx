@@ -6,7 +6,8 @@ import { useAuth } from '@/lib/session'
 import { BottomNav } from '@/components/Layout'
 
 /** The frame for player pages that work with or without a club sign-in. */
-export function AccountShell({ children, back }: { children: ReactNode; back?: { to: string; label: string } }) {
+/** noNav: the page has its own bar at the bottom (the sign-up page), so the club menu stays away. */
+export function AccountShell({ children, back, noNav }: { children: ReactNode; back?: { to: string; label: string }; noNav?: boolean }) {
   const { auth } = useAuth()
   const home = back ?? (auth ? { to: '/play', label: auth.club.name } : { to: '/', label: 'Home' })
   return (
@@ -21,11 +22,11 @@ export function AccountShell({ children, back }: { children: ReactNode; back?: {
         </div>
       </header>
       <main className="fade-in relative mx-auto w-full max-w-2xl px-4 pb-10 pt-5">{children}</main>
-      <footer className={`relative mx-auto max-w-2xl px-4 ${auth ? 'pb-28 lg:pb-8' : 'pb-8'}`}>
+      <footer className={`relative mx-auto max-w-2xl px-4 ${auth && !noNav ? 'pb-28 lg:pb-8' : noNav ? 'pb-28' : 'pb-8'}`}>
         <CourtLines />
         <p className="mt-4 flex items-center justify-center gap-2 text-xs text-mute"><Logo size={18} />PickleHub · Every point counts</p>
       </footer>
-      {auth && <BottomNav />}
+      {auth && !noNav && <BottomNav />}
     </div>
   )
 }
