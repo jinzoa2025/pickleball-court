@@ -93,25 +93,27 @@ export function RankingsPage() {
 
       <h2 className="display mb-2 mt-7 text-[1.25rem]">Ranks</h2>
       <RankCard players={[...board.ranked, ...board.provisional].map(r => ({ id: r.player.id, name: r.player.display_name, rating: r.rating, star: r.star ?? startRank() }))} me={club.data.me.player_id} onPick={setFocus} focus={focusId} />
-      <ol className="card mt-2 divide-y divide-line">
-        {[...LADDER].reverse().map(d => {
-          const here = [...board.ranked, ...board.provisional].filter(r => (r.star?.tier ?? 'Warrior') === d.tier).length
-          const mine = focusRank?.tier === d.tier
-          return (
-            <li key={d.tier} className={`grid grid-cols-[1.125rem_6.5rem_4.5rem_1fr_auto] items-center gap-x-2 px-3 py-1.5 text-sm ${mine ? 'bg-lime/10' : ''}`}>
-              <DivisionBadge division={d.tier} size="sm" />
-              <span className="truncate font-semibold">{d.tier}</span>
-              <span className="text-xs text-sub">{d.divs ? `${ROMAN[d.divs]} to I` : 'no limit'}</span>
-              <span className="text-xs text-mute">{d.divs ? <><span className="tnum">{d.stars}</span> ★ each</> : '★ keep adding'}</span>
-              <span className="flex items-center justify-end gap-1.5">
-                {mine && <span className="rounded-full bg-lime px-2 py-0.5 text-[0.6875rem] font-bold text-on-lime">{focusRank!.label}</span>}
-                <span className="tnum w-4 text-right text-xs text-mute">{here || ''}</span>
-              </span>
-            </li>
-          )
-        })}
-      </ol>
-      <p className="mt-1.5 text-xs text-mute">Win for a star, lose one on a loss. Fill a division's stars, then win again to move up.</p>
+      <div className="card mt-2 overflow-hidden">
+        <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_3.25rem_3.25rem_2.75rem] items-center gap-x-2 border-b border-line px-3 py-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-mute">
+          <span /><span>Tier</span><span className="text-center">Levels</span><span className="text-center">Stars</span><span className="text-right">Players</span>
+        </div>
+        <ol className="divide-y divide-line">
+          {[...LADDER].reverse().map(d => {
+            const here = [...board.ranked, ...board.provisional].filter(r => (r.star?.tier ?? 'Warrior') === d.tier).length
+            const mine = focusRank?.tier === d.tier
+            return (
+              <li key={d.tier} className={`grid grid-cols-[1.25rem_minmax(0,1fr)_3.25rem_3.25rem_2.75rem] items-center gap-x-2 whitespace-nowrap px-3 py-2 text-sm ${mine ? 'bg-lime/10 shadow-[inset_3px_0_0_var(--color-lime)]' : ''}`}>
+                <DivisionBadge division={d.tier} size="sm" />
+                <span className="min-w-0 truncate font-semibold">{d.tier}{mine && <span className="ml-1.5 text-xs font-bold text-lime">{focusRank!.label.replace(d.tier, '').trim() || 'here'}</span>}</span>
+                <span className="text-center text-xs text-sub">{d.divs ? `${ROMAN[d.divs]}–I` : '—'}</span>
+                <span className="tnum text-center text-xs text-sub">{d.divs ? <>{d.stars}<span className="text-[#E0A82E]"> ★</span></> : <span className="text-[#E0A82E]">∞ ★</span>}</span>
+                <span className={`tnum text-right text-xs ${here ? 'font-semibold text-ink' : 'text-mute'}`}>{here}</span>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+      <p className="mt-1.5 text-xs text-mute">Levels are the divisions in each tier, and stars are what each division needs. Win for a star, lose one on a loss. Fill the stars, then win once more to move up.</p>
     </div>
   )
 }
@@ -125,23 +127,23 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
   const wins = r.next ? r.need - r.stars + 1 : 1
   return (
     <section className="card relative overflow-hidden p-3">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-2 text-xs text-sub">
+        {mineIsLinked ? <span className="font-semibold">Your rank</span> : (
+          <select aria-label="Player" value={p.id} onChange={e => { onPick(e.target.value); localStorage.setItem('ph-rank-focus', e.target.value) }}
+            className="min-w-0 max-w-[60%] truncate rounded-full border border-line bg-bg py-1 pl-3 pr-7 text-xs font-semibold text-ink">
+            {players.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        )}
+        <span className="tnum shrink-0">Rating <b className="font-semibold text-ink">{p.rating}</b></span>
+      </div>
+      <div className="mt-2.5 flex items-center gap-3">
         <DivisionBadge division={r.tier} size="lg" bare />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs text-sub">
-            {mineIsLinked ? <span>Your rank</span> : (
-              <select aria-label="Player" value={p.id} onChange={e => { onPick(e.target.value); localStorage.setItem('ph-rank-focus', e.target.value) }}
-                className="max-w-[12rem] truncate rounded-full border border-line bg-bg px-2 py-0.5 text-xs font-semibold text-ink">
-                {players.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-            )}
-            <span className="tnum">Rating {p.rating}</span>
-          </div>
-          <div className="display text-[1.375rem] leading-tight">{r.label}</div>
-          {r.need ? <RankStars n={r.stars} of={r.need} /> : <RankStars n={Math.min(5, r.stars)} of={5} extra={r.stars} />}
+        <div className="min-w-0">
+          <div className="display text-[1.5rem] leading-none">{r.label}</div>
+          <div className="mt-1.5">{r.need ? <RankStars n={r.stars} of={r.need} /> : <RankStars n={Math.min(5, r.stars)} of={5} extra={r.stars} />}</div>
         </div>
       </div>
-      <p className="mt-2 text-xs text-sub">{r.next
+      <p className="mt-2.5 border-t border-line pt-2 text-xs text-sub">{r.next
         ? <><b className="tnum text-ink">{wins}</b> more {wins === 1 ? 'win' : 'wins'} to reach {r.next}, with no losses on the way.</>
         : <>Top tier. Every win adds a star.</>}</p>
     </section>
@@ -150,7 +152,7 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
 
 function RankStars({ n, of, extra }: { n: number; of: number; extra?: number }) {
   return (
-    <span className="mt-0.5 inline-flex items-center gap-[3px]" aria-label={`${extra ?? n} stars`}>
+    <span className="inline-flex items-center gap-[3px]" aria-label={`${extra ?? n} stars`}>
       {Array.from({ length: of }, (_, i) => i).map(i => <svg key={i} width="14" height="14" viewBox="0 0 10 10" aria-hidden><path d="m5 .6 1.35 2.8 3.05.42-2.22 2.13.54 3.03L5 7.55 2.28 9l.54-3.03L.6 3.82l3.05-.42Z" className={i < n ? 'fill-[#E0A82E]' : 'fill-ink/15'} /></svg>)}
       {extra != null && extra > 5 && <span className="tnum ml-1 text-xs font-semibold text-sub">×{extra}</span>}
     </span>
@@ -217,7 +219,7 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
     <li>
       <Link to={`/players/${r.player.id}`} className="flex min-h-16 items-center gap-2.5 px-3 py-2.5 hover:bg-ink/[.04] max-[380px]:gap-2 max-[380px]:px-2.5">
         <span className={`tnum flex w-8 shrink-0 flex-col items-center text-center leading-none ${unplaced ? 'text-mute' : 'text-sub'}`}>
-          {unplaced ? <span className="text-lg">·</span> : <span className="display text-[1.125rem]">{r.rank}<sup className="ml-px text-[0.55em] font-semibold">{ordinal(r.rank).replace(String(r.rank), '')}</sup></span>}
+          {unplaced ? null : <span className="display text-[1.125rem]">{r.rank}<sup className="ml-px text-[0.55em] font-semibold">{ordinal(r.rank).replace(String(r.rank), '')}</sup></span>}
           {tied && !unplaced && <span className="mt-0.5 text-[0.5625rem] font-semibold uppercase tracking-wide text-mute">tied</span>}
         </span>
         <span className="shrink-0"><Avatar name={r.player.display_name} photo={photoOf(r)} size={36} /></span>
@@ -228,7 +230,9 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
           {settling && <div className="mt-1"><Settling games={r.games} need={need} /></div>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          {metric === 'rating'
+          {unplaced
+            ? <span className="tnum text-[0.75rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span>
+            : metric === 'rating'
             ? <><RankTag rank={r.star} size="md" /><span className="tnum text-[0.6875rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span></>
             : <><span className="display tnum text-right text-[1.375rem] leading-none">{signed(r.change)}</span><RankTag rank={r.star} /></>}
         </div>
