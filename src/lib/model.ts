@@ -46,6 +46,8 @@ export interface ClubState {
     courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
     /** Confirmed sign-ups of the game on now, for check-in. */
     signups?: Signup[]
+    /** Price of the game on now, if it has a sign-up page: 0 means free. */
+    event_fee?: number | null
   }
   /** Each player's DUPR ID, admins only. */
   dupr_ids?: Record<string, string>

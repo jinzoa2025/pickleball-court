@@ -9,7 +9,7 @@
  * Nobody pays in the app. The page says how to pay, and the organizer confirms each player, usually after the payment.
  */
 import type { DB, Stmt } from './db'
-import { approveStmts, audit, clubSettings, eventNewsStmt, linkOf, mutate, newsOf, requireRole, type Ctx, type MemberRow } from './ops'
+import { approveStmts, audit, clubSettings, eventNewsStmt, linkOf, mutate, newsOf, requireRole, type ClubRow, type Ctx, type MemberRow } from './ops'
 import { levelRating } from '../domain/types'
 import { cleanName, err, idArg, int, nameKey, newCheckinKey, newId, optStr, parse, row, rows, st } from './util'
 
@@ -80,6 +80,18 @@ async function confirmedSeats(db: DB, sid: string, except = '') {
   return r?.n ?? 0
 }
 
+/** The club player of a member, letting them into the club first if they are not in it (keeping their own player from before). */
+async function playerFor(ctx: Ctx, club: ClubRow, m: MemberRow, title: string): Promise<{ stmts: Stmt[]; playerId: string }> {
+  const link = await linkOf(ctx, m.id)
+  if (link?.status === 'approved' && !link.revoked_at && link.player_id) return { stmts: [], playerId: link.player_id }
+  const own = link?.player_id ? await row<{ member_id: string | null }>(ctx.db, 'SELECT member_id FROM players WHERE id = ? AND club_id = ?', link.player_id, club.id) : null
+  const linkId = link?.id ?? newId(), stmts: Stmt[] = []
+  if (!link) stmts.push(st(ctx.db, "INSERT INTO club_members (id, club_id, member_id, status, message, requested_at) VALUES (?, ?, ?, 'pending', ?, ?)", linkId, club.id, m.id, `Signed up for ${title}`, ctx.now()))
+  const ap = await approveStmts(ctx, club, m, linkId, own?.member_id === m.id ? link!.player_id : null)
+  return { stmts: [...stmts, ...ap.stmts], playerId: ap.playerId }
+}
+const memberRow = (db: DB, id: string) => row<MemberRow>(db, 'SELECT id, display_name, gender, coalesce(play_level, level) AS level FROM members WHERE id = ?', id)
+
 /**
  * The organizer confirms a player (usually once they paid), moves them back to the waitlist, or takes them off.
  * Confirming someone who is not in the club yet also lets them in, the same as saying yes to a join request,
@@ -95,7 +107,7 @@ export async function decideSignup(ctx: Ctx, a: Record<string, unknown>) {
     if (!x) throw err('PH_NOT_FOUND', 'That sign-up is gone.')
     const s = await row<{ state: string; capacity: number | null; title: string }>(ctx.db, 'SELECT state, capacity, title FROM sessions WHERE id = ? AND club_id = ?', x.session_id, club.id)
     if (!s || s.state === 'closed') throw err('PH_CONFLICT', 'This game is over.')
-    const m = await row<MemberRow>(ctx.db, 'SELECT id, display_name, gender, coalesce(play_level, level) AS level FROM members WHERE id = ?', x.member_id)
+    const m = await memberRow(ctx.db, x.member_id)
     if (!m) throw err('PH_NOT_FOUND', 'That player account is gone.')
     const now = ctx.now(), stmts: Stmt[] = []
     let playerId = x.player_id
@@ -103,22 +115,16 @@ export async function decideSignup(ctx: Ctx, a: Record<string, unknown>) {
     if (next === 'confirmed' && x.status !== 'confirmed') {
       if (s.capacity && a.over !== true && (await confirmedSeats(ctx.db, x.session_id, x.id)) + seats(x) > s.capacity)
         throw err('PH_FULL', `That goes over the ${s.capacity} spots. Confirm anyway?`)
-      if (!playerId) {
-        const link = await linkOf(ctx, m.id)
-        if (link?.status === 'approved' && !link.revoked_at && link.player_id) playerId = link.player_id
-        else {
-          // not in the club yet (or left): let them in, keeping their own player from before if they had one
-          const own = link?.player_id ? await row<{ member_id: string | null }>(ctx.db, 'SELECT member_id FROM players WHERE id = ? AND club_id = ?', link.player_id, club.id) : null
-          const linkId = link?.id ?? newId()
-          if (!link) stmts.push(st(ctx.db, "INSERT INTO club_members (id, club_id, member_id, status, message, requested_at) VALUES (?, ?, ?, 'pending', ?, ?)", linkId, club.id, m.id, `Signed up for ${s.title}`, now))
-          const ap = await approveStmts(ctx, club, m, linkId, own?.member_id === m.id ? link!.player_id : null)
-          stmts.push(...ap.stmts); playerId = ap.playerId
-        }
-      }
+      if (!playerId) { const p = await playerFor(ctx, club, m, s.title); stmts.push(...p.stmts); playerId = p.playerId }
     }
     stmts.push(st(ctx.db, 'UPDATE event_signups SET status = ?, paid = ?, player_id = ?, decided_by = ?, updated_at = ? WHERE id = ?',
       next, paid === undefined ? x.paid : paid ? 1 : 0, playerId, ctx.actorLabel, now, x.id),
       audit(ctx, 'event.signup', x.id, { name: m.display_name, status: next, paid: paid ?? !!x.paid }))
+    // a free game fills a spot that opens from its waitlist
+    if (x.status === 'confirmed' && next !== 'confirmed') {
+      const ev = await row<{ fee: number }>(ctx.db, 'SELECT fee FROM game_events WHERE session_id = ?', x.session_id)
+      if (ev && !ev.fee) stmts.push(...await promote(ctx, club, { session_id: x.session_id, capacity: s.capacity, title: s.title }, x.id))
+    }
     return { stmts, result: { id: x.id, status: next, player_id: playerId } }
   })
 }
@@ -159,7 +165,9 @@ export async function checkInSignups(ctx: Ctx, a: Record<string, unknown>) {
         st(ctx.db, "INSERT INTO attendance_events (club_id, session_id, player_id, event_type, actor, created_at) VALUES (?, ?, ?, 'check_in', ?, ?)", club.id, sid, pid, ctx.actorLabel, now))
     }
     for (const x of list) {
-      if (x.player_id) put(x.player_id)
+      let pid0 = x.player_id
+      if (!pid0) { const m = await memberRow(ctx.db, x.member_id); if (m) { const pl = await playerFor(ctx, club, m, 'the game'); stmts.push(...pl.stmts, st(ctx.db, 'UPDATE event_signups SET player_id = ? WHERE id = ?', pl.playerId, x.id)); pid0 = pl.playerId } }
+      if (pid0) put(pid0)
       for (const g of guestNames(x, x.display_name)) {
         const k = nameKey(g)
         let pid = byName.get(k)
@@ -241,17 +249,24 @@ export async function joinEvent(ctx0: (clubId: string) => Ctx, db: DB, key: stri
   }) : []
   const note = optStr(a.note, 'Note', EVENT_LIMITS.note)
   const ctx = ctx0(p.club_id)
-  return mutate(ctx, 'joinEvent', null, async () => {
+  return mutate(ctx, 'joinEvent', null, async club => {
     const x = await row<SignupRow>(db, 'SELECT * FROM event_signups WHERE session_id = ? AND member_id = ?', p.session_id, memberId)
     const now = ctx.now()
     if (x && x.status === 'confirmed') {
       if (guests !== x.guests) throw err('PH_CONFLICT', 'You are confirmed. Ask the organizer to change your guests.')
       return { stmts: [st(db, 'UPDATE event_signups SET note = ?, guest_names = ?, updated_at = ? WHERE id = ?', note, JSON.stringify(names), now, x.id)], result: { status: 'confirmed' } }
     }
-    if (x) return { stmts: [st(db, "UPDATE event_signups SET status = 'pending', paid = CASE WHEN status = 'cancelled' THEN 0 ELSE paid END, guests = ?, guest_names = ?, note = ?, created_at = CASE WHEN status = 'cancelled' THEN ? ELSE created_at END, updated_at = ? WHERE id = ?",
-      guests, JSON.stringify(names), note, now, now, x.id)], result: { status: 'pending' } }
-    return { stmts: [st(db, "INSERT INTO event_signups (id, session_id, club_id, member_id, guests, guest_names, note, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-      newId(), p.session_id, p.club_id, memberId, guests, JSON.stringify(names), note, now, now), audit(ctx, 'event.join', p.session_id, { title: p.title, guests })], result: { status: 'pending' } }
+    // a free game needs no payment: players are confirmed at once while spots are open, then wait on the waitlist
+    let status: 'pending' | 'confirmed' = 'pending', playerId: string | null = x?.player_id ?? null
+    const stmts: Stmt[] = []
+    if (!p.fee && (!p.capacity || (await confirmedSeats(db, p.session_id, x?.id ?? '')) + 1 + guests <= p.capacity)) {
+      status = 'confirmed'
+      if (!playerId) { const m = await memberRow(db, memberId); if (!m) throw err('PH_AUTH', 'Sign in to your player account.'); const pl = await playerFor(ctx, club, m, p.title); stmts.push(...pl.stmts); playerId = pl.playerId }
+    }
+    if (x) return { stmts: [...stmts, st(db, "UPDATE event_signups SET status = ?, player_id = ?, paid = CASE WHEN status = 'cancelled' THEN 0 ELSE paid END, guests = ?, guest_names = ?, note = ?, created_at = CASE WHEN status = 'cancelled' THEN ? ELSE created_at END, updated_at = ? WHERE id = ?",
+      status, playerId, guests, JSON.stringify(names), note, now, now, x.id)], result: { status } }
+    return { stmts: [...stmts, st(db, "INSERT INTO event_signups (id, session_id, club_id, member_id, guests, guest_names, note, status, player_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      newId(), p.session_id, p.club_id, memberId, guests, JSON.stringify(names), note, status, playerId, now, now), audit(ctx, 'event.join', p.session_id, { title: p.title, guests, status })], result: { status } }
   })
 }
 
@@ -259,9 +274,30 @@ export async function cancelEvent(ctx0: (clubId: string) => Ctx, db: DB, key: st
   const p = await pageRow(db, key)
   if (p.state !== 'draft') throw err('PH_CONFLICT', 'This game already started. Talk to the organizer.')
   const ctx = ctx0(p.club_id)
-  return mutate(ctx, 'cancelEvent', null, async () => {
+  return mutate(ctx, 'cancelEvent', null, async club => {
     const x = await row<SignupRow>(db, "SELECT * FROM event_signups WHERE session_id = ? AND member_id = ? AND status <> 'cancelled'", p.session_id, memberId)
     if (!x) return { stmts: [], result: { status: 'cancelled' } }
-    return { stmts: [st(db, "UPDATE event_signups SET status = 'cancelled', updated_at = ? WHERE id = ?", ctx.now(), x.id), audit(ctx, 'event.cancel', p.session_id, { title: p.title, was: x.status })], result: { status: 'cancelled' } }
+    const now = ctx.now()
+    const stmts: Stmt[] = [st(db, "UPDATE event_signups SET status = 'cancelled', updated_at = ? WHERE id = ?", now, x.id), audit(ctx, 'event.cancel', p.session_id, { title: p.title, was: x.status })]
+    // in a free game, the next people on the waitlist move up into the open spots
+    if (!p.fee && x.status === 'confirmed') stmts.push(...await promote(ctx, club, p, x.id))
+    return { stmts, result: { status: 'cancelled' } }
   })
+}
+
+/** Free games: confirm waitlisted players, oldest first, while their seats fit. `freed` is a sign-up that is leaving. */
+async function promote(ctx: Ctx, club: ClubRow, p: { session_id: string; capacity: number | null; title: string }, freed: string): Promise<Stmt[]> {
+  const db = ctx.db, out: Stmt[] = []
+  let taken = await confirmedSeats(db, p.session_id, freed)
+  const waiting = await rows<SignupRow>(db, "SELECT * FROM event_signups WHERE session_id = ? AND status = 'pending' ORDER BY created_at", p.session_id)
+  for (const w of waiting) {
+    if (p.capacity && taken + seats(w) > p.capacity) continue
+    const m = await memberRow(db, w.member_id)
+    if (!m) continue
+    let pid = w.player_id
+    if (!pid) { const pl = await playerFor(ctx, club, m, p.title); out.push(...pl.stmts); pid = pl.playerId }
+    out.push(st(db, "UPDATE event_signups SET status = 'confirmed', player_id = ?, decided_by = 'Moved up from the waitlist', updated_at = ? WHERE id = ?", pid, ctx.now(), w.id))
+    taken += seats(w)
+  }
+  return out
 }

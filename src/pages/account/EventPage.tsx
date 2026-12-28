@@ -192,7 +192,7 @@ function MyPlace({ e, busy, onCancel, onEdit }: { e: EventView; busy: boolean; o
         <div className="min-w-0 flex-1">
           <div className="text-lg font-semibold">{yes ? 'You are confirmed' : 'You are on the waitlist'}</div>
           <p className="text-base text-sub">{yes ? `See you on ${dayLong(e.scheduled_at)}. Scan the QR code at the courts when you arrive.`
-            : e.fee ? `Pay ${peso(e.fee)}${m.guests ? ` each for you and your ${m.guests === 1 ? 'guest' : `${m.guests} guests`}` : ''} the way the organizer's note says. They confirm you after.` : 'The organizer confirms players before the game.'}</p>
+            : e.fee ? `Pay ${peso(e.fee)}${m.guests ? ` each for you and your ${m.guests === 1 ? 'guest' : `${m.guests} guests`}` : ''} the way the organizer's note says. They confirm you after.` : 'The game is full. You move up by yourself when a spot opens.'}</p>
           {m.guests > 0 && <p className="mt-1 text-sm text-mute">With {m.guest_names.filter(Boolean).length ? m.guest_names.filter(Boolean).join(', ') : `${m.guests} ${m.guests === 1 ? 'guest' : 'guests'}`}</p>}
         </div>
       </div>
@@ -216,8 +216,8 @@ function JoinSheet({ e, signedIn, onClose, onDone }: { e: EventView; signedIn: b
   const send = async () => {
     setBusy(true)
     try {
-      await call('POST', `/api/e/${e.key}/join`, { guests, guest_names: names.slice(0, guests), note: note.trim() || null })
-      toast.show(e.fee ? 'You are on the list. Pay, then the organizer confirms you.' : 'You are on the list. The organizer confirms you.')
+      const r = await call<{ status: 'pending' | 'confirmed' }>('POST', `/api/e/${e.key}/join`, { guests, guest_names: names.slice(0, guests), note: note.trim() || null })
+      toast.show(r.status === 'confirmed' ? 'You are in. See you there!' : e.fee ? 'You are on the list. Pay, then the organizer confirms you.' : 'You are on the waitlist. You move up when a spot opens.')
       onDone()
     } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not sign up.', 'error') } finally { setBusy(false) }
   }
@@ -230,7 +230,9 @@ function JoinSheet({ e, signedIn, onClose, onDone }: { e: EventView; signedIn: b
     <Sheet open onClose={onClose} title={e.mine ? 'Change your sign-up' : left === 0 ? 'Join the waitlist' : 'Sign up'}
       footer={<Button className="flex-1" size="lg" busy={busy} onClick={send}><Check size={18} />{e.mine ? 'Save' : e.fee ? `Sign up · ${peso(total)}` : 'Sign up'}</Button>}>
       <ol className="mb-4 space-y-2 rounded-[var(--radius-card)] bg-elev/60 p-3 text-sm">
-        {[`Put your name down. You start on the waitlist.`, e.fee ? `Pay ${peso(e.fee)} per player the way the organizer's note says.` : 'Wait for the organizer.', 'The organizer confirms you. Then you show as Confirmed.']
+        {(e.fee ? [`Put your name down. You start on the waitlist.`, `Pay ${peso(e.fee)} per player the way the organizer's note says.`, 'The organizer confirms you. Then you show as Confirmed.']
+          : left === 0 ? ['This game is free, but it is full.', 'Put your name down to join the waitlist.', 'You move up by yourself when a spot opens.']
+          : ['This game is free. No payment needed.', 'Put your name down and you are confirmed right away.', 'Take your name off if you cannot come, so someone else can play.'])
           .map((t, i) => <li key={i} className="flex gap-2"><span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-lime text-[0.6875rem] font-bold text-on-lime">{i + 1}</span><span className="text-sub">{t}</span></li>)}
       </ol>
       {e.guests_max > 0 && (
@@ -249,7 +251,7 @@ function JoinSheet({ e, signedIn, onClose, onDone }: { e: EventView; signedIn: b
           ))}
         </div>
       )}
-      <Field label="Note to the organizer" hint="Optional. For example: paid by GCash, reference 1234."><Input maxLength={200} value={note} onChange={x => setNote(x.target.value)} /></Field>
+      <Field label="Note to the organizer" hint={e.fee ? 'Optional. For example: paid by GCash, reference 1234.' : 'Optional.'}><Input maxLength={200} value={note} onChange={x => setNote(x.target.value)} /></Field>
     </Sheet>
   )
 }

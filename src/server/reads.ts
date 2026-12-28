@@ -80,6 +80,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
       session: { ...session, config: parse(session.config, {}) },
       courts: r.sessionCourts, queue: r.queue, matches: r.matches, match_players: r.matchPlayers,
       signups: session && ev.events.has(session.id) ? ev.signups.get(session.id)?.filter(x => x.status === 'confirmed') ?? [] : [],
+      event_fee: session ? ev.events.get(session.id)?.fee ?? null : null,
       proposal: proposal ? { ...proposal, team_a: JSON.parse(proposal.team_a), team_b: JSON.parse(proposal.team_b), explanation: JSON.parse(proposal.explanation) } : null,
     }
   }

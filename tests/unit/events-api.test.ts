@@ -106,4 +106,34 @@ describe('sign-up pages for scheduled games', () => {
     expect((await call('GET', `/api/e/${g.data.share_key}`)).status).toBe(404)
     expect((await call('GET', '/api/state', undefined, owner)).data.announcements).toEqual([])
   })
+
+  it('a free game confirms players at once, then fills open spots from the waitlist', async () => {
+    const s = await call('POST', '/api/setup', { name: 'Tubod Picklers', slug: 'tubod-picklers', owner_label: 'Owner' })
+    const owner = await signIn(s.data.owner_code)
+    const g = await op(owner, 'scheduleSession', { title: 'Free social', scheduled_at: Date.now() + 864e5, capacity: 4, guests_max: 1 })
+    const key = g.data.share_key
+    const ana = await account('ana'), ben = await account('ben'), cy = await account('cy'), dee = await account('dee')
+    expect((await call('POST', `/api/e/${key}/join`, { guests: 1 }, ana)).data.status).toBe('confirmed')
+    expect((await call('POST', `/api/e/${key}/join`, {}, ben)).data.status).toBe('confirmed')
+    expect((await call('POST', `/api/e/${key}/join`, { guests: 1 }, cy)).data.status).toBe('pending')
+    expect((await call('POST', `/api/e/${key}/join`, {}, dee)).data.status).toBe('confirmed')
+    let st = (await call('GET', '/api/state', undefined, owner)).data
+    expect(st.members.map((m: any) => m.display_name).sort()).toEqual(['Ana', 'Ben', 'Dee'])
+    // Ben leaves: one spot opens, Cy needs two, so Cy waits
+    expect((await call('POST', `/api/e/${key}/cancel`, {}, ben)).ok).toBe(true)
+    expect((await call('GET', `/api/e/${key}`, undefined, cy)).data.mine.status).toBe('pending')
+    // Dee leaves too: two spots, Cy moves up with their guest and joins the club
+    expect((await call('POST', `/api/e/${key}/cancel`, {}, dee)).ok).toBe(true)
+    const page = (await call('GET', `/api/e/${key}`, undefined, cy)).data
+    expect(page.mine.status).toBe('confirmed')
+    expect(page.confirmed.map((x: any) => x.name)).toEqual(['Ana', 'Cy'])
+    st = (await call('GET', '/api/state', undefined, owner)).data
+    expect(st.members.map((m: any) => m.display_name)).toContain('Cy')
+    // the organizer removing someone also moves the waitlist up
+    const eve = await account('eve')
+    expect((await call('POST', `/api/e/${key}/join`, {}, eve)).data.status).toBe('pending')
+    const anaId = st.schedule[0].signups.find((x: any) => x.name === 'Ana').id
+    expect((await op(owner, 'decideSignup', { signup_id: anaId, status: 'cancelled' })).ok).toBe(true)
+    expect((await call('GET', `/api/e/${key}`, undefined, eve)).data.mine.status).toBe('confirmed')
+  })
 })

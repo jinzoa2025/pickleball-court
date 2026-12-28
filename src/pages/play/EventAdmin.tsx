@@ -21,9 +21,10 @@ export function EventFieldsForm({ f, set }: { f: EventFields; set: (f: EventFiel
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Price per player" hint="In pesos. Empty for free."><Input type="number" inputMode="numeric" min={0} max={100000} placeholder="180" value={f.fee} onChange={e => set({ ...f, fee: e.target.value })} /></Field>
+        <Field label="Price per player" hint="In pesos. Empty for a free game."><Input type="number" inputMode="numeric" min={0} max={100000} placeholder="180" value={f.fee} onChange={e => set({ ...f, fee: e.target.value })} /></Field>
         <Field label="Map link" hint="Optional. Google Maps link."><Input type="url" inputMode="url" placeholder="https://maps.app.goo.gl/…" value={f.map_url} onChange={e => set({ ...f, map_url: e.target.value })} /></Field>
       </div>
+      <p className="-mt-2 text-xs text-mute">{Number(f.fee) > 0 ? 'Paid game: players wait on the list until you confirm them after they pay.' : 'Free game: players are confirmed right away while spots are open, then join a waitlist that moves up by itself.'}</p>
       <Segmented label="Friends each player may bring" value={f.guests_max} onChange={v => set({ ...f, guests_max: v })}
         options={[{ value: '0', label: 'No guests' }, { value: '1', label: '+1' }, { value: '2', label: '+2' }, { value: '3', label: '+3' }]} />
       <Field label="Note for players" hint="How to pay, rules, cancellation and game flow. Shows on the sign-up page.">
@@ -61,6 +62,7 @@ export function SignupsSheet({ s, g, onClose }: { s: ClubState; g: ScheduledGame
   const confirmed = list.filter(x => x.status === 'confirmed'), waiting = list.filter(x => x.status === 'pending')
   const taken = confirmed.reduce((n, x) => n + seats(x), 0)
   const paidCount = confirmed.filter(x => x.paid).length
+  const free = !g.event?.fee
   const decide = async (x: Signup, args: { status?: Signup['status'] | 'cancelled'; paid?: boolean }, success: string) => {
     let over = false
     if (args.status === 'confirmed' && g.capacity && taken + seats(x) > g.capacity) {
@@ -69,7 +71,7 @@ export function SignupsSheet({ s, g, onClose }: { s: ClubState; g: ScheduledGame
     }
     await run('decideSignup', { signup_id: x.id, ...args, ...(over ? { over } : {}) }, { success })
   }
-  const remove = (x: Signup) => { if (confirm(`Take ${x.name} off the list? Check your refund rules first if they paid.`)) void decide(x, { status: 'cancelled' }, `${x.name} is off the list.`) }
+  const remove = (x: Signup) => { if (confirm(free ? `Take ${x.name} off the list?` : `Take ${x.name} off the list? Check your refund rules first if they paid.`)) void decide(x, { status: 'cancelled' }, `${x.name} is off the list.`) }
   if (!g.event) return null
   const row = (x: Signup) => (
     <li key={x.id} className="py-3">
@@ -77,16 +79,17 @@ export function SignupsSheet({ s, g, onClose }: { s: ClubState; g: ScheduledGame
         <span className="relative"><Avatar name={x.name} photo={x.photo_key} size={40} />{x.guests > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-gold px-1 text-[0.625rem] font-bold leading-4 text-bg">+{x.guests}</span>}</span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2"><span className="truncate font-semibold">{x.name}</span>
-            {x.status === 'confirmed' && <span className={`shrink-0 rounded-full px-1.5 text-[0.625rem] font-bold uppercase leading-5 ${x.paid ? 'bg-lime/15 text-lime' : 'bg-elev text-mute'}`}>{x.paid ? 'Paid' : 'Not paid'}</span>}</div>
+            {x.status === 'confirmed' && !free && <span className={`shrink-0 rounded-full px-1.5 text-[0.625rem] font-bold uppercase leading-5 ${x.paid ? 'bg-lime/15 text-lime' : 'bg-elev text-mute'}`}>{x.paid ? 'Paid' : 'Not paid'}</span>}</div>
           {x.guests > 0 && <div className="text-xs text-sub">With {x.guest_names.join(', ')}</div>}
           {x.note && <div className="mt-0.5 break-words text-xs text-sub">“{x.note}”</div>}
           <div className="text-[0.6875rem] text-mute">Signed up {fmt(x.at)}</div>
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5 pl-[52px]">
-        {x.status === 'pending' && <Button size="sm" busy={pendingName === 'decideSignup'} onClick={() => decide(x, { status: 'confirmed', paid: true }, `${x.name} is confirmed and marked paid.`)}><UserCheck size={14} />Paid · confirm</Button>}
-        {x.status === 'pending' && g.event!.fee > 0 && <Button size="sm" variant="secondary" onClick={() => decide(x, { status: 'confirmed' }, `${x.name} is confirmed.`)}>Confirm, not paid</Button>}
-        {x.status === 'confirmed' && <Button size="sm" variant="secondary" onClick={() => decide(x, { paid: !x.paid }, x.paid ? `${x.name} is marked not paid.` : `${x.name} is marked paid.`)}><Banknote size={14} />{x.paid ? 'Mark not paid' : 'Mark paid'}</Button>}
+        {x.status === 'pending' && !free && <Button size="sm" busy={pendingName === 'decideSignup'} onClick={() => decide(x, { status: 'confirmed', paid: true }, `${x.name} is confirmed and marked paid.`)}><UserCheck size={14} />Paid · confirm</Button>}
+        {x.status === 'pending' && !free && <Button size="sm" variant="secondary" onClick={() => decide(x, { status: 'confirmed' }, `${x.name} is confirmed.`)}>Confirm, not paid</Button>}
+        {x.status === 'pending' && free && <Button size="sm" busy={pendingName === 'decideSignup'} onClick={() => decide(x, { status: 'confirmed' }, `${x.name} is confirmed.`)}><UserCheck size={14} />Confirm</Button>}
+        {x.status === 'confirmed' && !free && <Button size="sm" variant="secondary" onClick={() => decide(x, { paid: !x.paid }, x.paid ? `${x.name} is marked not paid.` : `${x.name} is marked paid.`)}><Banknote size={14} />{x.paid ? 'Mark not paid' : 'Mark paid'}</Button>}
         {x.status === 'confirmed' && <Button size="sm" variant="ghost" onClick={() => decide(x, { status: 'pending' }, `${x.name} is back on the waitlist.`)}><Undo2 size={14} />Waitlist</Button>}
         <Button size="sm" variant="ghost" aria-label={`Remove ${x.name}`} onClick={() => remove(x)}><Trash2 size={14} />Remove</Button>
       </div>
@@ -96,17 +99,17 @@ export function SignupsSheet({ s, g, onClose }: { s: ClubState; g: ScheduledGame
     <>
       <Sheet open={!editing && !sharing} onClose={onClose} title={`Sign-ups · ${g.title}`} wide
         footer={<><Button variant="secondary" className="flex-1" onClick={() => setEditing(true)}><Pencil size={16} />Change page</Button><Button className="flex-1" onClick={() => setSharing(true)}><Share2 size={16} />Share link</Button></>}>
-        <p className="text-sm text-sub">{fmt(g.scheduled_at)} · {peso(g.event.fee)}{g.event.fee ? ' per player' : ''}</p>
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <p className="text-sm text-sub">{fmt(g.scheduled_at)} · {g.event.fee ? `${peso(g.event.fee)} per player` : 'Free game, players are confirmed right away'}</p>
+        <div className={`mt-3 grid gap-2 ${free ? 'grid-cols-2' : 'grid-cols-3'}`}>
           <Count label="Confirmed" value={g.capacity ? `${taken}/${g.capacity}` : String(taken)} accent />
           <Count label="Waitlist" value={String(waiting.reduce((n, x) => n + seats(x), 0))} />
-          <Count label="Paid" value={`${paidCount}/${confirmed.length}`} />
+          {!free && <Count label="Paid" value={`${paidCount}/${confirmed.length}`} />}
         </div>
         <a href={eventUrl(g.event.share_key)} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-lime"><ExternalLink size={14} />Open the page players see</a>
         {!list.length && <p className="card mt-4 p-4 text-sm text-sub">Nobody signed up yet. Share the link in your group chat.</p>}
         {waiting.length > 0 && <>
           <h3 className="mt-5 flex items-center gap-1.5 font-semibold"><Hourglass size={15} className="text-gold" />Waitlist · {waiting.length}</h3>
-          <p className="text-xs text-mute">Confirm each player once they pay. Confirmed players can check in on the day.</p>
+          <p className="text-xs text-mute">{free ? 'The game is full. People here move up by themselves when a spot opens, or you can confirm one now.' : 'Confirm each player once they pay. Confirmed players can check in on the day.'}</p>
           <ul className="divide-y divide-line">{waiting.map(row)}</ul>
         </>}
         {confirmed.length > 0 && <>
@@ -135,7 +138,7 @@ export function ShareEventSheet({ s, g, onClose, onCopied }: { s: ClubState; g: 
   }
   return (
     <Sheet open onClose={onClose} title="Share the sign-up page" wide footer={<Button className="flex-1" size="lg" onClick={share}><Share2 size={18} />Send to a group chat</Button>}>
-      <p className="text-base text-sub">Anyone with this link sees the game, the note and who is confirmed. They sign up with a free player account, and you confirm them once they pay.</p>
+      <p className="text-base text-sub">Anyone with this link sees the game, the note and who is confirmed. They sign up with a free player account{g.event!.fee ? ', and you confirm them once they pay' : ' and are confirmed right away while spots are open'}.</p>
       <div className="mt-4 rounded-[var(--radius-card)] border border-line bg-bg p-3">
         <p className="whitespace-pre-line text-base">{text}</p>
         <p className="mt-1 break-all text-base font-semibold text-lime">{url}</p>
@@ -169,7 +172,7 @@ export function SignupCheckIn({ s }: { s: ClubState }) {
             <button type="button" onClick={() => run('checkInSignups', { session_id: live.session.id, signup_ids: [x.id] }, { success: `${x.name}${x.guests ? ' and guests are' : ' is'} in the queue.` })}
               className="flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-bg py-1 pl-1 pr-3 text-sm transition hover:border-lime/60">
               <Avatar name={x.name} photo={x.photo_key} size={28} />{x.name.split(' ')[0]}{x.guests > 0 && <span className="text-gold">+{x.guests}</span>}
-              {!x.paid && <span className="text-[0.625rem] font-bold uppercase text-mute">Not paid</span>}
+              {!x.paid && !!live.event_fee && <span className="text-[0.625rem] font-bold uppercase text-mute">Not paid</span>}
             </button>
           </li>
         ))}
@@ -185,7 +188,7 @@ export function EventBadge({ g }: { g: ScheduledGame }) {
   const c = list.filter(x => x.status === 'confirmed').reduce((n, x) => n + seats(x), 0), w = list.filter(x => x.status === 'pending').length
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-gold">{peso(g.event.fee)}</span>
+      <span className={`rounded-full px-2 py-0.5 font-semibold ${g.event.fee ? 'bg-gold/15 text-gold' : 'bg-lime/15 text-lime'}`}>{peso(g.event.fee)}</span>
       <span className="text-sub">{c} confirmed{g.capacity ? ` of ${g.capacity}` : ''}</span>
       {w > 0 && <span className="font-semibold text-gold">· {w} waiting</span>}
       {g.event.details && <span className="flex items-center gap-0.5 text-mute"><Megaphone size={11} aria-hidden />Note</span>}

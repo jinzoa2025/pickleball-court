@@ -178,6 +178,16 @@ async function seedEvent(ctx: Ctx, setClock: (t: number) => void, realNow: numbe
     stmts.push(st(db, 'INSERT INTO event_signups (id, session_id, club_id, member_id, guests, guest_names, note, status, paid, created_at, updated_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       newId(), g.id, ctx.clubId, mid, guests, JSON.stringify(guests ? [`${name.split(' ')[0]}'s friend`] : []), note, status, paid ? 1 : 0, t, t, status === 'confirmed' ? 'You (demo)' : null))
   }
+  // a free game: no payment, players were confirmed as they signed up; it is full, so two wait
+  const free = new Date(realNow + 4 * DAY); free.setHours(7, 0, 0, 0)
+  const f = await OPS.scheduleSession(ctx, { title: 'Free Sunday social', scheduled_at: free.getTime(), planned_end: free.getTime() + 3 * 3_600_000, location: 'Sunset courts',
+    capacity: 8, court_count: 2, mode: 'pure_random', format: 'open', fee: 0, guests_max: 0, details: 'Free for members and friends. Bring your own paddle and water.', announce: false }) as { id: string }
+  for (const [name, gender, status] of [['Rose Tan', 'female', 'confirmed'], ['Nina Cruz', 'female', 'confirmed'], ['Leo Garcia', 'male', 'confirmed'], ['Faye Lim', 'female', 'confirmed'],
+    ['Sam Uy', 'male', 'confirmed'], ['Pia Go', 'female', 'confirmed'], ['Rhea Sy', 'female', 'confirmed'], ['Dan Ong', 'male', 'confirmed'], ['Mark Lee', 'male', 'pending'], ['Vida Ty', 'female', 'pending']] as const) {
+    t += 11 * 60_000
+    const mid = member(name, gender)
+    stmts.push(st(db, "INSERT INTO event_signups (id, session_id, club_id, member_id, guests, guest_names, status, created_at, updated_at) VALUES (?, ?, ?, ?, 0, '[]', ?, ?, ?)", newId(), f.id, ctx.clubId, mid, status, t, t))
+  }
   // tonight's game got a page too: three confirmed players who have not arrived yet
   stmts.push(st(db, "INSERT INTO game_events (session_id, club_id, share_key, fee, details, guests_max, created_at, updated_at) VALUES (?, ?, 'demotonight1', 150, 'Bring water. Games to 11.', 1, ?, ?)", liveSid, ctx.clubId, t, t))
   for (const [name, gender, guests, paid] of [['Cora Lim', 'female', 1, true], ['Elle Navarro', 'female', 0, true], ['Paul Sison', 'male', 0, false]] as const) {
