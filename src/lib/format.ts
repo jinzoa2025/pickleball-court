@@ -28,3 +28,6 @@ export function dayKey(ms: number, tz?: string) {
 
 /** Path to a file in /public that works both on the real site and in a preview folder. */
 export const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
+
+/** A price per player, like ₱180.00, or Free. */
+export const peso = (n: number) => (n ? `₱${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Free')

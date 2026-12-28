@@ -25,6 +25,7 @@ import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
 import { nameMatch } from '../domain/names'
+import { EVENT_LIMITS, cancelEvent, eventPage, joinEvent, soft } from './events'
 import { STREAK_SQL, streakOf } from '../domain/streak'
 import { CHECKIN_KEY, SITE_ADMINS, cleanName, err, idArg, newCheckinKey, newId, newToken, oneOf, optStr, parse, row, rows, sha256, st } from './util'
 
@@ -119,6 +120,13 @@ export async function clubSignIn(db: DB, club: { id: string; name: string; slug:
   await db.batch([st(db, 'INSERT INTO auth_sessions (token_hash, club_id, code_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', await sha256(token), club.id, codeId, now, now + CLUB_TOKEN_DAYS * DAY),
     st(db, 'UPDATE access_codes SET last_used_at = ? WHERE id = ?', now, codeId)])
   return { token, role, label, club: { id: club.id, name: club.name, slug: club.slug }, expires_at: now + CLUB_TOKEN_DAYS * DAY }
+}
+
+/** The sign-up link (and price) of each game that has a page, so lists can send people there. */
+async function eventKeys(db: DB, ids: string[]) {
+  if (!ids.length) return new Map<string, { event_key: string; fee: number; my_signup?: string }>()
+  const list = await soft(rows<{ session_id: string; share_key: string; fee: number }>(db, `SELECT session_id, share_key, fee FROM game_events WHERE session_id IN (${ids.map(() => '?').join(',')})`, ...ids), [])
+  return new Map(list.map(e => [e.session_id, { event_key: e.share_key, fee: e.fee }]))
 }
 
 export async function handleMember(req: Request, env: MemberEnv, path: string, url: URL, now: number, readBody: ReadBody): Promise<Out | null> {
@@ -278,6 +286,25 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     return { data: list }
   }
 
+  // ---- a scheduled game's sign-up page ---------------------------------------------
+  const ev = /^\/api\/e\/([a-z0-9]{12})(?:\/(join|cancel))?$/.exec(path)
+  if (ev) {
+    if (GET && !ev[2]) {
+      const m = await signedIn(req, db, now, false)
+      return { data: await eventPage(db, ev[1], m?.id ?? null) }
+    }
+    if (!POST || !ev[2]) throw err('PH_NOT_FOUND', 'Unknown API route.')
+    const m = await signedIn(req, db, now, true)
+    const ctxOf = (clubId: string) => clubCtx(db, clubId, m)
+    if (ev[2] === 'join') {
+      if (await countRecent(db, 'event', m.id, now - DAY) >= EVENT_LIMITS.signupsPerDay) throw err('PH_LIMIT', 'You signed up for many games today. Try again tomorrow.')
+      const r = await joinEvent(ctxOf, db, ev[1], m.id, await readBody())
+      await note(db, 'event', m.id, now)
+      return { data: r }
+    }
+    return { data: await cancelEvent(ctxOf, db, ev[1], m.id) }
+  }
+
   const cm = /^\/api\/clubs\/([a-z0-9-]{3,48})(?:\/(join|checkin|enter|rsvp|leave|names))?$/.exec(path)
   if (!cm) return null
   const club = await clubBySlug(db, cm[1])
@@ -299,7 +326,8 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
         EXISTS (SELECT 1 FROM session_rsvps r WHERE r.session_id = s.id AND r.member_id = ?) AS i_am_going
       FROM sessions s WHERE s.club_id = ? AND s.state = 'draft' AND s.scheduled_at > ? ORDER BY s.scheduled_at LIMIT 20`, m?.id ?? '', club.id, now - 12 * 3_600_000)
     const live = await row(db, "SELECT title FROM sessions WHERE club_id = ? AND state = 'active'", club.id)
-    return { data: { ...base, area: club.area, about: club.about, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })), live: !!live } }
+    const pages = await eventKeys(db, upcoming.map(u => u.id))
+    return { data: { ...base, area: club.area, about: club.about, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going, ...pages.get(u.id) })), live: !!live } }
   }
 
   // Players the club added by hand that no account has yet, so a new account can say "this is me".
@@ -388,7 +416,7 @@ export async function deleteMember(db: DB, memberId: string, now: number) {
     stmts.push(st(db, 'UPDATE clubs SET write_seq = write_seq + 1 WHERE id = ?', l.club_id))
   }
   // the photo, sign-ins, club links and game replies go with the account
-  for (const t of ['member_photos', 'member_sessions', 'club_members', 'session_rsvps']) stmts.push(st(db, `DELETE FROM ${t} WHERE member_id = ?`, memberId))
+  for (const t of ['member_photos', 'member_sessions', 'club_members', 'session_rsvps', 'event_signups']) stmts.push(st(db, `DELETE FROM ${t} WHERE member_id = ?`, memberId))
   stmts.push(st(db, 'DELETE FROM members WHERE id = ?', memberId))
   await db.batch(stmts)
 }
@@ -457,5 +485,11 @@ async function mySummary(db: DB, m: Member, now: number) {
         EXISTS (SELECT 1 FROM session_rsvps r WHERE r.session_id = s.id AND r.member_id = ?) AS i_am_going
       FROM sessions s JOIN clubs c ON c.id = s.club_id WHERE s.club_id IN (${ids.map(() => '?').join(',')}) AND s.state = 'draft' AND s.scheduled_at > ?
      ORDER BY s.scheduled_at LIMIT 40`, m.id, ...ids, now - 12 * 3_600_000) : []
-  return { member: await profileOf(db, m.id), site_admin: SITE_ADMINS.has(m.id), clubs: mine, upcoming: upcoming.map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going })) }
+  const pages = await eventKeys(db, (upcoming as { id: string }[]).map(u => u.id))
+  // games the player put their name down for, also in clubs they are not in yet
+  const signups = await soft(rows(db, `SELECT e.status, e.guests, e.paid, g.share_key AS event_key, g.fee, s.title, s.scheduled_at, s.location, c.name AS club_name
+      FROM event_signups e JOIN game_events g ON g.session_id = e.session_id JOIN sessions s ON s.id = e.session_id JOIN clubs c ON c.id = e.club_id
+     WHERE e.member_id = ? AND e.status <> 'cancelled' AND s.state = 'draft' AND s.scheduled_at > ? ORDER BY s.scheduled_at LIMIT 20`, m.id, now - 12 * 3_600_000), [])
+  return { member: await profileOf(db, m.id), site_admin: SITE_ADMINS.has(m.id), clubs: mine, signups,
+    upcoming: (upcoming as { id: string }[]).map(u => ({ ...u, i_am_going: !!(u as { i_am_going?: number }).i_am_going, ...pages.get(u.id) })) }
 }

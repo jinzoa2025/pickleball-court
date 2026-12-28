@@ -44,6 +44,8 @@ export interface ClubState {
   live: null | {
     session: SessionRow & { config: { [k: string]: unknown; serve?: Record<string, unknown>; claims?: Record<string, ScoreClaim>; pairs?: unknown } }
     courts: SessionCourtRow[]; queue: QueueRow[]; matches: MatchRow[]; match_players: MatchPlayerRow[]; proposal: ProposalRow | null
+    /** Confirmed sign-ups of the game on now, for check-in. */
+    signups?: Signup[]
   }
   /** Each player's DUPR ID, admins only. */
   dupr_ids?: Record<string, string>
@@ -51,12 +53,17 @@ export interface ClubState {
   announcements?: Announcement[]
   seq: number; server_time: number
 }
-export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string }
+export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string; session_id?: string; event_key?: string }
 export interface ScheduledGame {
   id: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null
   competition_mode: CompetitionMode; default_format: MatchFormat; config: Record<string, number>
   going: { name: string; player_id: string | null; photo_key?: string | null }[]; going_count: number; i_am_going: boolean
+  /** The game's sign-up page, if it has one (older servers send none). */
+  event?: GameEvent; signups?: Signup[]
 }
+export interface GameEvent { share_key: string; fee: number; details: string | null; map_url: string | null; guests_max: number }
+/** A player account's place on a game's list. paid, notes and guest names are for organizers only. */
+export interface Signup { id: string; member_id: string; name: string; photo_key: string | null; guests: number; guest_names: string[]; note: string | null; status: 'pending' | 'confirmed'; paid: boolean; player_id: string | null; checked_in: boolean; at: number }
 export type MemberGender = 'male' | 'female' | 'lgbt' | 'unspecified'
 export type Level = 'beginner' | 'novice' | 'intermediate' | 'advanced'
 export interface JoinRequest { id: string; display_name: string; username: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null; message: string | null; requested_at: number; claim_id?: string | null; claim_name?: string | null; claim_rating?: number | null }

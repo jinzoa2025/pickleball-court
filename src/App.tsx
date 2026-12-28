@@ -20,6 +20,7 @@ const HistoryPage = lazyRetry(() => import('@/pages/HistoryPage').then(m => ({ d
 const MePage = lazyRetry(() => import('@/pages/account/MePage').then(m => ({ default: m.MePage })))
 const FindClubs = lazyRetry(() => import('@/pages/account/FindClubs').then(m => ({ default: m.FindClubs })))
 const ClubPage = lazyRetry(() => import('@/pages/account/ClubPage').then(m => ({ default: m.ClubPage })))
+const EventPage = lazyRetry(() => import('@/pages/account/EventPage').then(m => ({ default: m.EventPage })))
 const SitePage = lazyRetry(() => import('@/pages/account/SitePage').then(m => ({ default: m.SitePage })))
 const AdminPage = lazyRetry(() => import('@/pages/AdminPage').then(m => ({ default: m.AdminPage })))
 const TournamentsPage = lazyRetry(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentsPage })))
@@ -37,6 +38,7 @@ export function App() {
         <Route path="/c/:slug/checkin" element={<CheckinPage />} />
         <Route path="/q/:key" element={<ShortCheckin />} />
         <Route path="/t/:key" element={<PublicTournament />} />
+        <Route path="/e/:key" element={<EventPage />} />
         <Route path="/find" element={<FindClubs />} />
         <Route path="/me" element={<MePage />} />
         <Route path="/site" element={<SitePage />} />

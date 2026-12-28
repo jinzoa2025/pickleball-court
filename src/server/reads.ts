@@ -1,3 +1,4 @@
+import { clubEvents } from './events'
 import type { Ctx } from './ops'
 import { clubSettings, duprIdsOf, newsOf, requireRole } from './ops'
 import type { DB, Stmt } from './db'
@@ -63,13 +64,22 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     return { ...u, config: parse(u.config, {}), going: going.map(g => ({ name: g.display_name, player_id: g.player_id, photo_key: g.photo_key ?? null })), going_count: going.length,
       i_am_going: !!myMember && going.some(g => g.member_id === myMember.member_id) }
   })
+  // sign-up pages and their lists, for the games coming up and the one on now
+  const session = r.session[0] as (Record<string, unknown> & { config: string; id: string }) | undefined
+  const ev = await clubEvents(db, ctx.clubId, [...schedule.map(g => g.id), ...(session ? [session.id] : [])], admin)
+  for (const g of schedule as (typeof schedule[number] & { event?: unknown; signups?: unknown })[]) {
+    const e = ev.events.get(g.id)
+    if (!e) continue
+    g.event = { share_key: e.share_key, fee: e.fee, details: e.details, map_url: e.map_url, guests_max: e.guests_max }
+    g.signups = ev.signups.get(g.id) ?? []
+  }
   let live: Record<string, unknown> | null = null
-  const session = r.session[0] as (Record<string, unknown> & { config: string }) | undefined
   if (session) {
     const proposal = r.proposal[0] as (Record<string, unknown> & { team_a: string; team_b: string; explanation: string }) | undefined
     live = {
       session: { ...session, config: parse(session.config, {}) },
       courts: r.sessionCourts, queue: r.queue, matches: r.matches, match_players: r.matchPlayers,
+      signups: session && ev.events.has(session.id) ? ev.signups.get(session.id)?.filter(x => x.status === 'confirmed') ?? [] : [],
       proposal: proposal ? { ...proposal, team_a: JSON.parse(proposal.team_a), team_b: JSON.parse(proposal.team_b), explanation: JSON.parse(proposal.explanation) } : null,
     }
   }

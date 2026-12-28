@@ -3,13 +3,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Calendar, CalendarDays, Camera, Check, ChevronRight, Monitor, Globe, KeyRound, LogOut, MapPin, QrCode, Search, Trash2, Trophy } from 'lucide-react'
 import { CourtScene } from '@/components/Court3DLazy'
-import { useMe, useMember, type ClubAuthReply, type MyGame, type Profile } from '@/lib/member'
+import { useMe, useMember, type ClubAuthReply, type MyGame, type MySignup, type Profile } from '@/lib/member'
 import { useAuth } from '@/lib/session'
 import type { MemberGender } from '@/lib/model'
 import { squarePhoto } from '@/lib/photo'
 import { Avatar, Button, DivisionBadge, Empty, Field, Input, Sheet, Spinner } from '@/components/ui'
 import { divisionOf } from '@/domain/elo'
-import { ordinal } from '@/lib/format'
+import { ordinal, peso } from '@/lib/format'
 import { InstallEntry } from '@/components/Install'
 import { useToast } from '@/components/Toast'
 import { AccountForm } from './AccountForm'
@@ -52,6 +52,7 @@ export function MePage() {
       {me.data.clubs.filter(c => c.streak).slice(0, 2).map(c => <div key={c.club_id} className="mt-4"><StreakCard s={c.streak!} club={me.data!.clubs.length > 1 ? c.name : undefined} /></div>)}
       <MyRanks />
       <MyClubs />
+      {!!me.data.signups?.length && <MySignups list={me.data.signups} />}
       <Upcoming games={me.data.upcoming} />
       <h2 className="display mb-2 mt-6 text-2xl">Text and colours</h2>
       <DisplayChoice />
@@ -215,6 +216,33 @@ function MyClubs() {
   )
 }
 
+/** Games the player put their name down for, with where they stand: waitlisted until the organizer confirms. */
+function MySignups({ list }: { list: MySignup[] }) {
+  return (
+    <section className="mt-6 rise-in-3">
+      <h2 className="display mb-2 text-2xl">My sign-ups</h2>
+      <ul className="space-y-2">
+        {list.map(x => (
+          <li key={x.event_key}>
+            <Link to={`/e/${x.event_key}`} className={`card flex items-center gap-3 p-3.5 transition hover:bg-elev ${x.status === 'confirmed' ? 'border-lime/60' : 'border-gold/40'}`}>
+              <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[var(--radius-card)] bg-elev leading-none">
+                <span className="text-[0.625rem] font-bold uppercase text-lime">{new Intl.DateTimeFormat(undefined, { month: 'short' }).format(x.scheduled_at)}</span>
+                <span className="mt-0.5 text-xl font-bold">{new Date(x.scheduled_at).getDate()}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{x.title}</div>
+                <div className="truncate text-sm text-sub">{gameTime(x.scheduled_at)} · {x.club_name}</div>
+                <div className={`mt-0.5 text-sm font-semibold ${x.status === 'confirmed' ? 'text-lime' : 'text-gold'}`}>{x.status === 'confirmed' ? 'Confirmed' : x.fee ? `Waitlisted · pay ${peso(x.fee)}${x.guests ? ' each' : ''}` : 'Waitlisted'}{x.guests ? ` · +${x.guests}` : ''}</div>
+              </div>
+              <ChevronRight size={18} className="shrink-0 text-mute" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function Upcoming({ games, compact, highlight }: { games: MyGame[]; compact?: boolean; highlight?: string | null }) {
   const { call } = useMember()
   const qc = useQueryClient()
@@ -251,7 +279,9 @@ export function Upcoming({ games, compact, highlight }: { games: MyGame[]; compa
                     <div className="mt-1 text-sm text-mute">{g.going_count} going{left !== null ? ` · ${left} ${left === 1 ? 'spot' : 'spots'} left` : ''}</div>
                   </div>
                 </div>
-                {g.i_am_going ? (
+                {g.event_key ? (
+                  <Link to={`/e/${g.event_key}`} className="mt-3 block"><Button size="lg" className="w-full text-lg">See details and sign up{g.fee ? ` · ${peso(g.fee)}` : ''}</Button></Link>
+                ) : g.i_am_going ? (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <p className="flex flex-1 items-center gap-2 text-base font-semibold text-lime"><Check size={22} aria-hidden />You are going</p>
                     <Button variant="ghost" busy={busy === g.id} onClick={() => rsvp(g)}>I can't go</Button>

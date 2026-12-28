@@ -5,7 +5,7 @@
  */
 import type { DB } from '@/server/db'
 import { OPS, createClub, type Ctx } from '@/server/ops'
-import { row, rows } from '@/server/util'
+import { newId, row, rows, st } from '@/server/util'
 import { expectedScore } from '@/domain/elo'
 import { mulberry32 } from '@/domain/rng'
 import { TOURNAMENT_OPS } from '@/server/tournaments'
@@ -88,6 +88,8 @@ export async function seedDemo(db: DB, realNow = Date.now(), timezone = 'Asia/Ma
   clock = realNow - 20_000
   void sid
   await seedTournament(ctx, rnd, () => clock, (t: number) => { clock = t }, realNow)
+  await seedEvent(ctx, (t: number) => { clock = t }, realNow, sid)
+  clock = realNow - 10_000
   return { ownerCode: club.owner_code }
 }
 
@@ -119,4 +121,69 @@ async function seedTournament(ctx: Ctx, rnd: () => number, _now: () => number, s
   const next = d.matches.find(x => r.get(x.id)!.status === 'ready')
   setClock(realNow - 5 * 60_000)
   if (next) await TOURNAMENT_OPS.tournamentPlaying(ctx, { id, match_id: next.id, on: true, court: 'Court 1' })
+}
+
+/** A paid open play two days out with its sign-up page: confirmed players (some with a +1), a waitlist, and the note in club news.
+ *  Three players also signed up for tonight's game, so the check-in list shows on the Play screen. */
+async function seedEvent(ctx: Ctx, setClock: (t: number) => void, realNow: number, liveSid: string) {
+  const db = ctx.db
+  const day = new Date(realNow + 2 * DAY); day.setHours(18, 0, 0, 0)
+  setClock(realNow - 26 * 3_600_000)
+  const details = [
+    'PAY FIRST TO SECURE YOUR SLOT. Pay only when you are on the waitlist.',
+    '',
+    '3 COURTS',
+    '',
+    'Pay via GCash: 0917 000 0000 (Sunset Smash)',
+    'Send your payment screenshot in our group chat.',
+    'Do not pay when the slots are full. Waitlisted players fill in for players who cancel.',
+    '',
+    'Status',
+    'Waitlisted: pending payment',
+    'Confirmed: you are playing',
+    'Strictly no walk-ins',
+    '',
+    'No cancellation 1 day before the game. No refund after that, but you may find a replacement from the waitlist.',
+    '',
+    'Game flow and rules',
+    'Race to 11, no deuce (sudden death)',
+    'Rock, paper, scissors to start the game',
+    'Scoring starts 0-0-2',
+    'Warm-up of 1 minute for the first game only',
+    '',
+    'Have fun, be friendly and enjoy the game!',
+  ].join('\n')
+  const g = await OPS.scheduleSession(ctx, { title: '3 courts open play', scheduled_at: day.getTime(), planned_end: day.getTime() + 4 * 3_600_000, location: 'Municipal Multi-Purpose Building',
+    capacity: 24, court_count: 3, mode: 'balanced', format: 'open', fee: 180, guests_max: 1, details, map_url: null, announce: true }) as { id: string }
+  const people: [string, 'male' | 'female', 'confirmed' | 'pending', number, boolean, string | null][] = [
+    ['Baron Cruz', 'male', 'confirmed', 0, true, null], ['Prenz Lim', 'male', 'confirmed', 0, true, null], ['Kenneth Uy', 'male', 'confirmed', 0, true, null],
+    ['Althea Go', 'female', 'confirmed', 0, true, null], ['Doy Ramos', 'male', 'confirmed', 1, true, 'Paid 360 for me and my brother'], ['Jaya Santos', 'female', 'confirmed', 0, true, null],
+    ['Ken Villa', 'male', 'confirmed', 0, true, null], ['Von Reyes', 'male', 'confirmed', 0, false, null], ['Jofel Kho', 'male', 'confirmed', 0, true, null],
+    ['Nikka Dee', 'female', 'confirmed', 1, true, null], ['Leuna Tan', 'female', 'confirmed', 0, true, null], ['Rc Bautista', 'male', 'confirmed', 0, true, null],
+    ['Rj Mendoza', 'male', 'confirmed', 0, true, null], ['Adamant Sy', 'male', 'confirmed', 0, true, null], ['Audrey Lao', 'female', 'confirmed', 1, true, null],
+    ['Kim Ong', 'female', 'confirmed', 0, true, null], ['Raimon Ty', 'male', 'confirmed', 0, false, null],
+    ['Alexa Chua', 'female', 'pending', 0, false, 'GCash ref 4471 0923'], ['Mico Lee', 'male', 'pending', 1, false, null], ['Shane Yu', 'female', 'pending', 0, false, 'Will pay tonight'],
+  ]
+  const stmts = []
+  let t = realNow - 24 * 3_600_000
+  const member = (name: string, gender: string) => {
+    const id = newId()
+    stmts.push(st(db, "INSERT INTO members (id, username, display_name, pass_hash, pass_salt, gender, level, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x', ?, 'intermediate', ?, ?)",
+      id, `demo_${name.toLowerCase().replace(/[^a-z]/g, '')}_${id.slice(0, 4)}`, name, gender, t, t))
+    return id
+  }
+  for (const [name, gender, status, guests, paid, note] of people) {
+    t += 37 * 60_000
+    const mid = member(name, gender)
+    stmts.push(st(db, 'INSERT INTO event_signups (id, session_id, club_id, member_id, guests, guest_names, note, status, paid, created_at, updated_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      newId(), g.id, ctx.clubId, mid, guests, JSON.stringify(guests ? [`${name.split(' ')[0]}'s friend`] : []), note, status, paid ? 1 : 0, t, t, status === 'confirmed' ? 'You (demo)' : null))
+  }
+  // tonight's game got a page too: three confirmed players who have not arrived yet
+  stmts.push(st(db, "INSERT INTO game_events (session_id, club_id, share_key, fee, details, guests_max, created_at, updated_at) VALUES (?, ?, 'demotonight1', 150, 'Bring water. Games to 11.', 1, ?, ?)", liveSid, ctx.clubId, t, t))
+  for (const [name, gender, guests, paid] of [['Cora Lim', 'female', 1, true], ['Elle Navarro', 'female', 0, true], ['Paul Sison', 'male', 0, false]] as const) {
+    const mid = member(name, gender)
+    stmts.push(st(db, "INSERT INTO event_signups (id, session_id, club_id, member_id, guests, guest_names, status, paid, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '[]', 'confirmed', ?, ?, ?)",
+      newId(), liveSid, ctx.clubId, mid, guests, paid ? 1 : 0, t, t))
+  }
+  await db.batch(stmts)
 }

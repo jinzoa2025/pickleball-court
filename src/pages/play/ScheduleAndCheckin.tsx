@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderSVG } from 'uqr'
 import { CalendarPlus, Check, Copy, Download, MapPin, Printer, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Tablet, Trash2, UserPlus, Users } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { EventBadge, EventEditSheet, EventFieldsForm, ShareEventSheet, SignupsSheet, blankEvent, eventPayload } from './EventAdmin'
 import type { ClubState, PlayerRow, ScheduledGame } from '@/lib/model'
 import { useMember } from '@/lib/member'
 import { can, useAuth, useOp } from '@/lib/session'
@@ -26,7 +27,11 @@ export function ScheduleSection({ s }: { s: ClubState }) {
   const [inviting, setInviting] = useState<ScheduledGame | 'club' | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [who, setWho] = useState<ScheduledGame | null>(null)
+  const [signupsOf, setSignupsOf] = useState<string | null>(null)
+  const [pageOf, setPageOf] = useState<string | null>(null)
+  const [shareOf, setShareOf] = useState<string | null>(null)
   if (!admin && !s.schedule.length) return null
+  const byIdG = (id: string | null) => (id ? s.schedule.find(g => g.id === id) ?? null : null)
   const photoOf = new Map(s.players.map(p => [p.id, p.photo_key]))
   const whoNow = who && s.schedule.find(g => g.id === who.id)
   const rsvp = async (g: ScheduledGame) => {
@@ -58,10 +63,21 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                     <div className="truncate font-semibold">{g.title}</div>
                     <div className="text-xs text-mute">{fmt(g.scheduled_at)}{g.planned_end ? ` to ${clock(g.planned_end)}` : ''}</div>
                     {g.location && <div className="flex items-center gap-1 text-xs text-mute"><MapPin size={12} aria-hidden />{g.location}</div>}
-                    <div className="mt-1 flex items-center gap-1 text-xs text-sub"><Users size={12} aria-hidden />{g.going_count} going{g.capacity ? ` of ${g.capacity}` : ''} · {MODE_LABEL[g.competition_mode]}</div>
+                    {g.event ? <EventBadge g={g} />
+                      : <div className="mt-1 flex items-center gap-1 text-xs text-sub"><Users size={12} aria-hidden />{g.going_count} going{g.capacity ? ` of ${g.capacity}` : ''} · {MODE_LABEL[g.competition_mode]}</div>}
                   </div>
                 </div>
-                {g.going.length > 0 && (
+                {g.event && (() => {
+                  const yes = (g.signups ?? []).filter(x => x.status === 'confirmed')
+                  if (!yes.length) return null
+                  const inner = <>
+                    <span className="flex -space-x-2">{yes.slice(0, 5).map(x => <span key={x.id} className="rounded-full ring-2 ring-surf"><Avatar name={x.name} photo={x.photo_key} size={28} /></span>)}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-sub">{yes.slice(0, 2).map(x => x.name.split(' ')[0]).join(', ')}{yes.length > 2 ? ` and ${yes.length - 2} more` : ''} confirmed</span>
+                    <span className="shrink-0 text-xs font-semibold text-lime">See all</span></>
+                  const cls = 'mt-2.5 flex w-full items-center gap-2 rounded-[var(--radius-btn)] bg-elev/70 px-2.5 py-1.5 text-left transition hover:bg-elev'
+                  return admin ? <button type="button" className={cls} onClick={() => setSignupsOf(g.id)}>{inner}</button> : <Link to={`/e/${g.event.share_key}`} className={cls}>{inner}</Link>
+                })()}
+                {!g.event && g.going.length > 0 && (
                   <button type="button" onClick={() => setWho(g)} aria-label={`See who is going to ${g.title}`}
                     className="mt-2.5 flex w-full items-center gap-2 rounded-[var(--radius-btn)] bg-elev/70 px-2.5 py-1.5 text-left transition hover:bg-elev">
                     <span className="flex -space-x-2">
@@ -72,9 +88,13 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                   </button>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
-                  {admin && <Button size="sm" variant="secondary" onClick={() => setInviting(g)}><Share2 size={14} />Share</Button>}
-                  {admin && !s.live && <Button size="sm" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
+                  {g.event && !admin && <Link to={`/e/${g.event.share_key}`}><Button size="sm">See details and sign up</Button></Link>}
+                  {!g.event && member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
+                  {admin && g.event && <Button size="sm" onClick={() => setSignupsOf(g.id)}><Users size={14} />Sign-ups{(g.signups ?? []).some(x => x.status === 'pending') && <span className="tnum rounded-full bg-on-lime/15 px-1.5 text-[0.6875rem]">{(g.signups ?? []).filter(x => x.status === 'pending').length}</span>}</Button>}
+                  {admin && g.event && <Button size="sm" variant="secondary" onClick={() => setShareOf(g.id)}><Share2 size={14} />Share</Button>}
+                  {admin && !g.event && <Button size="sm" onClick={() => setPageOf(g.id)}><Users size={14} />Make sign-up page</Button>}
+                  {admin && !g.event && <Button size="sm" variant="secondary" onClick={() => setInviting(g)}><Share2 size={14} />Share</Button>}
+                  {admin && !s.live && <Button size="sm" variant="secondary" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
                   {admin && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={14} />Cancel</Button>}
                 </div>
               </li>
@@ -97,6 +117,9 @@ export function ScheduleSection({ s }: { s: ClubState }) {
         </>}
       </Sheet>
       {adding && <ScheduleSheet onClose={() => setAdding(false)} s={s} />}
+      {byIdG(signupsOf) && <SignupsSheet s={s} g={byIdG(signupsOf)!} onClose={() => setSignupsOf(null)} />}
+      {byIdG(pageOf) && <EventEditSheet g={byIdG(pageOf)!} onClose={() => setPageOf(null)} />}
+      {byIdG(shareOf) && <ShareEventSheet s={s} g={byIdG(shareOf)!} onClose={() => setShareOf(null)} onCopied={() => toast.show('Copied.')} />}
       {inviting && <InviteSheet s={s} game={inviting === 'club' ? null : inviting} onClose={() => setInviting(null)} />}
     </section>
   )
@@ -114,12 +137,13 @@ function ScheduleSheet({ onClose, s }: { onClose: () => void; s: ClubState }) {
   const [courts, setCourts] = useState('2')
   const [mode, setMode] = useState<CompetitionMode>('balanced')
   const [format, setFormat] = useState<MatchFormat>('open')
+  const [ev, setEv] = useState(() => blankEvent())
   const start = at ? new Date(at).getTime() : NaN
   const save = async () => {
     const r = await run('scheduleSession', {
       title: title.trim() || 'Open play', scheduled_at: start, planned_end: Number(hours) ? start + Number(hours) * 3_600_000 : null,
-      location: location.trim() || null, capacity: spots ? Number(spots) : null, court_count: Number(courts), mode, format,
-    }, { success: 'Game is on the calendar.' })
+      location: location.trim() || null, capacity: spots ? Number(spots) : null, court_count: Number(courts), mode, format, ...eventPayload(ev),
+    }, { success: ev.announce && ev.details.trim() ? 'Game is on the calendar, and the note is in club news.' : 'Game is on the calendar. Share its sign-up page from the game card.' })
     if (r) onClose()
   }
   return (
@@ -137,6 +161,11 @@ function ScheduleSheet({ onClose, s }: { onClose: () => void; s: ClubState }) {
         </div>
         <Segmented label="Teams" value={mode} onChange={setMode} options={(['pure_random', 'balanced', 'competitive'] as const).map(m => ({ value: m, label: MODE_LABEL[m] }))} />
         <Field label="Format"><Select value={format} onChange={e => setFormat(e.target.value as MatchFormat)}>{(['open', 'mixed', 'mens', 'womens', 'gender_separated'] as const).map(f => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}</Select></Field>
+        <div className="border-t border-line pt-4">
+          <h3 className="font-semibold">Sign-up page</h3>
+          <p className="mb-3 text-sm text-sub">Players open its link from your group chat, see the note and who is confirmed, and put their name down. You confirm each one once they pay.</p>
+          <EventFieldsForm f={ev} set={setEv} />
+        </div>
       </div>
     </Sheet>
   )

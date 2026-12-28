@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Megaphone, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
+import { CalendarCheck, Megaphone, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { can, useAuth, useOp } from '@/lib/session'
 import type { Announcement, ClubState } from '@/lib/model'
 import { when } from '@/lib/format'
@@ -116,6 +117,7 @@ function NewsSheet({ open, onClose, s, list, admin }: { open: boolean; onClose: 
                 </>}
               </div>
               {a.body && <p className="mt-2 whitespace-pre-line break-words text-[0.9375rem] leading-relaxed">{a.body}</p>}
+              {a.event_key && <Link to={`/e/${a.event_key}`} onClick={onClose} className="mt-2.5 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-btn)] bg-lime px-4 text-sm font-semibold text-on-lime"><CalendarCheck size={16} />See the game and sign up</Link>}
             </li>
           ))}
         </ul>

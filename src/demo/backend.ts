@@ -9,6 +9,7 @@ import signups from '../../migrations/0002_club_signups.sql?raw'
 import members from '../../migrations/0003_members.sql?raw'
 import chatLevels from '../../migrations/0004_chat_levels.sql?raw'
 import tournaments from '../../migrations/0005_tournaments.sql?raw'
+import events from '../../migrations/0006_events.sql?raw'
 import { handle } from '@/server/api'
 import { seedDemo } from './seed'
 import { sqljsDb } from './sqljs'
@@ -46,6 +47,8 @@ export function demoBackend() {
     if (!db.exec("SELECT 1 FROM demo_meta WHERE key = 'm0004'").length) { db.exec(chatLevels); db.run("INSERT INTO demo_meta VALUES ('m0004', '1')") }
     // 0005 only makes a table if it is missing, so it is safe to run every time
     db.exec(tournaments)
+    // 0006 too: two new tables, made only if missing
+    db.exec(events)
     const DB = sqljsDb(db)
     const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => void save(db.export()), 250) }
     return {

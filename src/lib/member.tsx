@@ -9,8 +9,9 @@ import type { Level, MemberGender } from './model'
 export interface MemberAuth { backend: Backend; token: string; expires_at: number }
 export interface Profile { id: string; username: string; display_name: string; area: string | null; gender: MemberGender; level: Level; photo_key: string | null }
 export interface MyClub { role?: string | null; club_id: string; slug: string; name: string; area: string | null; status: 'approved' | 'pending'; player_id: string | null; live_title: string | null; queue_state: string | null; rating?: number | null; streak?: Streak | null; board?: boolean; place?: number | null; field?: number | null; ranked_games?: number; min_games?: number }
-export interface MyGame { id: string; club_id: string; slug: string; club_name: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null; going_count: number; i_am_going: boolean }
-export interface Me { member: Profile; site_admin?: boolean; clubs: MyClub[]; upcoming: MyGame[] }
+export interface MyGame { id: string; club_id: string; slug: string; club_name: string; title: string; scheduled_at: number; planned_end: number | null; location: string | null; capacity: number | null; going_count: number; i_am_going: boolean; event_key?: string; fee?: number }
+export interface MySignup { status: 'pending' | 'confirmed'; guests: number; paid: number; event_key: string; fee: number; title: string; scheduled_at: number; location: string | null; club_name: string }
+export interface Me { member: Profile; site_admin?: boolean; clubs: MyClub[]; upcoming: MyGame[]; signups?: MySignup[] }
 
 const KEY = 'picklehub.member.v1'
 function load(): MemberAuth | null {

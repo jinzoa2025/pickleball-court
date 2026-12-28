@@ -10,6 +10,7 @@ import { clampRating, marginFactor, playerK, ratingChange } from '../domain/elo'
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
 import { newSeed } from '../domain/rng'
+import { eventArgs, eventInsert, soft } from './events'
 import type { DB, Stmt } from './db'
 import {
   FORMATS, GENDERS, MODES, ROLES, bool, cleanName, err, idArg, int, nameKey, newAccessCode, newCheckinKey, newId, newToken, normalizeCode, oneOf,
@@ -19,7 +20,7 @@ import {
 export const ALGORITHM_VERSION = 'mm-2'
 /** playerId is set when the caller signed in through a player account that this club approved. */
 export interface Ctx { db: DB; clubId: string; role: Role; actor: string; actorLabel: string; now: () => number; playerId?: string | null }
-interface ClubRow { id: string; name: string; slug: string; timezone: string; public_visibility: number; settings: string; write_seq: number; created_at: number; listed: number; area: string | null; about: string | null; join_policy: string }
+export interface ClubRow { id: string; name: string; slug: string; timezone: string; public_visibility: number; settings: string; write_seq: number; created_at: number; listed: number; area: string | null; about: string | null; join_policy: string }
 interface SessionRow {
   id: string; club_id: string; title: string; state: string; competition_mode: CompetitionMode; default_format: MatchFormat
   ranked_default: number; target_points: number; config: string; queue_revision: number; queue_seq: number; starts_at: number
@@ -84,7 +85,7 @@ export function clubCheckinKeyOf(club: { settings: string }): string | null {
   const k = parse<{ checkin_club_key?: unknown }>(club.settings, {}).checkin_club_key
   return typeof k === 'string' && /^[a-z0-9]{12}$/.test(k) ? k : null
 }
-export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string }
+export interface Announcement { id: string; title: string; body: string; pinned: boolean; at: number; by: string; session_id?: string; event_key?: string }
 const NEWS_MAX = 20
 /** Club announcements live in the club's settings JSON, so they need no new table. Pinned first, then newest. */
 export function newsOf(club: { settings: string }): Announcement[] {
@@ -92,6 +93,22 @@ export function newsOf(club: { settings: string }): Announcement[] {
   if (!Array.isArray(n)) return []
   return (n as Announcement[]).filter(x => x && typeof x.id === 'string' && typeof x.title === 'string')
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
+}
+/**
+ * A scheduled game's note doubles as a club announcement: posting or changing it puts it at the top of club news
+ * (members see the new-news badge), and cancelling the game takes it down. Pass null to take it down.
+ */
+export function eventNewsStmt(ctx: Ctx, club: ClubRow, sessionId: string, item: { title: string; at: number; details: string | null; key: string } | null): Stmt {
+  let list = newsOf(club).filter(x => x.session_id !== sessionId)
+  if (item) {
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: club.timezone || 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(item.at)
+    const title = `${item.title} · ${day}`.slice(0, 80)
+    const body = (item.details ?? '').length > 1000 ? item.details!.slice(0, 998).trimEnd() + '…' : item.details ?? ''
+    list = [{ id: newId(), title, body, pinned: false, at: ctx.now(), by: ctx.actorLabel, session_id: sessionId, event_key: item.key }, ...list]
+    while (list.length > NEWS_MAX) { const i = list.map(x => x.pinned).lastIndexOf(false); list.splice(i < 0 ? list.length - 1 : i, 1) }
+  }
+  list = list.sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.at - x.at)
+  return st(ctx.db, "UPDATE clubs SET settings = json_set(settings, '$.news', json(?)) WHERE id = ?", JSON.stringify(list), club.id)
 }
 export function sessionCfg(club: { settings: string }, s: { config: string }): MatchConfig & { k_factor: number; min_rank_games: number } {
   return { ...clubSettings(club), ...parse<Partial<MatchConfig>>(s.config, {}) }
@@ -606,19 +623,23 @@ export async function scheduleSession(ctx: Ctx, a: Record<string, unknown>) {
   const courtCount = int(a.court_count ?? 2, 'Courts', 1, 12)
   const mode = oneOf(a.mode ?? 'balanced', 'Mode', MODES), format = oneOf(a.format ?? 'open', 'Format', FORMATS)
   const ranked = a.ranked === undefined ? true : bool(a.ranked, 'Ranked')
+  const ev = eventArgs(a), announce = a.announce === true
   return mutate(ctx, 'scheduleSession', requestId(a.request_id), async club => {
     const n = await row<{ n: number }>(ctx.db, "SELECT count(*) n FROM sessions WHERE club_id = ? AND state = 'draft' AND scheduled_at > ?", club.id, now)
     if ((n?.n ?? 0) >= 60) throw err('PH_INVALID', 'A club can have up to 60 upcoming games.')
     const s = clubSettings(club)
     const target = a.target === undefined ? s.default_target : int(a.target, 'Target', 11, 21)
     if (![11, 15, 21].includes(target)) throw err('PH_INVALID', 'Play to 11, 15 or 21.')
-    const id = newId()
+    const id = newId(), key = newCheckinKey()
     const config = { ...sessionConfig(s), court_count: courtCount }
     return {
       stmts: [st(ctx.db, `INSERT INTO sessions (id, club_id, title, starts_at, state, competition_mode, default_format, ranked_default, target_points, config, scheduled_at, planned_end, location, capacity, created_at)
           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, club.id, title, at, mode, format, ranked ? 1 : 0, target, JSON.stringify(config), at, end, location, capacity, now),
-        audit(ctx, 'session.schedule', id, { title, scheduled_at: at, location, capacity })],
-      result: { id },
+        // every new game gets a sign-up page; its link is shared from the game card
+        eventInsert(ctx.db, id, club.id, ev, now, key),
+        ...(announce ? [eventNewsStmt(ctx, club, id, { title, at, details: ev.details, key })] : []),
+        audit(ctx, 'session.schedule', id, { title, scheduled_at: at, location, capacity, fee: ev.fee })],
+      result: { id, share_key: key },
     }
   })
 }
@@ -630,7 +651,11 @@ export async function cancelScheduled(ctx: Ctx, a: Record<string, unknown>) {
     const s = await row<{ state: string; title: string }>(ctx.db, 'SELECT state, title FROM sessions WHERE id = ? AND club_id = ?', id, club.id)
     if (!s) throw err('PH_NOT_FOUND', 'Game not found.')
     if (s.state !== 'draft') throw err('PH_CONFLICT', 'This game already started.')
-    return { stmts: [st(ctx.db, 'DELETE FROM session_rsvps WHERE session_id = ?', id), st(ctx.db, 'DELETE FROM sessions WHERE id = ?', id), audit(ctx, 'session.unschedule', id, { title: s.title })], result: { id } }
+    const hasEvents = !!(await soft(row(ctx.db, 'SELECT 1 FROM game_events LIMIT 1'), null)) || !!(await soft(row(ctx.db, 'SELECT 1 FROM event_signups LIMIT 1'), null))
+    return { stmts: [st(ctx.db, 'DELETE FROM session_rsvps WHERE session_id = ?', id),
+      ...(hasEvents ? [st(ctx.db, 'DELETE FROM event_signups WHERE session_id = ?', id), st(ctx.db, 'DELETE FROM game_events WHERE session_id = ?', id)] : []),
+      ...(newsOf(club).some(x => x.session_id === id) ? [eventNewsStmt(ctx, club, id, null)] : []),
+      st(ctx.db, 'DELETE FROM sessions WHERE id = ?', id), audit(ctx, 'session.unschedule', id, { title: s.title })], result: { id } }
   })
 }
 
@@ -696,7 +721,7 @@ export async function clubCheckinLink(ctx: Ctx, a: Record<string, unknown>) {
 export interface MemberRow { id: string; display_name: string; gender: string; level: string }
 export const playerGender = (g: string): Gender => (g === 'male' || g === 'female' ? g : 'unspecified')
 
-async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: string, existingPlayer: string | null) {
+export async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: string, existingPlayer: string | null) {
   const s = clubSettings(club), now = ctx.now(), stmts: Stmt[] = []
   let playerId: string | null = null, label = m.display_name
   const p = existingPlayer ? await row<{ member_id: string | null; archived_at: number | null; display_name: string }>(ctx.db,
@@ -722,8 +747,8 @@ async function approveStmts(ctx: Ctx, club: ClubRow, m: MemberRow, linkId: strin
   return { stmts, playerId, codeId }
 }
 
-interface LinkRow { id: string; status: string; player_id: string | null; access_code_id: string | null; revoked_at: number | null }
-const linkOf = (ctx: Ctx, memberId: string) => row<LinkRow>(ctx.db,
+export interface LinkRow { id: string; status: string; player_id: string | null; access_code_id: string | null; revoked_at: number | null }
+export const linkOf = (ctx: Ctx, memberId: string) => row<LinkRow>(ctx.db,
   'SELECT cm.id, cm.status, cm.player_id, cm.access_code_id, ac.revoked_at FROM club_members cm LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.member_id = ?', ctx.clubId, memberId)
 
 /**

@@ -12,6 +12,7 @@
  *   POST /api/op/:name  { ...args }                          -> one change (see OPS)
  *   GET  /api/public/:slug                                   -> public board (club must turn it on)
  *   GET  /api/tournaments   GET /api/tournaments/:id         -> the club's tournaments
+ *   GET  /api/e/:key, POST /api/e/:key/join|cancel             -> a scheduled game's sign-up page (see events.ts)
  *   GET  /api/t/:key?since=                                  -> live tournament view, no sign-in (secret link)
  */
 import { PHError } from '../domain/types'
@@ -22,6 +23,7 @@ import { handleMember } from './members'
 import { handleSite } from './site'
 import { chatDelete, chatList, chatMark, chatPost } from './chat'
 import { TOURNAMENT_OPS, publicTournament, tournamentGet, tournamentList } from './tournaments'
+import { EVENT_OPS } from './events'
 import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -31,7 +33,7 @@ export const SIGNUP_LIMITS = { perAddressPerDay: 3, allPerHour: 30 }
 const DAY = 864e5
 const STATUS: Record<PHError['code'], number> = {
   PH_AUTH: 401, PH_FORBIDDEN: 403, PH_NOT_FOUND: 404, PH_INVALID: 400, PH_CONFLICT: 409, PH_STALE: 409, PH_DUPLICATE_NAME: 409,
-  PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503, PH_LIMIT: 429, PH_WAITING: 422,
+  PH_UNAVAILABLE: 422, PH_REQUEST_REUSED: 409, PH_NETWORK: 503, PH_LIMIT: 429, PH_FULL: 409, PH_WAITING: 422,
 }
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
 const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: true, data }), { status, headers: HEADERS })
@@ -121,7 +123,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       return ok(out.data, out.status)
     }
 
-    if (path.startsWith('/api/me') || path.startsWith('/api/clubs') || path === '/api/games' || path.startsWith('/api/checkin/') || path.startsWith('/api/photos/')) {
+    if (path.startsWith('/api/me') || path.startsWith('/api/e/') || path.startsWith('/api/clubs') || path === '/api/games' || path.startsWith('/api/checkin/') || path.startsWith('/api/photos/')) {
       const out = await handleMember(req, env, path, url, now, (limit?: number) => body(req, limit))
       if (out instanceof Response) return out
       if (out) return ok(out.data, out.status)
@@ -151,9 +153,11 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     const tg = /^\/api\/tournaments\/([a-f0-9]{32})$/.exec(path)
     if (req.method === 'GET' && tg) return ok(await tournamentGet(ctx, tg[1]))
     const op = /^\/api\/op\/([A-Za-z]+)$/.exec(path)
-    if (req.method === 'POST' && op && (Object.hasOwn(OPS, op[1]) || Object.hasOwn(TOURNAMENT_OPS, op[1]))) {
+    if (req.method === 'POST' && op && (Object.hasOwn(OPS, op[1]) || Object.hasOwn(TOURNAMENT_OPS, op[1]) || Object.hasOwn(EVENT_OPS, op[1]))) {
       const a = await body(req)
-      const data = Object.hasOwn(OPS, op[1]) ? await OPS[op[1] as OpName](ctx, a) : await TOURNAMENT_OPS[op[1] as keyof typeof TOURNAMENT_OPS](ctx, a)
+      const data = Object.hasOwn(OPS, op[1]) ? await OPS[op[1] as OpName](ctx, a)
+        : Object.hasOwn(EVENT_OPS, op[1]) ? await EVENT_OPS[op[1] as keyof typeof EVENT_OPS](ctx, a)
+        : await TOURNAMENT_OPS[op[1] as keyof typeof TOURNAMENT_OPS](ctx, a)
       // ?with=state sends the fresh screen back with the answer, so the app needs no second trip to show the change
       if (url.searchParams.get('with') !== 'state') return ok(data)
       const state = await clubState(ctx).catch(() => null)
