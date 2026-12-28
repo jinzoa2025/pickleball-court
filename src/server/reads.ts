@@ -145,10 +145,11 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
     st(db, `SELECT id, session_court_id, score_a, score_b, status, target_points FROM matches WHERE session_id = ${sid} AND status IN ('assigned', 'in_progress')`, club.id),
     st(db, `SELECT mp.match_id, mp.team, p.display_name FROM match_players mp JOIN players p ON p.id = mp.player_id WHERE mp.session_id = ${sid} AND mp.active = 1`, club.id),
     st(db, `SELECT p.display_name FROM queue_entries q JOIN players p ON p.id = q.player_id WHERE q.session_id = ${sid} AND q.state = 'waiting' ORDER BY q.eligible_since, q.games_played, q.queue_order`, club.id),
-    st(db, `SELECT p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins
+    st(db, `SELECT p.id, p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins,
+        sum(CASE WHEN mp.team = 'A' THEN m.score_a - m.score_b ELSE m.score_b - m.score_a END) diff
       FROM players p JOIN match_players mp ON mp.player_id = p.id JOIN matches m ON m.id = mp.match_id
      WHERE p.club_id = ? AND p.archived_at IS NULL AND m.status = 'completed' AND m.ranked = 1
-     GROUP BY p.id HAVING count(*) >= 1 ORDER BY p.current_rating DESC, count(*) DESC, p.id LIMIT 10`, club.id),
+     GROUP BY p.id HAVING count(*) >= 1`, club.id),
   ])
   const res = <T,>(r: unknown) => ((r as { results?: T[] })?.results ?? []) as T[]
   const session = res<{ id: string; title: string; target_points: number }>(sessR)[0] ?? null
@@ -161,5 +162,12 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
       team_a: names.filter(n => n.match_id === m.id && n.team === 'A').map(n => n.display_name), team_b: names.filter(n => n.match_id === m.id && n.team === 'B').map(n => n.display_name) } : null } })
     queue = res<{ display_name: string }>(queueR).map(x => x.display_name)
   }
-  return { club: { name: club.name, timezone: club.timezone, listed: !!club.listed }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders: res(leadersR), at: now, seq: club.write_seq }
+  // Top 10 in the same order as Rankings: star rank, then rating, then point difference
+  const stars = await clubStars(db, club.id, club.settings)
+  const leaders = res<{ id: string; name: string; rating: number; games: number; wins: number; diff: number }>(leadersR)
+    .map(l => ({ ...l, star: stars.of(l.id) }))
+    .sort((a, b) => b.star.score - a.star.score || b.rating - a.rating || (b.diff ?? 0) - (a.diff ?? 0) || (a.id < b.id ? -1 : 1))
+    .slice(0, 10)
+    .map(({ id: _id, diff: _diff, ...l }) => l)
+  return { club: { name: club.name, timezone: club.timezone, listed: !!club.listed }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders, at: now, seq: club.write_seq }
 }

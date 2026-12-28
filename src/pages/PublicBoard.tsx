@@ -1,3 +1,4 @@
+import type { StarRank } from '@/domain/stars'
 import { useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -5,12 +6,12 @@ import { ArrowLeft, Trophy } from 'lucide-react'
 import { api } from '@/lib/api'
 import { isGameComplete } from '@/domain/scoring'
 import { confetti } from '@/components/Confetti'
-import { Empty, Logo, Spinner } from '@/components/ui'
+import { Empty, Logo, RankTag, Spinner } from '@/components/ui'
 
 interface Board {
   club: { name: string; timezone: string }; session: { title: string; target: number } | null
   courts: { name: string; match: null | { score_a: number; score_b: number; status: string; target?: number; team_a: string[]; team_b: string[] } }[]
-  queue: string[]; leaders: { name: string; rating: number; games: number; wins: number }[]; at: number; seq?: number
+  queue: string[]; leaders: { name: string; rating: number; games: number; wins: number; star?: StarRank }[]; at: number; seq?: number
 }
 type Match = NonNullable<Board['courts'][number]['match']>
 
@@ -103,7 +104,7 @@ export function PublicBoard() {
           )}
           <section className="card p-4"><h2 className="display text-[1.375rem]">Top 10</h2>
             {b.leaders.length ? <ol className="mt-2 space-y-1.5">{b.leaders.map((l, i) => (
-              <li key={l.name + i} className="flex items-center gap-3 text-[0.9375rem]"><span className={`display tnum w-6 ${i < 3 ? 'text-lime' : 'text-mute'}`}>{i + 1}</span><span className="flex-1 truncate">{l.name}</span><span className="tnum text-sub">{l.wins}–{l.games - l.wins}</span><span className="display tnum w-12 text-right text-[1.1875rem]">{l.rating}</span></li>
+              <li key={l.name + i} className="flex items-center gap-3 text-[0.9375rem]"><span className={`display tnum w-6 ${i < 3 ? 'text-lime' : 'text-mute'}`}>{i + 1}</span><span className="flex-1 truncate">{l.name}</span><span className="tnum text-sub">{l.wins}–{l.games - l.wins}</span><span className="w-[6.5rem] shrink-0 text-right"><RankTag rank={l.star} /></span></li>
             ))}</ol> : <p className="mt-2 text-sm text-sub">Rankings appear after enough ranked games.</p>}
           </section>
         </aside>
