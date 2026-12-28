@@ -17,7 +17,7 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
       {variant === 'card' ? (
         <button type="button" onClick={() => setOpen(true)} className={`card flex w-full items-center gap-3 p-3 text-left transition hover:border-lime/50 ${className}`}>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lime/15 text-lime"><HelpCircle size={19} aria-hidden /></span>
-          <span className="min-w-0 flex-1"><span className="block font-semibold">How ranked points work</span><span className="block text-sm text-sub">Win +10, loss −8, plus extras you can see on each game</span></span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold">How ranked points work</span><span className="block text-sm text-sub">Win +{P.pts_win}, loss −{P.pts_loss}, plus extras you can see on each game</span></span>
           <ChevronRight size={18} className="shrink-0 text-mute" aria-hidden />
         </button>
       ) : variant === 'chip' ? (
