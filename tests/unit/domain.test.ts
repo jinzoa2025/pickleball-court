@@ -28,15 +28,15 @@ describe('Elo', () => {
   })
   it('maps ratings to tiers', () => {
     expect([1099, 1100, 1349, 1350, 1600, 1850, 2100, 2350].map(divisionOf))
-      .toEqual(['Rookie', 'Bronze', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Champion'])
+      .toEqual(['Warrior', 'Elite', 'Elite', 'Master', 'Grandmaster', 'Epic', 'Legend', 'Mythic'])
   })
   it('splits each tier into divisions V to I, with 5 stars of 10 points each', () => {
-    expect(rankOf(1200)).toMatchObject({ label: 'Bronze III', stars: 0, next: 'Bronze II', toNext: 50 })
-    expect(rankOf(1238)).toMatchObject({ label: 'Bronze III', stars: 3, toNext: 12 })
-    expect(rankOf(1349)).toMatchObject({ label: 'Bronze I', stars: 4, next: 'Silver V', toNext: 1 })
-    expect(rankOf(2349)).toMatchObject({ label: 'Diamond I', next: 'Champion' })
-    expect(rankOf(2377)).toMatchObject({ label: 'Champion', stars: 2, next: null })
-    expect(rankOf(1000)).toMatchObject({ label: 'Rookie', next: 'Bronze V', toNext: 100 })
+    expect(rankOf(1200)).toMatchObject({ label: 'Elite III', stars: 0, next: 'Elite II', toNext: 50 })
+    expect(rankOf(1238)).toMatchObject({ label: 'Elite III', stars: 3, toNext: 12 })
+    expect(rankOf(1349)).toMatchObject({ label: 'Elite I', stars: 4, next: 'Master V', toNext: 1 })
+    expect(rankOf(2349)).toMatchObject({ label: 'Legend I', next: 'Mythic' })
+    expect(rankOf(2377)).toMatchObject({ label: 'Mythic', stars: 2, next: null })
+    expect(rankOf(1000)).toMatchObject({ label: 'Warrior', next: 'Elite V', toNext: 100 })
   })
   it('gives fixed points with named extras', () => {
     const big = fixedPoints(1200, 1320, true, 11, 3)

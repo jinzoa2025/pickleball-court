@@ -64,16 +64,16 @@ export function partsLine(parts: PointPart[], total?: number): string {
 }
 
 /**
- * Ranks: tiers from Rookie to Champion. Each tier between them has five divisions, V (lowest) to I,
+ * Ranks: tiers from Warrior to Mythic. Each tier between them has five divisions, V (lowest) to I,
  * and each division is 5 stars of 10 rating points, so a plain win is one star.
  */
 export const DIVISIONS = [
-  { name: 'Rookie', min: -Infinity }, { name: 'Bronze', min: 1100 }, { name: 'Silver', min: 1350 },
-  { name: 'Gold', min: 1600 }, { name: 'Platinum', min: 1850 }, { name: 'Diamond', min: 2100 }, { name: 'Champion', min: 2350 },
+  { name: 'Warrior', min: -Infinity }, { name: 'Elite', min: 1100 }, { name: 'Master', min: 1350 },
+  { name: 'Grandmaster', min: 1600 }, { name: 'Epic', min: 1850 }, { name: 'Legend', min: 2100 }, { name: 'Mythic', min: 2350 },
 ] as const
 export type Division = (typeof DIVISIONS)[number]['name']
 export function divisionOf(rating: number): Division {
-  let d: Division = 'Rookie'
+  let d: Division = 'Warrior'
   for (const x of DIVISIONS) if (rating >= x.min) d = x.name
   return d
 }
@@ -81,19 +81,19 @@ export const STAR_POINTS = 10
 export const DIV_POINTS = 50
 export const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'] as const
 export interface Rank { tier: Division; div: number; stars: number; label: string; next: string | null; toNext: number }
-/** Where a rating sits: tier, division (5 to 1, or 0 for Rookie and Champion), stars in the division, and points to the next step. */
+/** Where a rating sits: tier, division (5 to 1, or 0 for Warrior and Mythic), stars in the division, and points to the next step. */
 export function rankOf(rating: number): Rank {
   const tier = divisionOf(rating)
   const i = DIVISIONS.findIndex(d => d.name === tier)
-  if (tier === 'Rookie') return { tier, div: 0, stars: 0, label: 'Rookie', next: 'Bronze V', toNext: DIVISIONS[1].min - rating }
-  if (tier === 'Champion') {
+  if (tier === 'Warrior') return { tier, div: 0, stars: 0, label: 'Warrior', next: 'Elite V', toNext: DIVISIONS[1].min - rating }
+  if (tier === 'Mythic') {
     const stars = Math.floor((rating - DIVISIONS[i].min) / STAR_POINTS)
-    return { tier, div: 0, stars, label: 'Champion', next: null, toNext: STAR_POINTS - ((rating - DIVISIONS[i].min) % STAR_POINTS) }
+    return { tier, div: 0, stars, label: 'Mythic', next: null, toNext: STAR_POINTS - ((rating - DIVISIONS[i].min) % STAR_POINTS) }
   }
   const into = rating - DIVISIONS[i].min
   const step = Math.min(4, Math.floor(into / DIV_POINTS))
   const div = 5 - step
   const stars = Math.floor((into - step * DIV_POINTS) / STAR_POINTS)
-  const next = div > 1 ? `${tier} ${ROMAN[div - 1]}` : DIVISIONS[i + 1].name === 'Champion' ? 'Champion' : `${DIVISIONS[i + 1].name} V`
+  const next = div > 1 ? `${tier} ${ROMAN[div - 1]}` : DIVISIONS[i + 1].name === 'Mythic' ? 'Mythic' : `${DIVISIONS[i + 1].name} V`
   return { tier, div, stars, label: `${tier} ${ROMAN[div]}`, next, toNext: DIV_POINTS - (into - step * DIV_POINTS) }
 }

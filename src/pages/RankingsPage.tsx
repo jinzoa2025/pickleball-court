@@ -93,7 +93,7 @@ export function RankingsPage() {
       <ol className="card mt-2 divide-y divide-line">
         {[...DIVISIONS].reverse().map((d, i, all) => {
           const next = all[i - 1]
-          const range = d.name === 'Rookie' ? `under ${DIVISIONS[1].min}` : next ? `${d.min}–${next.min - 1}` : `${d.min}+`
+          const range = d.name === 'Warrior' ? `under ${DIVISIONS[1].min}` : next ? `${d.min}–${next.min - 1}` : `${d.min}+`
           const here = [...board.ranked, ...board.provisional].filter(r => r.division === d.name).length
           const mine = focusRank?.tier === d.name
           return (
@@ -108,7 +108,7 @@ export function RankingsPage() {
           )
         })}
       </ol>
-      <p className="mt-1.5 text-xs text-mute">Bronze to Diamond each have divisions V up to I. 10 points is a star, and 5 stars move you up one division.</p>
+      <p className="mt-1.5 text-xs text-mute">Elite to Legend each have divisions V up to I. 10 points is a star, and 5 stars move you up one division.</p>
     </div>
   )
 }
@@ -119,8 +119,8 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
   if (!p) return null
   const r = rankOf(p.rating)
   const mineIsLinked = !!me && me === p.id
-  const span = r.tier === 'Champion' ? STAR_POINTS : r.tier === 'Rookie' ? 100 : 50
-  const done = r.tier === 'Champion' ? 1 - r.toNext / STAR_POINTS : Math.max(0, Math.min(1, 1 - r.toNext / span))
+  const span = r.tier === 'Mythic' ? STAR_POINTS : r.tier === 'Warrior' ? 100 : 50
+  const done = r.tier === 'Mythic' ? 1 - r.toNext / STAR_POINTS : Math.max(0, Math.min(1, 1 - r.toNext / span))
   const wins = Math.ceil(r.toNext / 10)
   return (
     <section className="card relative overflow-hidden p-3">
@@ -137,7 +137,7 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
             <span className="tnum">{p.rating}</span>
           </div>
           <div className="display text-[1.375rem] leading-tight">{r.label}</div>
-          {r.tier !== 'Rookie' && <RankStars n={r.tier === 'Champion' ? Math.min(5, r.stars) : r.stars} extra={r.tier === 'Champion' ? r.stars : undefined} />}
+          {r.tier !== 'Warrior' && <RankStars n={r.tier === 'Mythic' ? Math.min(5, r.stars) : r.stars} extra={r.tier === 'Mythic' ? r.stars : undefined} />}
         </div>
       </div>
       <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-elev"><div className="h-full rounded-full bg-lime" style={{ width: `${Math.max(4, Math.round(done * 100))}%` }} /></div>
@@ -158,7 +158,7 @@ function RankStars({ n, extra }: { n: number; extra?: number }) {
 const photoOf = (r: BoardRow) => r.player.photo_key ?? null
 /** point difference, like "+18 pts" or "−4 pts" */
 
-/** Gold, silver and bronze for the top three: a ring round the photo and a medal with the place. */
+/** Grandmaster, silver and bronze for the top three: a ring round the photo and a medal with the place. */
 const MEDAL: Record<number, { ring: string; chip: string; ink: string }> = {
   1: { ring: 'linear-gradient(135deg,#FCE7A2 0%,#D9A93A 45%,#9C6B12 100%)', chip: 'linear-gradient(135deg,#FBE08A,#C8901F)', ink: '#3A2600' },
   2: { ring: 'linear-gradient(135deg,#F4F6F8 0%,#B9C2CB 45%,#7D8792 100%)', chip: 'linear-gradient(135deg,#EEF1F4,#9AA4AE)', ink: '#20262C' },

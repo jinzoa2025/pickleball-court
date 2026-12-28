@@ -56,7 +56,7 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
                 return (
                   <li key={d.name} className="flex items-center gap-2 rounded-[var(--radius-btn)] bg-ink/5 px-2.5 py-1.5 text-sm">
                     <DivisionBadge division={d.name} size="sm" />
-                    <span><b>{d.name}</b><span className="block text-xs text-mute">{d.min === -Infinity ? `below ${next!.min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`}{d.name !== 'Rookie' && d.name !== 'Champion' ? ` · ${ROMAN[5]} to ${ROMAN[1]}` : ''}</span></span>
+                    <span><b>{d.name}</b><span className="block text-xs text-mute">{d.min === -Infinity ? `below ${next!.min}` : next ? `${d.min} to ${next.min - 1}` : `${d.min} and up`}{d.name !== 'Warrior' && d.name !== 'Mythic' ? ` · ${ROMAN[5]} to ${ROMAN[1]}` : ''}</span></span>
                   </li>
                 )
               })}

@@ -138,7 +138,7 @@ export function clubSummary(players: Player[], results: Result[], timezone: stri
     max_wait_min: waits.length ? Math.round(Math.max(...waits) / 6) / 10 : null,
     per_day: [...days].sort().map(([day, games]) => ({ day, games })),
     by_format: [...formats].map(([format, games]) => ({ format, games })),
-    divisions: (['Rookie', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'] as Division[]).map(d => ({ division: d, players: divs.get(d) ?? 0 })),
+    divisions: (['Warrior', 'Elite', 'Master', 'Grandmaster', 'Epic', 'Legend'] as Division[]).map(d => ({ division: d, players: divs.get(d) ?? 0 })),
   }
 }
 
