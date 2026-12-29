@@ -25,6 +25,7 @@ import { clubStars } from './stars'
 import type { DB } from './db'
 import type { Ctx, MemberRow } from './ops'
 import { checkIn, inviteKeyOf, joinClub, leaveClub, setRsvp, syncMemberToClubs } from './ops'
+import { answerLinkInvite } from './links'
 import { nameMatch } from '../domain/names'
 import { EVENT_LIMITS, cancelEvent, eventPage, joinEvent, soft } from './events'
 import { STREAK_SQL, streakOf } from '../domain/streak'
@@ -306,7 +307,7 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
     return { data: await cancelEvent(ctxOf, db, ev[1], m.id) }
   }
 
-  const cm = /^\/api\/clubs\/([a-z0-9-]{3,48})(?:\/(join|checkin|enter|rsvp|leave|names))?$/.exec(path)
+  const cm = /^\/api\/clubs\/([a-z0-9-]{3,48})(?:\/(join|checkin|enter|rsvp|leave|names|link))?$/.exec(path)
   if (!cm) return null
   const club = await clubBySlug(db, cm[1])
   const action = cm[2]
@@ -394,6 +395,10 @@ export async function handleMember(req: Request, env: MemberEnv, path: string, u
 
   if (action === 'rsvp') return { data: await setRsvp(clubCtx(db, club.id, m), m.id, idArg(a.session_id, 'Game'), a.going === true) }
   if (action === 'leave') return { data: await leaveClub(clubCtx(db, club.id, m), m.id) }
+  if (action === 'link') {
+    const me = await row<MemberRow & { id: string }>(db, 'SELECT id, display_name, gender, coalesce(play_level, level) AS level FROM members WHERE id = ?', m.id)
+    return { data: await answerLinkInvite(clubCtx(db, club.id, m), me!, a) }
+  }
   throw err('PH_NOT_FOUND', 'Unknown API route.')
 }
 
@@ -473,7 +478,7 @@ async function placeIn(db: DB, clubId: string, playerId: string, rating: number)
 
 async function mySummary(db: DB, m: Member, now: number) {
   const clubs = await rows<{ club_id: string; status: string; revoked_at: number | null; player_id: string | null }>(db,
-    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, c.slug, c.name, c.area, ac.revoked_at, ac.role, c.public_visibility AS board,
+    `SELECT cm.club_id, cm.status, cm.player_id, cm.requested_at, cm.invited_at, (SELECT display_name FROM players ip WHERE ip.id = cm.player_id AND cm.invited_at IS NOT NULL) AS invite_name, c.slug, c.name, c.area, ac.revoked_at, ac.role, c.public_visibility AS board,
         (SELECT title FROM sessions s WHERE s.club_id = c.id AND s.state = 'active') AS live_title,
         (SELECT q.state FROM queue_entries q JOIN sessions s ON s.id = q.session_id WHERE s.club_id = c.id AND s.state = 'active' AND q.player_id = cm.player_id) AS queue_state
       FROM club_members cm JOIN clubs c ON c.id = cm.club_id LEFT JOIN access_codes ac ON ac.id = cm.access_code_id

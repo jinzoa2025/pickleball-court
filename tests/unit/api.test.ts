@@ -1462,3 +1462,68 @@ describe('offline saving replay', () => {
     expect(s.live.queue.find((q: any) => q.player_id === ids.O5).state).toBe('waiting')
   })
 })
+
+describe('owner links a player to an app account', () => {
+  const account = async (username: string, display_name: string) => {
+    const r = await call('POST', '/api/me/signup', { username, password: 'pickle-pass-1', display_name }, undefined, '192.0.2.77')
+    expect(r.status, JSON.stringify(r)).toBe(201)
+    return r.data.token as string
+  }
+  it('asks an account that never joined, links on its yes, and unlinks keeping the player', async () => {
+    const { owner } = await newClub()
+    const ids = await roster(owner, [['Junnil Yamit', 'male', 1200], ['Ana Cruz', 'female', 1200]])
+    const t = await account('junnil_y', 'Junnil Yamit')
+    await account('other_one', 'Someone Else')
+    // only the account whose name matches comes up; another can be found by its exact username
+    const found = await call('GET', `/api/accounts?player=${ids['Junnil Yamit']}`, undefined, owner)
+    expect(found.data.accounts.map((a: any) => a.username)).toEqual(['junnil_y'])
+    expect((await call('GET', `/api/accounts?player=${ids['Junnil Yamit']}&u=@other_one`, undefined, owner)).data.accounts[0].username).toBe('other_one')
+    const member = found.data.accounts[0]
+    expect(member.state).toBe('none')
+    const inv = await op(owner, 'linkAccount', { player_id: ids['Junnil Yamit'], member_id: member.id })
+    expect(inv.data.status).toBe('invited')
+    let s = await state(owner)
+    expect(s.link_invites[0]).toMatchObject({ player_id: ids['Junnil Yamit'], username: 'junnil_y' })
+    expect(s.join_requests).toHaveLength(0)
+    expect(s.players.find((p: any) => p.id === ids['Junnil Yamit']).has_account).toBe(false)
+    // their own page asks "Is this you?"
+    const me = await call('GET', '/api/me', undefined, t)
+    expect(me.data.clubs[0]).toMatchObject({ status: 'pending', invite_name: 'Junnil Yamit' })
+    const yes = await call('POST', '/api/clubs/sunset-smash/link', { accept: true }, t)
+    expect(yes.data.status, JSON.stringify(yes)).toBe('linked')
+    s = await state(owner)
+    expect(s.players.find((p: any) => p.id === ids['Junnil Yamit']).has_account).toBe(true)
+    expect(s.members.find((m: any) => m.username === 'junnil_y').player_id).toBe(ids['Junnil Yamit'])
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).ok).toBe(true)
+    // unlink: the account leaves, the player stays on the roster
+    expect((await op(owner, 'unlinkAccount', { player_id: ids['Junnil Yamit'] })).data.status).toBe('unlinked')
+    s = await state(owner)
+    const pl = s.players.find((p: any) => p.id === ids['Junnil Yamit'])
+    expect(pl.has_account).toBe(false)
+    expect(pl.archived_at).toBeNull()
+    expect((await call('POST', '/api/clubs/sunset-smash/enter', {}, t)).ok).toBe(false)
+  })
+
+  it('links at once when the account already asked to join, and a no keeps it unlinked', async () => {
+    const { owner } = await newClub()
+    expect((await op(owner, 'updateClub', { listed: true })).ok).toBe(true)
+    const ids = await roster(owner, [['Junnil Yamit', 'male', 1200], ['Ana Cruz', 'female', 1200]])
+    const t = await account('junnil_y', 'Junnil Yamit')
+    const t2 = await account('ana_c', 'Ana Cruz')
+    expect((await call('POST', '/api/clubs/sunset-smash/join', { message: 'hi' }, t)).data.status).toBe('pending')
+    const m = (await call('GET', `/api/accounts?player=${ids['Junnil Yamit']}`, undefined, owner)).data.accounts[0]
+    expect(m.state).toBe('asked')
+    expect((await op(owner, 'linkAccount', { player_id: ids['Junnil Yamit'], member_id: m.id })).data.status).toBe('linked')
+    expect((await state(owner)).players.find((p: any) => p.id === ids['Junnil Yamit']).has_account).toBe(true)
+    // Ana says no
+    const a = (await call('GET', `/api/accounts?player=${ids['Ana Cruz']}`, undefined, owner)).data.accounts[0]
+    expect((await op(owner, 'linkAccount', { player_id: ids['Ana Cruz'], member_id: a.id })).data.status).toBe('invited')
+    // the owner cannot say yes for her
+    const req = (await call('GET', '/api/state', undefined, owner)).data
+    expect(req.join_requests).toHaveLength(0)
+    expect((await call('POST', '/api/clubs/sunset-smash/link', { accept: false }, t2)).data.status).toBe('declined')
+    const s = await state(owner)
+    expect(s.players.find((p: any) => p.id === ids['Ana Cruz']).has_account).toBe(false)
+    expect(s.link_invites).toHaveLength(0)
+  })
+})

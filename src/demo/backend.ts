@@ -12,6 +12,7 @@ import tournaments from '../../migrations/0005_tournaments.sql?raw'
 import events from '../../migrations/0006_events.sql?raw'
 import fixedPts from '../../migrations/0007_fixed_points.sql?raw'
 import starCache from '../../migrations/0008_star_cache.sql?raw'
+import linkInvites from '../../migrations/0009_link_invites.sql?raw'
 import { handle } from '@/server/api'
 import { seedDemo } from './seed'
 import { sqljsDb } from './sqljs'
@@ -55,6 +56,8 @@ export function demoBackend() {
     if (!db.exec("SELECT 1 FROM demo_meta WHERE key = 'm0007'").length) { db.exec(fixedPts); db.run("INSERT INTO demo_meta VALUES ('m0007', '1')") }
     // 0008 only makes a table if it is missing
     db.exec(starCache)
+    // 0009 adds a column, so once only
+    if (!db.exec("SELECT 1 FROM demo_meta WHERE key = 'm0009'").length) { db.exec(linkInvites); db.run("INSERT INTO demo_meta VALUES ('m0009', '1')") }
     const DB = sqljsDb(db)
     const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => void save(db.export()), 250) }
     return {

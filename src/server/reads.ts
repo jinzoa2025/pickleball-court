@@ -39,7 +39,9 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
           CASE WHEN p.member_id IS NULL THEN p.id END AS claim_id, CASE WHEN p.member_id IS NULL THEN p.display_name END AS claim_name,
           CASE WHEN p.member_id IS NULL THEN p.current_rating END AS claim_rating
         FROM club_members cm JOIN members m ON m.id = cm.member_id LEFT JOIN member_photos ph ON ph.member_id = m.id LEFT JOIN players p ON p.id = cm.player_id
-       WHERE cm.club_id = ? AND cm.status = 'pending' ORDER BY cm.requested_at`, ctx.clubId),
+       WHERE cm.club_id = ? AND cm.status = 'pending' AND cm.invited_at IS NULL ORDER BY cm.requested_at`, ctx.clubId),
+      linkInvites: st(db, `SELECT cm.player_id, cm.invited_at, m.display_name, m.username FROM club_members cm JOIN members m ON m.id = cm.member_id
+       WHERE cm.club_id = ? AND cm.status = 'pending' AND cm.invited_at IS NOT NULL`, ctx.clubId),
       members: st(db, `SELECT cm.id, cm.player_id, cm.decided_at, m.display_name, m.username, m.area, m.gender, ph.photo_key,
          CASE WHEN ac.id IS NULL OR ac.revoked_at IS NOT NULL THEN 1 ELSE 0 END AS signed_out FROM club_members cm JOIN members m ON m.id = cm.member_id
          LEFT JOIN member_photos ph ON ph.member_id = m.id LEFT JOIN access_codes ac ON ac.id = cm.access_code_id WHERE cm.club_id = ? AND cm.status = 'approved' ORDER BY m.display_name`, ctx.clubId),
@@ -90,7 +92,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     settings: clubSettings(club),
     announcements: newsOf(club),
     me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null, streak: r.myGames ? streakOf(r.myGames.map(x => !!x.won)) : null },
-    schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
+    schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [], link_invites: r.linkInvites ?? [],
     ...(admin ? { dupr_ids: duprIdsOf(club), recount: await recountState(ctx, ctx.clubId) } : {}),
     players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = stars.statsOf(p.id); return { ...p, has_account: !!p.has_account, ranked_games: g.games, ranked_wins: g.wins, star: stars.of(p.id) } }),
     courts: r.courts, sessions: r.sessions, live, seq: club.write_seq as number, server_time: now,

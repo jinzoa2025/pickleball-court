@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArrowLeft, ImageOff, ClipboardList, Pencil, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { Archive, ArrowLeft, ImageOff, ClipboardList, Link2, Pencil, RotateCcw, Search, SlidersHorizontal, Unlink, UserPlus } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { divisionOf } from '@/domain/elo'
 import { playerStats, ratingSeries } from '@/domain/stats'
 import { FORMAT_LABEL } from '@/domain/types'
 import { can, useAuth, useClub, useOp, useResults } from '@/lib/session'
-import { toHistory, toResults, type PlayerRow } from '@/lib/model'
+import { toHistory, toResults, type ClubMember, type LinkInvite, type PlayerRow } from '@/lib/model'
 import { genderLabel, pct, shortName, signed, when } from '@/lib/format'
 import { Avatar, Button, Empty, RankProgress, RankTag, Field, Input, Segmented, Sheet, Spinner, Stat } from '@/components/ui'
 import { AddPlayerSheet } from './AddPlayerSheet'
@@ -120,6 +121,7 @@ export function PlayerProfile() {
             {p.photo_key && <RemovePhotoButton player={p} />}
           </div>
         )}
+        {admin && !p.archived_at && <AccountLink player={p} member={s.members.find(m => m.player_id === p.id) ?? null} invite={s.link_invites?.find(x => x.player_id === p.id) ?? null} />}
       </section>
 
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -274,6 +276,81 @@ function AdjustRating({ player, onClose }: { player: PlayerRow; onClose: () => v
         <Field label="New rating" hint={`Now ${player.current_rating} (${divisionOf(player.current_rating)}). Allowed 100 to 3500.`}><Input inputMode="numeric" value={rating} onChange={e => setRating(e.target.value.replace(/\D/g, ''))} /></Field>
         <Field label="Reason"><Input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} placeholder="For example: started at the wrong level" /></Field>
       </div>
+    </Sheet>
+  )
+}
+
+interface AccountHit { id: string; username: string; display_name: string; area: string | null; photo_key: string | null; exact: boolean; state: 'linked' | 'asked' | 'invited' | 'none'; linked_to: string | null }
+
+/** Admins link a player they added by hand to that person's app account. The account says yes unless it already asked to join. */
+function AccountLink({ player, member, invite }: { player: PlayerRow; member: ClubMember | null; invite: LinkInvite | null }) {
+  const { run, pending } = useOp()
+  const [open, setOpen] = useState(false)
+  if (player.has_account) return (
+    <div className="relative mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-lime/10 px-3 py-2 text-sm">
+      <Link2 size={15} className="text-lime" aria-hidden />
+      <span className="min-w-0 flex-1">Linked to {member ? <b>@{member.username}</b> : 'an app account'}</span>
+      <Button size="sm" variant="ghost" busy={pending} onClick={() => {
+        if (confirm(`Unlink ${player.display_name} from ${member ? '@' + member.username : 'their app account'}? Their account leaves the club. The player, games and rank stay here.`))
+          run('unlinkAccount', { player_id: player.id }, { success: 'Unlinked. The player and games stay.' })
+      }}><Unlink size={15} />Unlink</Button>
+    </div>
+  )
+  if (invite) return (
+    <div className="relative mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-ink/5 px-3 py-2 text-sm">
+      <Link2 size={15} className="text-sub" aria-hidden />
+      <span className="min-w-0 flex-1">Waiting for <b>@{invite.username}</b> to say yes in their app</span>
+      <Button size="sm" variant="ghost" busy={pending} onClick={() => run('unlinkAccount', { player_id: player.id }, { success: 'Request taken back.' })}>Cancel</Button>
+    </div>
+  )
+  return (
+    <>
+      <div className="relative mt-3">
+        <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><Link2 size={15} />Link app account</Button>
+      </div>
+      {open && <LinkSheet player={player} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function LinkSheet({ player, onClose }: { player: PlayerRow; onClose: () => void }) {
+  const { call } = useAuth()
+  const { run, pending } = useOp()
+  const [u, setU] = useState('')
+  const [look, setLook] = useState('')
+  const q = useQuery({
+    queryKey: ['accounts', player.id, look],
+    queryFn: () => call<{ accounts: AccountHit[] }>('GET', `/api/accounts?player=${encodeURIComponent(player.id)}${look ? `&u=${encodeURIComponent(look)}` : ''}`),
+  })
+  const hits = q.data?.accounts ?? []
+  const pick = async (h: AccountHit) => {
+    const asked = h.state === 'asked'
+    if (!confirm(asked ? `Link ${player.display_name} to @${h.username}? They already asked to join, so they are linked now.` : `Ask @${h.username} if they are ${player.display_name}? They are linked once they say yes in their app.`)) return
+    if (await run('linkAccount', { player_id: player.id, member_id: h.id }, { success: asked ? 'Linked.' : `Sent. It waits for @${h.username} to say yes.` })) onClose()
+  }
+  return (
+    <Sheet open onClose={onClose} title={`Link ${player.display_name}`}>
+      <p className="text-sm text-sub">Pick their app account. They say yes in their app before it links, unless they already asked to join. Their games and rank here stay with {player.display_name}.</p>
+      <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); setLook(u.trim()) }}>
+        <Input value={u} onChange={e => setU(e.target.value)} placeholder="Or type their username" aria-label="Username" className="flex-1" autoCapitalize="none" />
+        <Button type="submit" variant="secondary" size="sm" disabled={!u.trim()}><Search size={15} />Find</Button>
+      </form>
+      {q.isLoading ? <Spinner /> : !hits.length ? <p className="mt-4 text-sm text-mute">No account with a matching name yet. Ask them for their username, or have them sign up in PickleHub first.</p> : (
+        <ul className="mt-3 space-y-2">
+          {hits.map(h => (
+            <li key={h.id} className="flex items-center gap-3 rounded-xl border border-line p-2.5">
+              <Avatar name={h.display_name} photo={h.photo_key} size={40} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{h.display_name}</div>
+                <div className="truncate text-xs text-sub">@{h.username}{h.area ? ` · ${h.area}` : ''}{h.state === 'asked' ? ' · asked to join' : h.state === 'invited' ? ' · request sent' : ''}</div>
+              </div>
+              {h.state === 'linked'
+                ? <span className="text-xs text-mute">Linked to {h.linked_to}</span>
+                : <Button size="sm" busy={pending} onClick={() => pick(h)}>{h.state === 'asked' ? 'Link' : 'Ask'}</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
     </Sheet>
   )
 }

@@ -440,7 +440,7 @@ async function checkOutAll(ctx: Ctx, clubId: string, pid: string) {
 }
 
 /** The app account linked to a player leaves the club: it is signed out and its code is turned off. */
-async function accountLeaves(ctx: Ctx, clubId: string, pid: string) {
+export async function accountLeaves(ctx: Ctx, clubId: string, pid: string) {
   const link = await row<{ id: string; access_code_id: string | null }>(ctx.db, "SELECT id, access_code_id FROM club_members WHERE club_id = ? AND player_id = ? AND status = 'approved'", clubId, pid)
   if (!link) return []
   return [st(ctx.db, "UPDATE club_members SET status = 'left', decided_at = ?, decided_by = ? WHERE id = ?", ctx.now(), ctx.actorLabel, link.id),
@@ -785,7 +785,7 @@ export async function joinClub(ctx: Ctx, m: MemberRow, opts: { message?: unknown
     }
     const now = ctx.now(), linkId = link?.id ?? newId(), linkPlayer = claim ?? ownPlayer
     const stmts: Stmt[] = link
-      ? [st(ctx.db, "UPDATE club_members SET status = 'pending', message = ?, player_id = ?, requested_at = ?, decided_at = NULL, decided_by = NULL WHERE id = ?", message, linkPlayer, now, linkId)]
+      ? [st(ctx.db, "UPDATE club_members SET status = 'pending', message = ?, player_id = ?, requested_at = ?, decided_at = NULL, decided_by = NULL, invited_at = NULL WHERE id = ?", message, linkPlayer, now, linkId)]
       : [st(ctx.db, "INSERT INTO club_members (id, club_id, member_id, status, message, player_id, requested_at) VALUES (?, ?, ?, 'pending', ?, ?, ?)", linkId, club.id, m.id, message, linkPlayer, now)]
     // at the courts, a player whose name matches the account's name may be linked at once (checked by the caller)
     if (claim && opts.atCourts && opts.claimNow) {
@@ -817,9 +817,10 @@ export async function decideJoin(ctx: Ctx, a: Record<string, unknown>) {
   const id = idArg(a.id, 'Request'), approve = bool(a.approve, 'Approve')
   return mutate(ctx, 'decideJoin', null, async club => {
     const r = await row<LinkRow & MemberRow & { member_id: string }>(ctx.db,
-      'SELECT cm.id, cm.status, cm.player_id, cm.access_code_id, cm.member_id, m.display_name, m.gender, coalesce(m.play_level, m.level) AS level FROM club_members cm JOIN members m ON m.id = cm.member_id WHERE cm.id = ? AND cm.club_id = ?', id, club.id)
+      'SELECT cm.id, cm.status, cm.player_id, cm.access_code_id, cm.member_id, cm.invited_at, m.display_name, m.gender, coalesce(m.play_level, m.level) AS level FROM club_members cm JOIN members m ON m.id = cm.member_id WHERE cm.id = ? AND cm.club_id = ?', id, club.id)
     if (!r) throw err('PH_NOT_FOUND', 'Request not found.')
     if (r.status !== 'pending') throw err('PH_CONFLICT', 'This request was already answered.')
+    if (approve && (r as { invited_at?: number | null }).invited_at) throw err('PH_CONFLICT', `This is your request to ${r.display_name}. It waits for them to say yes in their app.`)
     if (!approve) return { stmts: [st(ctx.db, "UPDATE club_members SET status = 'declined', decided_at = ?, decided_by = ? WHERE id = ?", ctx.now(), ctx.actorLabel, id), audit(ctx, 'member.decline', id, { name: r.display_name })], result: { id, status: 'declined' as string, player_id: null as string | null } }
     const ap = await approveStmts(ctx, club, { id: r.member_id, display_name: r.display_name, gender: r.gender, level: r.level }, id, r.player_id)
     return { stmts: ap.stmts, result: { id, status: 'approved' as string, player_id: ap.playerId as string | null } }

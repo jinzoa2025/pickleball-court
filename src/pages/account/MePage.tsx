@@ -181,7 +181,17 @@ function MyClubs() {
   const nav = useNavigate()
   const toast = useToast()
   const [busy, setBusy] = useState<string | null>(null)
+  const qc = useQueryClient()
   const clubs = me.data?.clubs ?? []
+  // a club asked "Is this you?" for a player it added by hand
+  const answer = async (slug: string, accept: boolean) => {
+    setBusy(slug)
+    try {
+      await call('POST', `/api/clubs/${slug}/link`, { accept })
+      toast.show(accept ? 'Linked. Your games and rank in this club are now yours.' : 'Got it. The club will not link you.')
+      await qc.invalidateQueries({ queryKey: ['me'] })
+    } catch (x) { toast.show(x instanceof Error ? x.message : 'Could not answer.', 'error') } finally { setBusy(null) }
+  }
   const open = async (slug: string) => {
     setBusy(slug)
     try {
@@ -195,7 +205,16 @@ function MyClubs() {
       <div className="mb-2 flex items-center justify-between"><h2 className="display text-2xl">My clubs</h2><Link to="/find" className="flex items-center gap-1 text-sm text-lime"><Search size={15} aria-hidden />Find clubs</Link></div>
       {!clubs.length ? <Empty title="No clubs yet" body="Find a club near you and ask to join, or scan the check-in code at the courts."><Link to="/find"><Button><Search size={16} />Find clubs</Button></Link></Empty> : (
         <ul className="space-y-2">
-          {clubs.map(c => (
+          {clubs.map(c => c.status === 'pending' && c.invited_at ? (
+            <li key={c.club_id} className="card border-lime/40 p-3">
+              <div className="font-semibold">{c.name} added you as {c.invite_name ?? 'a player'}</div>
+              <p className="mt-0.5 text-sm text-sub">Is this you? Saying yes joins the club and links that player's games and rank to your account.</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" busy={busy === c.slug} onClick={() => answer(c.slug, true)}><Check size={15} />Yes, that's me</Button>
+                <Button size="sm" variant="ghost" disabled={busy === c.slug} onClick={() => answer(c.slug, false)}>No</Button>
+              </div>
+            </li>
+          ) : (
             <li key={c.club_id} className="card flex items-center gap-3 p-3">
               <Link to={`/c/${c.slug}`} className="min-w-0 flex-1">
                 <div className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span>{c.status === 'approved' && c.role && <RoleBadge role={c.role} size="xs" />}

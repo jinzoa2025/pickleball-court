@@ -84,7 +84,7 @@ describe('tournaments over the API', () => {
 
   it('says plainly when the server database has no tournaments table yet', async () => {
     const d = new DatabaseSync(':memory:')
-    for (const f of ['0001_init.sql', '0002_club_signups.sql', '0003_members.sql', '0004_chat_levels.sql']) d.exec(readFileSync(new URL(`../../migrations/${f}`, import.meta.url), 'utf8'))
+    for (const f of ['0001_init.sql', '0002_club_signups.sql', '0003_members.sql', '0004_chat_levels.sql', '0009_link_invites.sql']) d.exec(readFileSync(new URL(`../../migrations/${f}`, import.meta.url), 'utf8'))
     env = { DB: adaptSqlite({ query: (q, p) => d.prepare(q).all(...(p as never[])) as Record<string, unknown>[], run: (q, p) => Number(d.prepare(q).run(...(p as never[])).changes), exec: q => d.exec(q) }) }
     const { owner } = await club()
     expect((await call('GET', '/api/tournaments', undefined, owner)).data).toEqual([])
