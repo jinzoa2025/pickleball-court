@@ -50,8 +50,8 @@ export function RankingsPage() {
           <section>
             <h3 className="mb-1 font-bold">How places are decided</h3>
             <p className="text-sub">{metric === 'rating'
-              ? `Places go by rank and stars, 1st to last, for everyone with a ranked game. When two players have the same rank and stars, the higher rating places first, then the bigger diff. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. A yellow "New rating" tag means that player has played fewer than ${minGames} ranked games, so the rating can still move a lot. It shows how many games are left and goes away after that.`
-              : 'For 30 days and 7 days, places go by rating gained in that period, for players with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
+              ? `Places go by rank and stars, 1st to last, for everyone with a ranked game. Like a mobile game, a hidden skill rating works in the background: it picks fair teams, decides who counts as the stronger pair, and breaks ties between players on the same rank and stars. Admins can see it. Scored is every point a player's teams won in ranked games, and diff is points scored minus points given up. A yellow "New" tag means that player has played fewer than ${minGames} ranked games and shows how many are left.`
+              : 'For 30 days and 7 days, places go by stars gained in that period, for players with at least 3 ranked games in it. Equal gains go to the bigger point difference.'}</p>
           </section>
         </RatingsHelp>
       </div>
@@ -134,7 +134,6 @@ function RankCard({ players, me, focus, onPick }: { players: { id: string; name:
             {players.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         )}
-        <span className="tnum shrink-0">Rating <b className="font-semibold text-ink">{p.rating}</b></span>
       </div>
       <div className="mt-2.5 flex items-center gap-3">
         <DivisionBadge division={r.tier} size="lg" bare />
@@ -186,8 +185,7 @@ function Podium({ r, tied, metric, need }: { r: BoardRow; tied: boolean; metric:
         <span className="mt-3 line-clamp-2 w-full break-words px-0.5 text-[0.8125rem] font-semibold leading-tight">{r.player.display_name}</span>
         {metric === 'rating'
           ? <span className="mt-1.5 flex items-center justify-center"><RankTag rank={r.star} size={tall ? 'lg' : 'md'} center /></span>
-          : <span className={`display tnum mt-1 leading-none ${tall ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{signed(r.change)}</span>}
-        {metric === 'rating' && <span className="tnum mt-1 text-[0.6875rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span>}
+          : <span className={`display tnum mt-1 leading-none ${tall ? 'text-[1.875rem]' : 'text-[1.5rem]'}`}>{signed(r.change)}<span className="text-[#E0A82E]"> ★</span></span>}
         <span className="tnum mt-1.5 whitespace-nowrap text-[0.6875rem] text-sub">{r.wins}–{r.losses} · {pct(r.win_rate)}</span>
         <span className="tnum mt-0.5 whitespace-nowrap text-[0.6875rem] text-sub" title={`${r.pf} points scored, ${r.pa} given up in ranked games`}><b className="font-semibold text-ink">{r.pf}</b> scored</span>
         <span className={`tnum whitespace-nowrap text-[0.6875rem] ${r.diff > 0 ? 'text-lime' : r.diff < 0 ? 'text-err' : 'text-mute'}`} title="Points scored minus points given up in ranked games">{signedNum(r.diff)} diff</span>
@@ -231,10 +229,10 @@ function BoardLine({ r, metric, need = 0, unplaced, tied }: { r: BoardRow; metri
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           {unplaced
-            ? <span className="tnum text-[0.75rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span>
+            ? <span className="text-[0.75rem] text-sub">Starts at Warrior III</span>
             : metric === 'rating'
-            ? <><RankTag rank={r.star} size="md" /><span className="tnum text-[0.6875rem] text-sub">Rating <b className="font-semibold text-ink">{r.rating}</b></span></>
-            : <><span className="display tnum text-right text-[1.375rem] leading-none">{signed(r.change)}</span><RankTag rank={r.star} /></>}
+            ? <RankTag rank={r.star} size="md" />
+            : <><span className="display tnum text-right text-[1.375rem] leading-none">{signed(r.change)}<span className="text-[#E0A82E]"> ★</span></span><RankTag rank={r.star} /></>}
         </div>
       </Link>
     </li>

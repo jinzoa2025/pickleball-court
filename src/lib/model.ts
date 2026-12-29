@@ -98,7 +98,7 @@ export function toResults(r: Results): Result[] {
   for (const mp of r.match_players) {
     const list = by.get(mp.match_id) ?? []
     list.push({ id: `${mp.match_id}:${mp.player_id}`, club_id: '', match_id: mp.match_id, session_id: '', player_id: mp.player_id, team: mp.team,
-      rating_before: mp.rating_before, rating_after: mp.rating_after, rating_delta: mp.rating_delta, wait_seconds: mp.wait_seconds, active: false, prior_eligible_since: '' })
+      rating_before: mp.rating_before, rating_after: mp.rating_after, rating_delta: mp.rating_delta, wait_seconds: mp.wait_seconds, active: false, prior_eligible_since: '', star_delta: mp.star_delta })
     by.set(mp.match_id, list)
   }
   return r.matches.map(m => ({

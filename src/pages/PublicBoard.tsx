@@ -11,7 +11,7 @@ import { Empty, Logo, RankTag, Spinner } from '@/components/ui'
 interface Board {
   club: { name: string; timezone: string }; session: { title: string; target: number } | null
   courts: { name: string; match: null | { score_a: number; score_b: number; status: string; target?: number; team_a: string[]; team_b: string[] } }[]
-  queue: string[]; leaders: { name: string; rating: number; games: number; wins: number; star?: StarRank }[]; at: number; seq?: number
+  queue: string[]; leaders: { name: string; games: number; wins: number; star?: StarRank }[]; at: number; seq?: number
 }
 type Match = NonNullable<Board['courts'][number]['match']>
 

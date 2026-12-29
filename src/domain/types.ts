@@ -70,6 +70,8 @@ export interface MatchPlayer {
   id: string; club_id: string; match_id: string; session_id: string; player_id: string; team: Team
   rating_before: number; rating_after: number | null; rating_delta: number | null; wait_seconds: number; active: boolean
   prior_eligible_since: string
+  /** stars this ranked game gave or took, when the server sent them */
+  star_delta?: number
 }
 export interface RatingHistory {
   id: number | string; club_id: string; player_id: string; match_id: string | null; rating_before: number; delta: number

@@ -88,7 +88,9 @@ export function leaderboard(players: Player[], results: Result[], history: Ratin
       const mine = me.team === 'A' ? r.match.score_a : r.match.score_b, theirs = me.team === 'A' ? r.match.score_b : r.match.score_a
       pf += mine; pa += theirs; diff += mine - theirs
     }
-    const change = history.filter(h => h.player_id === p.id && h.reason !== 'initial' && inPeriod(t(h.created_at), period)).reduce((a, h) => a + h.delta, 0)
+    // with star ranks, a period board counts stars gained (the rating stays hidden, like a game's MMR)
+    const starGain = o.stars ? scoped.reduce((a, r) => a + (r.players.find(x => x.player_id === p.id)?.star_delta ?? 0), 0) : null
+    const change = starGain ?? history.filter(h => h.player_id === p.id && h.reason !== 'initial' && inPeriod(t(h.created_at), period)).reduce((a, h) => a + h.delta, 0)
     const games = wins + losses
     const star = o.stars?.get(p.id)
     rows.push({ rank: 0, player: p, rating: p.current_rating, division: star?.tier ?? divisionOf(p.current_rating), star,

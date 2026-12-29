@@ -168,6 +168,7 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
     .map(l => ({ ...l, star: stars.of(l.id) }))
     .sort((a, b) => b.star.score - a.star.score || b.rating - a.rating || (b.diff ?? 0) - (a.diff ?? 0) || (a.id < b.id ? -1 : 1))
     .slice(0, 10)
-    .map(({ id: _id, diff: _diff, ...l }) => l)
+    // the rating stays hidden on the public board, like a game's MMR
+    .map(({ id: _id, diff: _diff, rating: _rating, ...l }) => l)
   return { club: { name: club.name, timezone: club.timezone, listed: !!club.listed }, session: session ? { title: session.title, target: session.target_points } : null, courts, queue, leaders, at: now, seq: club.write_seq }
 }
