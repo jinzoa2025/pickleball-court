@@ -25,8 +25,6 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     club: st(db, 'SELECT id, name, slug, timezone, public_visibility, listed, area, about, join_policy, settings, write_seq, created_at FROM clubs WHERE id = ?', ctx.clubId),
     players: st(db, `SELECT p.id, p.display_name, p.gender, p.initial_rating, p.current_rating, p.archived_at, p.created_at, p.member_id IS NOT NULL AS has_account, ph.photo_key${admin ? ', p.email, p.phone' : ''}
       FROM players p LEFT JOIN member_photos ph ON ph.member_id = p.member_id WHERE p.club_id = ? ORDER BY p.name_key`, ctx.clubId),
-    rankedGames: st(db, `SELECT mp.player_id, count(*) n, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) w
-       FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE m.club_id = ? AND m.status = 'completed' AND m.ranked = 1 GROUP BY mp.player_id`, ctx.clubId),
     courts: st(db, 'SELECT id, name, display_order, active FROM courts WHERE club_id = ? ORDER BY display_order, name', ctx.clubId),
     sessions: st(db, "SELECT id, title, starts_at, ends_at, state, competition_mode, default_format, ranked_default, target_points, queue_revision FROM sessions WHERE club_id = ? AND state <> 'draft' ORDER BY starts_at DESC LIMIT 30", ctx.clubId),
     // games on the calendar, from 12 hours ago on, with who said they are coming
@@ -59,7 +57,6 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
 
   const club = r.club[0] as (Record<string, unknown> & { settings: string; public_visibility: number; listed: number }) | undefined
   if (!club) throw err('PH_NOT_FOUND', 'Club not found.')
-  const rankedGames = r.rankedGames as unknown as { player_id: string; n: number; w: number }[]
   const rsvps = r.rsvps as unknown as { session_id: string; member_id: string; display_name: string; player_id: string | null; photo_key: string | null }[]
   const myMember = (r.myMember?.[0] ?? null) as { member_id: string } | null
   const schedule = (r.upcoming as { id: string; config: string }[]).map(u => {
@@ -95,7 +92,7 @@ export async function clubState(ctx: Ctx, sessionId?: string | null) {
     me: { role: ctx.role, label: ctx.actorLabel, code_id: ctx.actor, player_id: ctx.playerId ?? null, streak: r.myGames ? streakOf(r.myGames.map(x => !!x.won)) : null },
     schedule, join_requests: r.joinRequests ?? [], members: r.members ?? [],
     ...(admin ? { dupr_ids: duprIdsOf(club), recount: await recountState(ctx, ctx.clubId) } : {}),
-    players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = rankedGames.find(x => x.player_id === p.id); return { ...p, has_account: !!p.has_account, ranked_games: g?.n ?? 0, ranked_wins: g?.w ?? 0, star: stars.of(p.id) } }),
+    players: (r.players as { id: string; has_account: unknown }[]).map(p => { const g = stars.statsOf(p.id); return { ...p, has_account: !!p.has_account, ranked_games: g.games, ranked_wins: g.wins, star: stars.of(p.id) } }),
     courts: r.courts, sessions: r.sessions, live, seq: club.write_seq as number, server_time: now,
   }
 }
@@ -145,11 +142,7 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
     st(db, `SELECT id, session_court_id, score_a, score_b, status, target_points FROM matches WHERE session_id = ${sid} AND status IN ('assigned', 'in_progress')`, club.id),
     st(db, `SELECT mp.match_id, mp.team, p.display_name FROM match_players mp JOIN players p ON p.id = mp.player_id WHERE mp.session_id = ${sid} AND mp.active = 1`, club.id),
     st(db, `SELECT p.display_name FROM queue_entries q JOIN players p ON p.id = q.player_id WHERE q.session_id = ${sid} AND q.state = 'waiting' ORDER BY q.eligible_since, q.games_played, q.queue_order`, club.id),
-    st(db, `SELECT p.id, p.display_name name, p.current_rating rating, count(*) games, sum(CASE WHEN mp.team = m.winning_team THEN 1 ELSE 0 END) wins,
-        sum(CASE WHEN mp.team = 'A' THEN m.score_a - m.score_b ELSE m.score_b - m.score_a END) diff
-      FROM players p JOIN match_players mp ON mp.player_id = p.id JOIN matches m ON m.id = mp.match_id
-     WHERE p.club_id = ? AND p.archived_at IS NULL AND m.status = 'completed' AND m.ranked = 1
-     GROUP BY p.id HAVING count(*) >= 1`, club.id),
+    st(db, 'SELECT id, display_name name, current_rating rating FROM players WHERE club_id = ? AND archived_at IS NULL', club.id),
   ])
   const res = <T,>(r: unknown) => ((r as { results?: T[] })?.results ?? []) as T[]
   const session = res<{ id: string; title: string; target_points: number }>(sessR)[0] ?? null
@@ -164,8 +157,10 @@ export async function publicBoard(db: DB, slug: string, now: number, since?: num
   }
   // Top 10 in the same order as Rankings: star rank, then rating, then point difference
   const stars = await clubStars(db, club.id, club.settings)
-  const leaders = res<{ id: string; name: string; rating: number; games: number; wins: number; diff: number }>(leadersR)
-    .map(l => ({ ...l, star: stars.of(l.id) }))
+  // games, wins and point difference come from the saved star replay, not a scan of every past game
+  const leaders = res<{ id: string; name: string; rating: number }>(leadersR)
+    .map(l => ({ ...l, ...stars.statsOf(l.id), star: stars.of(l.id) }))
+    .filter(l => l.games >= 1)
     .sort((a, b) => b.star.score - a.star.score || b.rating - a.rating || (b.diff ?? 0) - (a.diff ?? 0) || (a.id < b.id ? -1 : 1))
     .slice(0, 10)
     // the rating stays hidden on the public board, like a game's MMR

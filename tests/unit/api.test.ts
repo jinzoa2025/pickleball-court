@@ -850,6 +850,14 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     expect((await op(tok[a1], 'recordScore', { match_id: mid, team: 'A', delta: -1, expected_version: v + 1 })).ok).toBe(false)
     expect((await op(owner, 'recordScore', { match_id: mid, team: 'A', delta: -1, expected_version: v + 1 })).error?.code).toBe('PH_CONFLICT')
     expect((await op(tok[b1], 'correctResult', { match_id: mid, score_a: 9, score_b: 11, reason: 'wrong side' })).error?.code).toBe('PH_FORBIDDEN')
+    // stars come from the saved replay; read twice so the second read uses it
+    const teamOf = (id: string) => mps.find((x: any) => x.player_id === id).team
+    for (let i = 0; i < 2; i++) for (const p of (await state(owner)).players) {
+      expect(p.ranked_games).toBe(1)
+      expect(p.star.stars).toBe(teamOf(p.id) === 'A' ? 1 : 0)
+    }
+    const saved = await env.DB.prepare('SELECT seq, built_seq FROM star_cache').first<{ seq: number; built_seq: number }>()
+    expect(saved && saved.built_seq === saved.seq).toBe(true)
     // an admin fixes it: the winner flips and ratings move to match the new result
     const before = Object.fromEntries((await state(owner)).players.map((p: any) => [p.id, p.current_rating]))
     const fix = await op(owner, 'correctResult', { match_id: mid, score_a: 9, score_b: 11, reason: 'Teams were swapped' })
@@ -861,6 +869,11 @@ describe('player accounts, club search, QR check-in and schedules', () => {
     }
     const res = await call('GET', '/api/results', undefined, owner)
     expect(res.data.matches[0]).toMatchObject({ score_a: 9, score_b: 11, winning_team: 'B' })
+    // the fix resets the saved stars, so they follow the new winner
+    for (const p of after) {
+      expect(p.star.stars).toBe(teamOf(p.id) === 'B' ? 1 : 0)
+      expect(p.ranked_wins).toBe(teamOf(p.id) === 'B' ? 1 : 0)
+    }
     const log = (await call('GET', '/api/audit', undefined, owner)).data.map((x: any) => x.action)
     for (const a of ['score.submit', 'score.reject', 'score.final', 'score.correct']) expect(log).toContain(a)
 

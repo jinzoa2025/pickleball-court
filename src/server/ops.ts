@@ -115,6 +115,12 @@ export function sessionCfg(club: { settings: string }, s: { config: string }): M
 }
 
 // ---- the write loop ---------------------------------------------------------
+/** Actions that never change a finished ranked game, so saved star ranks stay good. Anything else, known or new, resets them. */
+const RANK_SAFE = new Set(['recordScore', 'setServe', 'checkIn', 'checkOut', 'setResting', 'setStandby', 'setCourtAvailable', 'assignMatch',
+  'generateProposal', 'manualProposal', 'setPair', 'submitScore', 'rejectScore', 'setTarget', 'postAnnouncement', 'updateAnnouncement',
+  'createAccessCode', 'revokeAccessCode', 'checkinLink', 'clubCheckinLink', 'inviteLink', 'renameCourt', 'addCourt', 'removePlayerPhoto',
+  'setDuprId', 'saveEvent', 'decideSignup', 'checkInSignups', 'joinEvent', 'cancelEvent', 'scheduleSession', 'cancelScheduled',
+  'startScheduled', 'createSession', 'cancelMatch'])
 export async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: (club: ClubRow) => Promise<Plan<R>>): Promise<R> {
   const db = ctx.db
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -133,6 +139,8 @@ export async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: 
       st(db, 'UPDATE clubs SET write_seq = write_seq + 1 WHERE id = ?', club.id),
       ...plan.stmts,
     ]
+    // anything that might change ranked games makes the saved star ranks out of date
+    if (!RANK_SAFE.has(op)) stmts.push(st(db, 'INSERT INTO star_cache (club_id, seq) VALUES (?, 1) ON CONFLICT(club_id) DO UPDATE SET seq = seq + 1', club.id))
     if (reqId) stmts.push(st(db, 'INSERT INTO operation_receipts (club_id, request_id, operation, result, created_at) VALUES (?, ?, ?, ?, ?)', club.id, reqId, op, JSON.stringify(plan.result ?? null), ctx.now()))
     stmts.push(st(db, 'DELETE FROM write_guard'))
     try {

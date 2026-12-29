@@ -158,7 +158,7 @@ export function useClub() {
         }
       } catch { /* shown by the offline banner */ }
     }
-    const t = setInterval(tick, auth.backend === 'demo' ? 8_000 : 4_000)
+    const t = setInterval(tick, auth.backend === 'demo' ? 8_000 : 5_000)
     return () => { stop = true; clearInterval(t) }
   }, [auth, call, qc])
   return q

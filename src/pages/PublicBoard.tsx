@@ -24,7 +24,7 @@ export function courtState(m: Match, fallback: number) {
 }
 
 /** How often a TV asks for news. An unchanged board costs one tiny read. */
-const POLL_MS = 1_200
+const POLL_MS = 3_000
 
 /** Read-only board for a TV by the courts or for players' phones. No sign-in. */
 export function PublicBoard() {
