@@ -543,3 +543,13 @@ describe('DUPR results file', () => {
     expect(duprFile([g('m3', ['a1', 'a2'], ['b1', 'b2'], { ranked: false })], id => id, ids, { event: 'x', casual: true }).ready).toBe(1)
   })
 })
+
+describe('best partners and toughest opponents', () => {
+  it('puts winning partners first and the opponents you lose to first', async () => {
+    const { bestPartners, toughest } = await import('@/domain/stats')
+    const partners = [{ id: 'nikki', games: 3, wins: 1, losses: 2 }, { id: 'junnil', games: 2, wins: 2, losses: 0 }, { id: 'mica', games: 2, wins: 2, losses: 0 }, { id: 'banj', games: 2, wins: 0, losses: 2 }]
+    expect(bestPartners(partners).map(x => x.id)).toEqual(['junnil', 'mica', 'nikki', 'banj'])
+    const opps = [{ id: 'nikki', games: 4, wins: 3, losses: 1 }, { id: 'banj', games: 4, wins: 3, losses: 1 }, { id: 'junnil', games: 5, wins: 2, losses: 3 }, { id: 'mica', games: 5, wins: 2, losses: 3 }]
+    expect(toughest(opps).map(x => x.id)).toEqual(['junnil', 'mica', 'banj', 'nikki'])
+  })
+})

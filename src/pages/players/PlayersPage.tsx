@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Archive, ArrowLeft, ImageOff, ClipboardList, Link2, Pencil, RotateCcw, Search, SlidersHorizontal, Unlink, UserPlus } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { divisionOf } from '@/domain/elo'
-import { playerStats, ratingSeries } from '@/domain/stats'
+import { bestPartners, playerStats, ratingSeries, toughest } from '@/domain/stats'
 import { FORMAT_LABEL } from '@/domain/types'
 import { can, useAuth, useClub, useOp, useResults } from '@/lib/session'
 import { toHistory, toResults, type ClubMember, type LinkInvite, type PlayerRow } from '@/lib/model'
@@ -140,18 +140,18 @@ export function PlayerProfile() {
                 <ResponsiveContainer>
                   <LineChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
                     <CartesianGrid stroke="#22392C" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="at" type="number" domain={['dataMin', 'dataMax']} tickFormatter={v => new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} stroke="#6F8577" fontSize={11} tickLine={false} />
+                    <XAxis dataKey="i" type="number" domain={['dataMin', 'dataMax']} allowDecimals={false} tickFormatter={v => (v === 0 ? 'Start' : `G${v}`)} stroke="#6F8577" fontSize={11} tickLine={false} />
                     <YAxis domain={['dataMin - 20', 'dataMax + 20']} stroke="#6F8577" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
-                    <Tooltip contentStyle={{ background: '#14241C', border: '1px solid #22392C', borderRadius: 6, color: '#EDF5EF' }} labelFormatter={v => when(Number(v), s.club.timezone)} formatter={v => [v, 'Rating']} />
-                    <Line type="monotone" dataKey="rating" stroke="#D2F875" strokeWidth={2.4} dot={false} activeDot={{ r: 4 }} />
+                    <Tooltip contentStyle={{ background: '#14241C', border: '1px solid #22392C', borderRadius: 6, color: '#EDF5EF' }} labelFormatter={v => { const x = chart[Number(v)]; return x ? `${Number(v) === 0 ? 'Start' : `Game ${v}`} · ${when(x.at, s.club.timezone)}` : '' }} formatter={v => [v, 'Rating']} />
+                    <Line type="linear" dataKey="rating" stroke="#D2F875" strokeWidth={2.4} dot={false} activeDot={{ r: 4 }} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
             ) : <p className="px-1 py-10 text-center text-sm text-sub">The line starts after the first ranked game.</p>}
           </section> : <div />}
           <section aria-label="Partners and opponents" className="space-y-3">
-            <MiniTable title="Best partners" rows={stats.partners.slice(0, 5).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
-            <MiniTable title="Toughest opponents" rows={[...stats.opponents].sort((a, b) => b.wins - b.losses - (a.wins - a.losses)).slice(0, 5).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
+            <MiniTable title="Best partners" note="Won–lost together" rows={bestPartners(stats.partners).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
+            <MiniTable title="Toughest opponents" note={`${p.display_name.split(' ')[0]}'s won–lost against them`} rows={toughest(stats.opponents).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
           </section>
         </div>
       )}
@@ -182,10 +182,11 @@ export function PlayerProfile() {
   )
 }
 
-function MiniTable({ title, rows }: { title: string; rows: { name: string; rec: string }[] }) {
+function MiniTable({ title, note, rows }: { title: string; note?: string; rows: { name: string; rec: string }[] }) {
   return (
     <div className="card p-3">
-      <h3 className="mb-1 text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{title}</h3>
+      <h3 className="text-[0.8125rem] font-semibold uppercase tracking-wider text-sub">{title}</h3>
+      {note && <p className="mb-1 text-xs text-mute">{note}</p>}
       {rows.length ? rows.map(r => (
         <div key={r.name} className="flex items-center justify-between py-1.5 text-sm"><span className="truncate">{r.name}</span><span className="tnum text-sub">{r.rec}</span></div>
       )) : <p className="py-2 text-sm text-mute">Nothing yet.</p>}

@@ -55,6 +55,12 @@ export function playerStats(playerId: string, results: Result[], p: Period = {})
   return s
 }
 
+type Rec = { id: string; games: number; wins: number; losses: number }
+/** Partners you win most with: most wins over losses, then more games together. */
+export const bestPartners = (l: Rec[]) => [...l].sort((a, b) => (b.wins - b.losses) - (a.wins - a.losses) || b.games - a.games || (a.id < b.id ? -1 : 1)).slice(0, 5)
+/** Opponents you lose to most: most losses over wins against them, then more games. */
+export const toughest = (l: Rec[]) => [...l].sort((a, b) => (b.losses - b.wins) - (a.losses - a.wins) || b.games - a.games || (a.id < b.id ? -1 : 1)).slice(0, 5)
+
 export interface BoardRow {
   rank: number; player: Player; rating: number; division: Division; provisional: boolean
   /** points won minus points lost, across the ranked games on this board */
