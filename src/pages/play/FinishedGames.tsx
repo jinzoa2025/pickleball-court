@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight, History, Trophy } from 'lucide-react'
 import type { MatchPlayerRow, MatchRow, PlayerRow, SessionCourtRow } from '@/lib/model'
-import { shortName, signed } from '@/lib/format'
+import { shortName } from '@/lib/format'
 import { GameSheet } from '@/components/GameSheet'
 
 const SHOW = 3
@@ -53,7 +53,7 @@ export function FinishedGames({ matches, mps, courts, byId, myId, now, tz, sessi
                 <span className="text-right leading-tight">
                   <span className="display tnum block text-[1rem]"><span className="text-lime">{Math.max(m.score_a, m.score_b)}</span><span className="text-mute">–</span>{Math.min(m.score_a, m.score_b)}</span>
                   <span className="tnum block text-[0.625rem] text-mute">
-                    {mine && m.ranked && mine.rating_delta != null ? <span className={mine.rating_delta >= 0 ? 'text-lime' : 'text-err'}>You {signed(mine.rating_delta)} · </span> : null}{ago(m.ended_at)}
+                    {ago(m.ended_at)}
                   </span>
                 </span>
                 <ChevronRight size={12} aria-hidden className="text-mute transition-transform group-hover:translate-x-0.5" />

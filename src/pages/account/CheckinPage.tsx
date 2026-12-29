@@ -97,14 +97,14 @@ export function CheckinPage() {
         <div className="rise-in">
           <p className="eyebrow">{pick.session}</p>
           <h1 className="display mt-1 text-[2.5rem] leading-none">Is this you?</h1>
-          <p className="mt-2 text-lg text-sub">The club already has {pick.pick.length === 1 ? 'a player' : 'players'} with a name like yours. Pick your name so your games and rating stay together.</p>
+          <p className="mt-2 text-lg text-sub">The club already has {pick.pick.length === 1 ? 'a player' : 'players'} with a name like yours. Pick your name so your games and rank stay together.</p>
           <ul className="mt-4 space-y-2">
             {pick.pick.map(p => (
               <li key={p.id} className="card flex items-center gap-3 p-3.5">
                 <Avatar name={p.display_name} size={44} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-lg font-semibold">{p.display_name}</div>
-                  <div className="text-sm text-mute">Rating {p.rating} · {p.games} {p.games === 1 ? 'game' : 'games'}</div>
+                  <div className="text-sm text-mute">{p.games} {p.games === 1 ? 'game' : 'games'} played</div>
                 </div>
                 <Button busy={busy} onClick={() => void go({ player_id: p.id })}><Check size={18} />That's me</Button>
               </li>

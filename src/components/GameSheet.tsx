@@ -3,11 +3,11 @@ import { PencilLine, RotateCcw, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { FORMAT_LABEL } from '@/domain/types'
 import { can, useAuth, useOp } from '@/lib/session'
-import { minutes, signed, when } from '@/lib/format'
+import { minutes, when } from '@/lib/format'
 import { Avatar, Button, Field, Input, Sheet } from '@/components/ui'
 import { isGameComplete } from '@/domain/scoring'
 import { partsOf, type MatchRow, type PlayerRow } from '@/lib/model'
-import { partsLine } from '@/domain/elo'
+import type { PointPart } from '@/domain/elo'
 
 /** One finished game: full names, the score, and each player's rating change. */
 export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchRow; players: { player_id: string; team: 'A' | 'B'; rating_before: number; rating_after: number | null; rating_delta: number | null; rating_parts?: string | null; star_delta?: number }[]
@@ -44,13 +44,7 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
                         <span className={`tnum rounded-full px-1.5 py-0.5 text-[0.6875rem] font-bold ${x.star_delta > 0 ? 'bg-[#E0A82E]/15 text-[#B07D10] dark:text-[#F2C14E]' : x.star_delta < 0 ? 'bg-err/10 text-err' : 'bg-ink/5 text-sub'}`}
                           title={x.star_delta === 0 ? 'Close loss, star kept' : undefined}>{x.star_delta > 0 ? `+${x.star_delta}` : x.star_delta < 0 ? '−1' : '0'} ★</span>
                       )}
-                      {m.ranked && x.rating_delta != null && (
-                        <span className="tnum text-right text-xs">
-                          <span className={`font-semibold ${x.rating_delta >= 0 ? 'text-lime' : 'text-err'}`}>{signed(x.rating_delta)}</span>
-                          <span className="ml-1.5 text-mute">{Math.round(x.rating_before)} → {Math.round(x.rating_after ?? x.rating_before)}</span>
-                        </span>
-                      )}
-                      {parts.length > 0 && <span className="tnum w-full pl-9 text-[0.6875rem] text-sub">{partsLine(parts, x.rating_delta ?? undefined)}</span>}
+                      {m.ranked && x.star_delta != null && <span className="w-full pl-9 text-[0.6875rem] text-sub">{starReason(x.star_delta, parts)}</span>}
                     </li>
                   )
                 })}
@@ -117,4 +111,13 @@ function FixScore({ m, onDone }: { m: MatchRow; onDone: () => void }) {
       </div>
     </div>
   )
+}
+
+/** Why a game gave or took stars, in plain words. The skill rating behind it stays hidden, like a game's MMR. */
+function starReason(d: number, parts: PointPart[]) {
+  const upset = parts.some(p => p.k === 'upset')
+  if (d >= 2 || (d > 0 && upset)) return 'Win +1 ★ · Beat a stronger pair +1 ★'
+  if (d > 0) return 'Win +1 ★'
+  if (d === 0) return 'Lost by 2, star kept'
+  return 'Loss −1 ★'
 }

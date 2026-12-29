@@ -60,7 +60,7 @@ function WhoAreYou({ names, pick, setPick }: { names: { id: string; display_name
   return (
     <fieldset className="space-y-2">
       <legend className="text-lg font-semibold">Which one is you?</legend>
-      <p className="text-base text-sub">The club may have added you already. Pick your name to keep your games and rating.</p>
+      <p className="text-base text-sub">The club may have added you already. Pick your name to keep your games and rank.</p>
       {names.length > 8 && (
         <label className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-surf px-3">
           <Search size={18} className="text-mute" aria-hidden />

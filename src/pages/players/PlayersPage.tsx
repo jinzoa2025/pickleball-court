@@ -60,8 +60,7 @@ export function PlayersPage() {
                   <div className="tnum text-xs text-sub">{p.ranked_wins}–{p.ranked_games - p.ranked_wins} ranked · {p.ranked_games < minGames ? `${minGames - p.ranked_games} to ranking` : `${pct(p.ranked_games ? (p.ranked_wins / p.ranked_games) * 100 : null)} wins`}</div>
                 </div>
                 <div className="text-right">
-                  <div className="display tnum text-[1.375rem]">{p.current_rating}</div>
-                  <RankTag rank={p.star} />
+                  <RankTag rank={p.star} size="md" />
                 </div>
               </Link>
             </li>
@@ -110,10 +109,9 @@ export function PlayerProfile() {
               {p.archived_at && <span className="text-warn">Archived</span>}
             </div>
           </div>
-          <div className="text-right"><div className="display tnum text-[2.875rem] text-lime">{p.current_rating}</div><div className="text-[0.6875rem] uppercase tracking-wider text-sub">Rating</div></div>
         </div>
         <RankProgress rank={p.star} />
-        {provisional && <p className="relative mt-3 text-xs text-mute">New rating: {p.ranked_games} of {s.settings.min_rank_games} ranked games played so far.</p>}
+        {provisional && <p className="relative mt-3 text-xs text-mute">New player: {p.ranked_games} of {s.settings.min_rank_games} ranked games played so far.</p>}
         {admin && (
           <div className="relative mt-4 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={() => setEdit(true)}><Pencil size={15} />Edit</Button>
@@ -133,8 +131,8 @@ export function PlayerProfile() {
 
       {res.isLoading ? <Spinner /> : (
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <section className="card p-3" aria-label="Rating over time">
-            <h2 className="display mb-2 px-1 text-[1.125rem]">Rating</h2>
+          {admin ? <section className="card p-3" aria-label="Rating over time">
+            <h2 className="display mb-2 px-1 text-[1.125rem]">Rating <span className="text-xs font-medium normal-case tracking-normal text-mute">admins only · now {p.current_rating}</span></h2>
             {chart.length > 1 ? (
               <div className="h-56">
                 <ResponsiveContainer>
@@ -148,7 +146,7 @@ export function PlayerProfile() {
                 </ResponsiveContainer>
               </div>
             ) : <p className="px-1 py-10 text-center text-sm text-sub">The line starts after the first ranked game.</p>}
-          </section>
+          </section> : <div />}
           <section aria-label="Partners and opponents" className="space-y-3">
             <MiniTable title="Best partners" rows={stats.partners.slice(0, 5).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />
             <MiniTable title="Toughest opponents" rows={[...stats.opponents].sort((a, b) => b.wins - b.losses - (a.wins - a.losses)).slice(0, 5).map(x => ({ name: name(x.id), rec: `${x.wins}–${x.losses}` }))} />

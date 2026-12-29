@@ -8,7 +8,7 @@
 import type { Division } from './elo'
 
 export const LADDER: { tier: Division; divs: number; stars: number }[] = [
-  { tier: 'Warrior', divs: 3, stars: 3 }, { tier: 'Elite', divs: 3, stars: 4 }, { tier: 'Master', divs: 4, stars: 4 },
+  { tier: 'Warrior', divs: 3, stars: 5 }, { tier: 'Elite', divs: 3, stars: 5 }, { tier: 'Master', divs: 4, stars: 5 },
   { tier: 'Grandmaster', divs: 5, stars: 5 }, { tier: 'Epic', divs: 5, stars: 5 }, { tier: 'Legend', divs: 5, stars: 5 }, { tier: 'Mythic', divs: 0, stars: 0 },
 ]
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V']

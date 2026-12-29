@@ -6,8 +6,8 @@ import { clubSummary } from '@/domain/stats'
 import { downloadCsv, toCsv } from '@/domain/csv'
 import { FORMAT_LABEL } from '@/domain/types'
 import { useClub, useResults } from '@/lib/session'
-import { partsOf, toPlayer, toResults } from '@/lib/model'
-import { dayKey, dayLabel, shortName, signed } from '@/lib/format'
+import { toPlayer, toResults } from '@/lib/model'
+import { dayKey, dayLabel, shortName } from '@/lib/format'
 import { Button, Empty, Select, Spinner, Stat } from '@/components/ui'
 import { RatingsHelp } from '@/components/RatingsHelp'
 import { Highlights } from './history/Highlights'
@@ -90,11 +90,11 @@ export function HistoryPage() {
                 <li key={m.id}><button type="button" onClick={() => setOpen(m.id)} aria-label={`Open game: ${mps(m.id, 'A').map(x => name(x.player_id)).join(' and ')} against ${mps(m.id, 'B').map(x => name(x.player_id)).join(' and ')}`}
                   className={`group grid w-full grid-cols-[1fr_auto_1fr_14px] items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-lime/5 active:bg-lime/10 ${m.status === 'cancelled' ? 'opacity-55' : ''}`}>
                   {(['A', 'B'] as const).map((t, i) => {
-                    const ps = mps(m.id, t), won = m.winning_team === t, d = ps[0]?.rating_delta
+                    const ps = mps(m.id, t), won = m.winning_team === t, d = (ps[0] as { star_delta?: number } | undefined)?.star_delta
                     return (
                       <div key={t} className={`min-w-0 ${i ? 'order-3 text-right' : ''}`}>
                         <div className={`text-[0.8125rem] leading-tight ${won ? 'font-semibold text-ink' : 'text-sub'}`}>{ps.map(x => <span key={x.player_id} className="block break-words">{shortName(name(x.player_id))}</span>)}</div>
-                        <div className="mt-0.5 text-[0.6875rem] text-mute">{m.ranked && d != null ? <><span className={d >= 0 ? 'text-lime' : 'text-err'}>{signed(d)}</span>{extras(ps[0]) && <span className="block leading-tight">{extras(ps[0])}</span>}</> : m.ranked ? '' : 'casual'}</div>
+                        <div className="mt-0.5 text-[0.6875rem] text-mute">{m.ranked && d != null ? <span className={d > 0 ? 'font-semibold text-[#B07D10] dark:text-[#F2C14E]' : d < 0 ? 'text-err' : 'text-sub'}>{d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0'} ★{d === 0 ? ' kept' : ''}</span> : m.ranked ? '' : 'casual'}</div>
                       </div>
                     )
                   })}
@@ -117,10 +117,4 @@ export function HistoryPage() {
       })()}
     </div>
   )
-}
-
-/** The extras on top of a plain win or loss, like "Upset win, Big win", for a short line under the points. */
-function extras(x?: { rating_parts?: string | null }) {
-  const p = x ? partsOf(x).filter(y => y.k !== 'win' && y.k !== 'loss') : []
-  return p.length ? p.map(y => y.label).join(', ') : ''
 }

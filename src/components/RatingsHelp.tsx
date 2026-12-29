@@ -18,7 +18,7 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
       {variant === 'card' ? (
         <button type="button" onClick={() => setOpen(true)} className={`card flex w-full items-center gap-3 p-3 text-left transition hover:border-lime/50 ${className}`}>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-lime/15 text-lime"><HelpCircle size={19} aria-hidden /></span>
-          <span className="min-w-0 flex-1"><span className="block font-semibold">How ranked points work</span><span className="block text-sm text-sub">Win +{P.pts_win}, loss −{P.pts_loss}, plus extras you can see on each game</span></span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold">How ranks and stars work</span><span className="block text-sm text-sub">Win for a star, lose one on a loss, fill the stars to move up</span></span>
           <ChevronRight size={18} className="shrink-0 text-mute" aria-hidden />
         </button>
       ) : variant === 'chip' ? (
@@ -26,13 +26,13 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
           <HelpCircle size={15} aria-hidden />How it works
         </button>
       ) : <Button variant="ghost" size="sm" onClick={() => setOpen(true)}><HelpCircle size={16} />How ratings work</Button>}
-      <Sheet open={open} onClose={() => setOpen(false)} title="How ratings work">
+      <Sheet open={open} onClose={() => setOpen(false)} title="How ranks work">
         <div className="space-y-4 text-[0.9375rem] leading-relaxed">
           {children}
-          <p>Every player has a rating. Ranked games add or take away set points, like a game score. Casual games never change it.</p>
+          <p>Players see their rank and stars. Behind them, like a mobile game's hidden MMR, each player has a skill rating that only admins see. It picks fair teams, decides who counts as the stronger pair, and breaks ties on the same rank. Casual games never change either.</p>
 
           <section>
-            <h3 className="mb-1 font-bold">Points for each ranked game</h3>
+            <h3 className="mb-1 font-bold">Hidden skill rating: points for each ranked game</h3>
             <ul className="space-y-1.5">
               <li className={row}><span>Win</span><b className="tnum text-lime">+{P.pts_win}</b></li>
               <li className={row}><span>Loss</span><b className="tnum text-err">−{P.pts_loss}</b></li>
@@ -44,7 +44,7 @@ export function RatingsHelp({ variant = 'button', className = '', children }: { 
               {P.pts_tough_loss > 0 && <li className={row}><span>Tough opponent: you lose to a pair rated {P.upset_gap}+ higher</span><b className="tnum text-lime">+{P.pts_tough_loss} back</b></li>}
               {P.pts_close_loss > 0 && <li className={row}><span>Close game: you lose by just 2</span><b className="tnum text-lime">+{P.pts_close_loss} back</b></li>}
             </ul>
-            <p className="mt-3 rounded-xl bg-lime/10 px-3 py-2 text-sm text-ink">Example: your pair beats a stronger pair 11 to 4. Win +{P.pts_win} · Upset win +{P.pts_upset} · Big win +{P.pts_big_win} = +{P.pts_win + P.pts_upset + P.pts_big_win}. Each game in History shows its own breakdown like this.</p>
+            <p className="mt-3 rounded-xl bg-lime/10 px-3 py-2 text-sm text-ink">Example: your pair beats a stronger pair 11 to 4. Win +{P.pts_win} · Upset win +{P.pts_upset} · Big win +{P.pts_big_win} = +{P.pts_win + P.pts_upset + P.pts_big_win}. Admins can see each player's rating.</p>
             <p className="mt-2 text-sm text-mute">Everyone on a team gets the same points, new players too. "Stronger" compares the two pairs' average ratings before the game. A loss never turns into a gain.</p>
           </section>
 
