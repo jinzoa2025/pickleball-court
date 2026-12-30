@@ -85,13 +85,14 @@ export function SignupsSheet({ s, g, onClose }: { s: ClubState; g: ScheduledGame
           <div className="text-[0.6875rem] text-mute">Signed up {fmt(x.at)}</div>
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-1.5 pl-[52px]">
+      {/* one tidy row on a phone: the main actions on the left, a small Remove icon on the right */}
+      <div className="mt-2 flex items-center gap-1.5 sm:pl-[52px]">
         {x.status === 'pending' && !free && <Button size="sm" busy={pendingName === 'decideSignup'} onClick={() => decide(x, { status: 'confirmed', paid: true }, `${x.name} is confirmed and marked paid.`)}><UserCheck size={14} />Paid · confirm</Button>}
         {x.status === 'pending' && !free && <Button size="sm" variant="secondary" onClick={() => decide(x, { status: 'confirmed' }, `${x.name} is confirmed.`)}>Confirm, not paid</Button>}
         {x.status === 'pending' && free && <Button size="sm" busy={pendingName === 'decideSignup'} onClick={() => decide(x, { status: 'confirmed' }, `${x.name} is confirmed.`)}><UserCheck size={14} />Confirm</Button>}
         {x.status === 'confirmed' && !free && <Button size="sm" variant="secondary" onClick={() => decide(x, { paid: !x.paid }, x.paid ? `${x.name} is marked not paid.` : `${x.name} is marked paid.`)}><Banknote size={14} />{x.paid ? 'Mark not paid' : 'Mark paid'}</Button>}
         {x.status === 'confirmed' && <Button size="sm" variant="ghost" onClick={() => decide(x, { status: 'pending' }, `${x.name} is back on the waitlist.`)}><Undo2 size={14} />Waitlist</Button>}
-        <Button size="sm" variant="ghost" aria-label={`Remove ${x.name}`} onClick={() => remove(x)}><Trash2 size={14} />Remove</Button>
+        <Button size="sm" variant="ghost" aria-label={`Remove ${x.name}`} title="Remove" className="ml-auto size-9 shrink-0 px-0! text-mute hover:text-err" onClick={() => remove(x)}><Trash2 size={16} /></Button>
       </div>
     </li>
   )
