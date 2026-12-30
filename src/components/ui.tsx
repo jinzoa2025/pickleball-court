@@ -61,7 +61,8 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
           <IconButton label="Close" data-close onClick={onClose}><X size={20} /></IconButton>
         </div>
         <div className="flex-1 overflow-y-auto px-5 pb-5">{children}</div>
-        {footer && <div className="safe-b flex gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        {/* room under the buttons: the phone's own bar (gesture bar or home line) plus a little space, never flush with the edge */}
+        {footer && <div className="flex gap-2 border-t border-line px-5 pt-3 pb-[calc(max(env(safe-area-inset-bottom),0px)+1rem)]">{footer}</div>}
       </div>
     </div>, document.body)
 }
