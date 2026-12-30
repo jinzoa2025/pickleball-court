@@ -286,7 +286,7 @@ export async function cancelEvent(ctx0: (clubId: string) => Ctx, db: DB, key: st
 }
 
 /** Free games: confirm waitlisted players, oldest first, while their seats fit. `freed` is a sign-up that is leaving. */
-async function promote(ctx: Ctx, club: ClubRow, p: { session_id: string; capacity: number | null; title: string }, freed: string): Promise<Stmt[]> {
+export async function promote(ctx: Ctx, club: ClubRow, p: { session_id: string; capacity: number | null; title: string }, freed: string): Promise<Stmt[]> {
   const db = ctx.db, out: Stmt[] = []
   let taken = await confirmedSeats(db, p.session_id, freed)
   const waiting = await rows<SignupRow>(db, "SELECT * FROM event_signups WHERE session_id = ? AND status = 'pending' ORDER BY created_at", p.session_id)

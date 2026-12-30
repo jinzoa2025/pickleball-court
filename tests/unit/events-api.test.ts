@@ -136,4 +136,32 @@ describe('sign-up pages for scheduled games', () => {
     expect((await op(owner, 'decideSignup', { signup_id: anaId, status: 'cancelled' })).ok).toBe(true)
     expect((await call('GET', `/api/e/${key}`, undefined, eve)).data.mine.status).toBe('confirmed')
   })
+
+  it('edits a game on the calendar: time, place, spots, and a bigger free game moves the waitlist up', async () => {
+    const s = await call('POST', '/api/setup', { name: 'Tubod Picklers', slug: 'tubod-picklers', owner_label: 'Owner' })
+    const owner = await signIn(s.data.owner_code)
+    const at = Date.now() + 2 * 864e5
+    const g = await op(owner, 'scheduleSession', { title: 'Open play', scheduled_at: at, planned_end: at + 3 * 3_600_000, location: 'Gym', capacity: 4, court_count: 2, fee: 0, details: 'Bring water', announce: true })
+    const key = g.data.share_key as string
+    const names = ['ana', 'ben', 'cy', 'dee', 'eli']
+    for (const n of names) expect((await call('POST', `/api/e/${key}/join`, {}, await account(n))).ok).toBe(true)
+    let st = (await call('GET', '/api/state', undefined, owner)).data
+    expect(st.schedule[0].signups.filter((x: any) => x.status === 'pending')).toHaveLength(1)
+    const later = at + 864e5
+    const r = await op(owner, 'editScheduled', { session_id: g.data.id, title: 'New Year open play', scheduled_at: later, planned_end: later + 2 * 3_600_000, location: 'Ladgaron Gym', capacity: 8, court_count: 3, mode: 'competitive', format: 'open' })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    st = (await call('GET', '/api/state', undefined, owner)).data
+    expect(st.schedule[0]).toMatchObject({ title: 'New Year open play', scheduled_at: later, planned_end: later + 2 * 3_600_000, location: 'Ladgaron Gym', capacity: 8, competition_mode: 'competitive' })
+    expect(st.schedule[0].config.court_count).toBe(3)
+    // more room in a free game: Eli moves up by himself
+    expect(st.schedule[0].signups.every((x: any) => x.status === 'confirmed')).toBe(true)
+    // the announcement follows the new name and day
+    expect(st.announcements[0].title).toMatch(/^New Year open play · /)
+    const page = (await call('GET', `/api/e/${key}`)).data
+    expect(page).toMatchObject({ title: 'New Year open play', location: 'Ladgaron Gym', capacity: 8 })
+    expect((await op(owner, 'editScheduled', { session_id: g.data.id, scheduled_at: later, planned_end: later - 1 })).status).toBe(400)
+    // once it starts, it is changed from the live session instead
+    expect((await op(owner, 'startScheduled', { session_id: g.data.id })).ok).toBe(true)
+    expect((await op(owner, 'editScheduled', { session_id: g.data.id, scheduled_at: later })).error?.code).toBe('PH_CONFLICT')
+  })
 })

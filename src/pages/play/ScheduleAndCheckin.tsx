@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderSVG } from 'uqr'
-import { CalendarPlus, Check, Copy, Download, MapPin, Printer, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Tablet, Trash2, UserPlus, Users } from 'lucide-react'
+import { CalendarPlus, Check, Copy, Download, MapPin, Pencil, Printer, Pause, Play as PlayIcon, QrCode, RefreshCw, LogOut, Share2, Tablet, Trash2, UserPlus, Users } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { EventBadge, EventEditSheet, EventFieldsForm, ShareEventSheet, SignupsSheet, blankEvent, eventPayload } from './EventAdmin'
 import type { ClubState, PlayerRow, ScheduledGame } from '@/lib/model'
@@ -29,6 +29,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
   const [who, setWho] = useState<ScheduledGame | null>(null)
   const [signupsOf, setSignupsOf] = useState<string | null>(null)
   const [pageOf, setPageOf] = useState<string | null>(null)
+  const [editOf, setEditOf] = useState<string | null>(null)
   const [shareOf, setShareOf] = useState<string | null>(null)
   if (!admin && !s.schedule.length) return null
   const byIdG = (id: string | null) => (id ? s.schedule.find(g => g.id === id) ?? null : null)
@@ -87,16 +88,27 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                     <span className="shrink-0 text-xs font-semibold text-lime">See all</span>
                   </button>
                 )}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {g.event && !admin && <Link to={`/e/${g.event.share_key}`}><Button size="sm">See details and sign up</Button></Link>}
-                  {!g.event && member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
-                  {admin && g.event && <Button size="sm" onClick={() => setSignupsOf(g.id)}><Users size={14} />Sign-ups{(g.signups ?? []).some(x => x.status === 'pending') && <span className="tnum rounded-full bg-on-lime/15 px-1.5 text-[0.6875rem]">{(g.signups ?? []).filter(x => x.status === 'pending').length}</span>}</Button>}
-                  {admin && g.event && <Button size="sm" variant="secondary" onClick={() => setShareOf(g.id)}><Share2 size={14} />Share</Button>}
-                  {admin && !g.event && <Button size="sm" onClick={() => setPageOf(g.id)}><Users size={14} />Make sign-up page</Button>}
-                  {admin && !g.event && <Button size="sm" variant="secondary" onClick={() => setInviting(g)}><Share2 size={14} />Share</Button>}
-                  {admin && !s.live && <Button size="sm" variant="secondary" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
-                  {admin && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={14} />Cancel</Button>}
-                </div>
+                {!admin ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {g.event && <Link to={`/e/${g.event.share_key}`}><Button size="sm">See details and sign up</Button></Link>}
+                    {!g.event && member && <Button size="sm" variant={g.i_am_going ? 'secondary' : 'primary'} busy={busy === g.id} disabled={full && !g.i_am_going} onClick={() => rsvp(g)}>{g.i_am_going ? <><Check size={14} />Going</> : full ? 'Full' : "I'm going"}</Button>}
+                  </div>
+                ) : (
+                  // organizer buttons in two even rows, so nothing wraps on its own on a phone
+                  <div className="mt-3 space-y-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      {g.event
+                        ? <Button size="sm" className="w-full" onClick={() => setSignupsOf(g.id)}><Users size={14} />Sign-ups{(g.signups ?? []).some(x => x.status === 'pending') && <span className="tnum rounded-full bg-on-lime/15 px-1.5 text-[0.6875rem]">{(g.signups ?? []).filter(x => x.status === 'pending').length}</span>}</Button>
+                        : <Button size="sm" className="w-full" onClick={() => setPageOf(g.id)}><Users size={14} />Sign-up page</Button>}
+                      <Button size="sm" variant="secondary" className="w-full" onClick={() => setEditOf(g.id)}><Pencil size={14} />Edit</Button>
+                      <Button size="sm" variant="secondary" className="w-full" onClick={() => (g.event ? setShareOf(g.id) : setInviting(g))}><Share2 size={14} />Share</Button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!s.live && <Button size="sm" variant="secondary" className="flex-1" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
+                      <Button size="sm" variant="ghost" className={s.live ? 'ml-auto' : ''} aria-label={`Cancel ${g.title}`} onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={14} />Cancel game</Button>
+                    </div>
+                  </div>
+                )}
               </li>
             )
           })}
@@ -118,6 +130,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
       </Sheet>
       {adding && <ScheduleSheet onClose={() => setAdding(false)} s={s} />}
       {byIdG(signupsOf) && <SignupsSheet s={s} g={byIdG(signupsOf)!} onClose={() => setSignupsOf(null)} />}
+      {byIdG(editOf) && <ScheduleSheet s={s} edit={byIdG(editOf)!} onClose={() => setEditOf(null)} />}
       {byIdG(pageOf) && <EventEditSheet g={byIdG(pageOf)!} onClose={() => setPageOf(null)} />}
       {byIdG(shareOf) && <ShareEventSheet s={s} g={byIdG(shareOf)!} onClose={() => setShareOf(null)} onCopied={() => toast.show('Copied.')} />}
       {inviting && <InviteSheet s={s} game={inviting === 'club' ? null : inviting} onClose={() => setInviting(null)} />}
@@ -125,34 +138,45 @@ export function ScheduleSection({ s }: { s: ClubState }) {
   )
 }
 
-function ScheduleSheet({ onClose, s }: { onClose: () => void; s: ClubState }) {
+/** Schedule a new game, or with `edit`, change one already on the calendar (same form, filled in). */
+function ScheduleSheet({ onClose, s, edit }: { onClose: () => void; s: ClubState; edit?: ScheduledGame }) {
   const { run, pending } = useOp()
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(18, 0, 0, 0)
-  const [title, setTitle] = useState('Open play')
-  const [at, setAt] = useState(local(tomorrow))
-  const [hours, setHours] = useState('3')
-  const [location, setLocation] = useState(s.club.area ?? '')
-  const [spots, setSpots] = useState('')
-  const [courts, setCourts] = useState('2')
-  const [mode, setMode] = useState<CompetitionMode>('balanced')
-  const [format, setFormat] = useState<MatchFormat>('open')
-  const [ev, setEv] = useState(() => blankEvent())
+  const len = edit?.planned_end ? (edit.planned_end - edit.scheduled_at) / 3_600_000 : 3
+  const [title, setTitle] = useState(edit?.title ?? 'Open play')
+  const [at, setAt] = useState(local(edit ? new Date(edit.scheduled_at) : tomorrow))
+  const [hours, setHours] = useState(String(len))
+  const [location, setLocation] = useState(edit ? edit.location ?? '' : s.club.area ?? '')
+  const [spots, setSpots] = useState(edit?.capacity ? String(edit.capacity) : '')
+  const [courts, setCourts] = useState(String(edit?.config?.court_count ?? 2))
+  const [mode, setMode] = useState<CompetitionMode>(edit?.competition_mode ?? 'balanced')
+  const [format, setFormat] = useState<MatchFormat>(edit?.default_format ?? 'open')
+  const [ev, setEv] = useState(() => edit ? { ...blankEvent(edit.event), announce: !!s.announcements?.some(x => x.session_id === edit.id) } : blankEvent())
   const start = at ? new Date(at).getTime() : NaN
+  const hourChoices = ['1', '1.5', '2', '2.5', '3', '4', '5', '6']
+  if (!hourChoices.includes(hours)) hourChoices.push(hours)
+  const fields = () => ({
+    title: title.trim() || 'Open play', scheduled_at: start, planned_end: Number(hours) ? start + Number(hours) * 3_600_000 : null,
+    location: location.trim() || null, capacity: spots ? Number(spots) : null, court_count: Number(courts), mode, format,
+  })
   const save = async () => {
-    const r = await run('scheduleSession', {
-      title: title.trim() || 'Open play', scheduled_at: start, planned_end: Number(hours) ? start + Number(hours) * 3_600_000 : null,
-      location: location.trim() || null, capacity: spots ? Number(spots) : null, court_count: Number(courts), mode, format, ...eventPayload(ev),
-    }, { success: ev.announce && ev.details.trim() ? 'Game is on the calendar, and the note is in club news.' : 'Game is on the calendar. Share its sign-up page from the game card.' })
+    if (edit) {
+      if (!await run('editScheduled', { session_id: edit.id, ...fields() })) return
+      if (await run('saveEvent', { session_id: edit.id, ...eventPayload(ev) }, { success: 'Game updated. Players see the change on its page.' })) onClose()
+      return
+    }
+    const r = await run('scheduleSession', { ...fields(), ...eventPayload(ev) },
+      { success: ev.announce && ev.details.trim() ? 'Game is on the calendar, and the note is in club news.' : 'Game is on the calendar. Share its sign-up page from the game card.' })
     if (r) onClose()
   }
   return (
-    <Sheet open onClose={onClose} title="Schedule a game" footer={<Button className="flex-1" busy={pending} disabled={!Number.isFinite(start)} onClick={save}><CalendarPlus size={17} />Add to calendar</Button>}>
+    <Sheet open onClose={onClose} title={edit ? 'Edit game' : 'Schedule a game'} footer={<Button className="flex-1" busy={pending} disabled={!Number.isFinite(start)} onClick={save}>{edit ? <><Check size={17} />Save changes</> : <><CalendarPlus size={17} />Add to calendar</>}</Button>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={title} onChange={e => setTitle(e.target.value)} maxLength={80} /></Field>
         <div className="grid grid-cols-[1fr_110px] gap-2">
           <Field label="Date and start time"><Input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} /></Field>
-          <Field label="Hours"><Select value={hours} onChange={e => setHours(e.target.value)}>{['1', '1.5', '2', '2.5', '3', '4', '5', '6'].map(h => <option key={h}>{h}</option>)}</Select></Field>
+          <Field label="Hours"><Select value={hours} onChange={e => setHours(e.target.value)}>{hourChoices.map(h => <option key={h}>{h}</option>)}</Select></Field>
         </div>
         <Field label="Place" hint="Venue or courts. Optional."><Input value={location} onChange={e => setLocation(e.target.value)} maxLength={120} /></Field>
         <div className="grid grid-cols-2 gap-2">

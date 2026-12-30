@@ -10,7 +10,7 @@ import { clampRating, fixedPoints, type PointPart, type PointRules } from '../do
 import { applyPoint, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
 import { newSeed } from '../domain/rng'
-import { eventArgs, eventInsert, soft } from './events'
+import { eventArgs, eventInsert, promote, soft } from './events'
 import type { DB, Stmt } from './db'
 import {
   FORMATS, GENDERS, MODES, ROLES, bool, cleanName, err, idArg, int, nameKey, newAccessCode, newCheckinKey, newId, newToken, normalizeCode, oneOf,
@@ -119,7 +119,7 @@ export function sessionCfg(club: { settings: string }, s: { config: string }): M
 const RANK_SAFE = new Set(['recordScore', 'setServe', 'checkIn', 'checkOut', 'setResting', 'setStandby', 'setCourtAvailable', 'assignMatch',
   'generateProposal', 'manualProposal', 'setPair', 'submitScore', 'rejectScore', 'setTarget', 'postAnnouncement', 'updateAnnouncement',
   'createAccessCode', 'revokeAccessCode', 'checkinLink', 'clubCheckinLink', 'inviteLink', 'renameCourt', 'addCourt', 'removePlayerPhoto',
-  'setDuprId', 'saveEvent', 'decideSignup', 'checkInSignups', 'joinEvent', 'cancelEvent', 'scheduleSession', 'cancelScheduled',
+  'setDuprId', 'saveEvent', 'editScheduled', 'decideSignup', 'checkInSignups', 'joinEvent', 'cancelEvent', 'scheduleSession', 'cancelScheduled',
   'startScheduled', 'createSession', 'cancelMatch'])
 export async function mutate<R>(ctx: Ctx, op: string, reqId: string | null, fn: (club: ClubRow) => Promise<Plan<R>>): Promise<R> {
   const db = ctx.db
@@ -651,6 +651,35 @@ export async function scheduleSession(ctx: Ctx, a: Record<string, unknown>) {
         audit(ctx, 'session.schedule', id, { title, scheduled_at: at, location, capacity, fee: ev.fee })],
       result: { id, share_key: key },
     }
+  })
+}
+
+/** Change a game on the calendar before it starts: name, time, place, spots, courts and how teams are made. */
+export async function editScheduled(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'admin')
+  const id = idArg(a.session_id, 'Game'), now = ctx.now()
+  const title = str(a.title ?? 'Open play', 'Title', 1, 80), at = when(a.scheduled_at, 'Start time', now)
+  const end = a.planned_end == null || a.planned_end === '' ? null : when(a.planned_end, 'End time', now)
+  if (end != null && end <= at) throw err('PH_INVALID', 'The end time must be after the start time.')
+  const location = optStr(a.location, 'Place', 120)
+  const capacity = a.capacity == null || a.capacity === '' ? null : int(a.capacity, 'Spots', 4, 300)
+  const courtCount = int(a.court_count ?? 2, 'Courts', 1, 12)
+  const mode = oneOf(a.mode ?? 'balanced', 'Mode', MODES), format = oneOf(a.format ?? 'open', 'Format', FORMATS)
+  return mutate(ctx, 'editScheduled', null, async club => {
+    const s = await row<SessionRow & { capacity: number | null; scheduled_at: number | null; location: string | null }>(ctx.db, 'SELECT * FROM sessions WHERE id = ? AND club_id = ?', id, club.id)
+    if (!s) throw err('PH_NOT_FOUND', 'Game not found.')
+    if (s.state !== 'draft') throw err('PH_CONFLICT', 'This game already started. Change it from the live session instead.')
+    const config = { ...parse<Record<string, unknown>>(s.config, {}), court_count: courtCount }
+    const stmts: Stmt[] = [st(ctx.db, 'UPDATE sessions SET title = ?, scheduled_at = ?, starts_at = ?, planned_end = ?, location = ?, capacity = ?, competition_mode = ?, default_format = ?, config = ? WHERE id = ?',
+      title, at, at, end, location, capacity, mode, format, JSON.stringify(config), id)]
+    // a free game with more room lets waiting players move up by themselves
+    const ev = await soft(row<{ fee: number; details: string | null; share_key: string }>(ctx.db, 'SELECT fee, details, share_key FROM game_events WHERE session_id = ?', id), null)
+    const more = capacity == null ? s.capacity != null : s.capacity != null && capacity > s.capacity
+    if (ev && !ev.fee && more) stmts.push(...await promote(ctx, club, { session_id: id, capacity, title }, ''))
+    // its announcement in club news names the day, so it follows the new name and time
+    if (ev && newsOf(club).some(x => x.session_id === id)) stmts.push(eventNewsStmt(ctx, club, id, { title, at, details: ev.details, key: ev.share_key }))
+    stmts.push(audit(ctx, 'session.edit', id, { title, scheduled_at: at, location, capacity, courts: courtCount }))
+    return { stmts, result: { id } }
   })
 }
 
@@ -1685,7 +1714,7 @@ export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
   createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
-  scheduleSession, cancelScheduled, startScheduled, setStandby, checkinLink, clubCheckinLink, inviteLink, decideJoin, removeMember, restoreMember,
+  scheduleSession, editScheduled, cancelScheduled, startScheduled, setStandby, checkinLink, clubCheckinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting, setPair, setTarget, setDuprId,
   generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, undoFinish, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
