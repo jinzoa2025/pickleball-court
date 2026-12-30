@@ -96,7 +96,7 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                 ) : (
                   // organizer buttons in two even rows, so nothing wraps on its own on a phone
                   <div className="mt-3 space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 [&>button]:whitespace-nowrap">
                       {g.event
                         ? <Button size="sm" className="w-full" onClick={() => setSignupsOf(g.id)}><Users size={14} />Sign-ups{(g.signups ?? []).some(x => x.status === 'pending') && <span className="tnum rounded-full bg-on-lime/15 px-1.5 text-[0.6875rem]">{(g.signups ?? []).filter(x => x.status === 'pending').length}</span>}</Button>
                         : <Button size="sm" className="w-full" onClick={() => setPageOf(g.id)}><Users size={14} />Sign-up page</Button>}
