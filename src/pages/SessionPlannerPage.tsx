@@ -76,7 +76,7 @@ function Planner({ s }: { s: ClubState }) {
   }
   const shown = (t: Target, computed: string) => (draft?.t === t ? draft.text : p.problem ? '' : computed)
   const solveOptions: { value: SolveFor; label: string }[] = [
-    { value: 'gameMinutes', label: 'Game min' }, { value: 'people', label: 'People' }, { value: 'hours', label: 'Hours' }, { value: 'courts', label: 'Courts' },
+    { value: 'gameMinutes', label: 'Minutes' }, { value: 'people', label: 'People' }, { value: 'hours', label: 'Hours' }, { value: 'courts', label: 'Courts' },
   ]
 
   // the headcount above always gets its own row, so it can be compared with the others
@@ -111,7 +111,7 @@ function Planner({ s }: { s: ClubState }) {
           </div>
         </div>
         <div className="mt-2 flex items-center gap-2">
-          <span className="shrink-0 text-xs text-sub">To hit a target, change</span>
+          <span className="shrink-0 text-xs leading-tight text-sub">Type a target,<br />it changes</span>
           <div className="min-w-0 flex-1"><Segmented label="To hit a target, change" value={by} onChange={x => { setBy(x); setNote(null) }} options={solveOptions} /></div>
         </div>
         {(note || p.problem) && <p className="mt-1.5 text-xs text-err">{note || p.problem}</p>}
