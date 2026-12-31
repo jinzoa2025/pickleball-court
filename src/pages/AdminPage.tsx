@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Archive, Check, CheckSquare, ChevronRight, Combine, Globe, LogIn, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
+import { Archive, Calculator, Check, CheckSquare, ChevronRight, Combine, Globe, LogIn, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
 import { useMe, useMember } from '@/lib/member'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import type { ClubMember, PlayerRow } from '@/lib/model'
@@ -41,6 +41,7 @@ export function AdminPage() {
         ))}
       </div>
       <SiteAdminLink owner={auth.role === 'owner'} />
+      <PlannerLink />
       <JoinRequests s={s} />
       <AppMembers members={s.members} />
       <Roster players={s.players} />
@@ -260,6 +261,17 @@ function Roster({ players }: { players: PlayerRow[] }) {
 }
 
 /** The site owner reaches Site admin from here too. A club owner on a device with no account signed in sees the way in. */
+/** Opens the session planner: games and waiting time before a session. */
+function PlannerLink() {
+  return (
+    <Link to="/admin/planner" className="card mt-4 flex items-center gap-3 p-3.5 transition hover:border-ink/40">
+      <span className="flex size-10 items-center justify-center rounded-[var(--radius-card)] bg-lime text-on-lime"><Calculator size={20} aria-hidden /></span>
+      <span className="min-w-0 flex-1"><span className="block font-semibold">Session planner</span><span className="block text-sm text-sub">Games per person and waiting time for a headcount</span></span>
+      <ChevronRight size={18} className="text-mute" aria-hidden />
+    </Link>
+  )
+}
+
 function SiteAdminLink({ owner }: { owner: boolean }) {
   const { member } = useMember()
   const me = useMe()
