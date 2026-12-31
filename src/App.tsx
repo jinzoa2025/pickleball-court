@@ -27,6 +27,7 @@ const TournamentsPage = lazyRetry(() => import('@/pages/tournament/TournamentsPa
 const TournamentPage = lazyRetry(() => import('@/pages/tournament/TournamentsPage').then(m => ({ default: m.TournamentPage })))
 const KioskPage = lazyRetry(() => import('@/pages/KioskPage').then(m => ({ default: m.KioskPage })))
 const SettingsPage = lazyRetry(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
+const SessionPlannerPage = lazyRetry(() => import('@/pages/SessionPlannerPage').then(m => ({ default: m.SessionPlannerPage })))
 
 export function App() {
   const { auth } = useAuth()
@@ -56,6 +57,7 @@ export function App() {
             <Route path="/players/:id" element={<PlayerProfile />} />
             <Route path="/rankings" element={<RankingsPage />} />
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/planner" element={<SessionPlannerPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/tournaments" element={<TournamentsPage />} />
