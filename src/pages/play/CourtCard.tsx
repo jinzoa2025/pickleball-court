@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Ban, Check, Goal, Hourglass, Minus, MoreHorizontal, Plus, Power, Repeat2, Send, ShieldCheck, Undo2, UserRoundCog, X } from 'lucide-react'
-import { applyPoint, isGameComplete, scoreStatus } from '@/domain/scoring'
+import { ArrowLeftRight, Ban, Check, Goal, Hourglass, Keyboard, Minus, MoreHorizontal, Plus, Power, Repeat2, Send, ShieldCheck, Shuffle, SlidersHorizontal, Undo2, UserRoundCog, X } from 'lucide-react'
+import { applyPoint, finalScoreCheck, isGameComplete, scoreStatus } from '@/domain/scoring'
 import { scoreCall, serveLost, serveOf, type Serve } from '@/domain/serve'
-import { FORMAT_LABEL } from '@/domain/types'
+import { FORMAT_LABEL, type Settings } from '@/domain/types'
+import { ruleLabel, type CourtRule } from '@/domain/courtRules'
 import type { ClubState, MatchRow, PlayerRow, ScoreClaim, SessionCourtRow } from '@/lib/model'
 import { useOp } from '@/lib/session'
 import { minutes } from '@/lib/format'
@@ -11,6 +12,7 @@ import { Avatar, Button, Field, IconButton, Input, Segmented, Sheet } from '@/co
 import { PickleBall } from '@/components/PickleBall'
 import { confetti } from '@/components/Confetti'
 import { TargetSheet } from './TargetSheet'
+import { CourtRuleSheet } from './CourtRuleSheet'
 
 interface Props {
   court: SessionCourtRow; match: MatchRow | null; teams: { A: PlayerRow[]; B: PlayerRow[] }
@@ -26,12 +28,21 @@ interface Props {
   /** the session's "play to" for new games */
   sessionTarget?: number
   sessionId?: string
+  /** this court's rule for the session, if it has one */
+  rule?: CourtRule | null
+  /** club settings, for the level band in the rule picker */
+  settings?: Partial<Settings>
+  /** draw the next four for this court, by its rule */
+  onDrawHere?: () => void
+  drawing?: boolean
+  /** why the teams drawn now can't start here */
+  placeBlock?: string | null
 }
 
 type Step = { k: 'pt'; team: 'A' | 'B'; delta: 1 | -1 } | { k: 'lost' }
 type Reply = { score_a: number; score_b: number; version: number; status: MatchRow['status']; serve?: Serve }
 
-export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHere, placing, serveSaved, waitingPlayers = [], myTeam = null, claim, sessionTarget, sessionId }: Props) {
+export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHere, placing, serveSaved, waitingPlayers = [], myTeam = null, claim, sessionTarget, sessionId, rule = null, settings = {}, onDrawHere, drawing, placeBlock }: Props) {
   // scorers keep score on every court; a player keeps score on their own game when the club allows it
   const canScore = staff || !!myTeam
   const { run } = useOp()
@@ -43,6 +54,8 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
   const [reason, setReason] = useState('')
   const [swap, setSwap] = useState<{ out?: PlayerRow } | null>(null)
   const [targetOpen, setTargetOpen] = useState(false)
+  const [ruleOpen, setRuleOpen] = useState(false)
+  const [typing, setTyping] = useState(false)
   const off = !court.available
   // a short glow when a new match lands on this court; scroll to it when this device started it
   const [arrive, setArrive] = useState(0)
@@ -151,6 +164,13 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
         ) : <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-sub">{off ? 'Closed' : 'Open'}</span>}
         {(staff || (canScore && !!match)) && <IconButton label={`${court.name} options`} className="-mr-2 size-9" onClick={() => setMenu(true)}><MoreHorizontal size={18} /></IconButton>}
       </header>
+      {rule && (
+        <div className="flex items-center gap-1.5 border-b border-line bg-lime/5 px-3 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-lime sm:px-3.5">
+          <SlidersHorizontal size={12} aria-hidden />
+          {staff ? <button type="button" onClick={() => setRuleOpen(true)} className="-my-1 truncate py-1 underline decoration-dotted underline-offset-2" aria-label={`Court rule: ${ruleLabel(rule)}. Change`}>{ruleLabel(rule)}</button>
+            : <span className="truncate">{ruleLabel(rule)}</span>}
+        </div>
+      )}
 
       {match ? (
         <div className="p-2.5 sm:p-3">
@@ -210,6 +230,7 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
             <p className={`flex-1 text-[0.8125rem] ${done ? 'font-semibold text-lime' : 'text-sub'}`}>
               {scoreStatus(sa, sb, match.target_points)}</p>
             {staff && done && <Button size="sm" busy={busy === 'save' || saving} onClick={finish}><Check size={16} />Save result</Button>}
+            {staff && !done && !sent && <Button size="sm" variant="ghost" className="whitespace-nowrap" disabled={saving} onClick={() => setTyping(true)}><Keyboard size={15} />Type score</Button>}
             {!staff && myTeam && done && !sent && <Button size="sm" busy={busy === 'submitScore' || saving} onClick={() => claimOp('submitScore', `Score sent. Team ${other(myTeam)} confirms it.`)}><Send size={15} />Send score</Button>}
           </div>
           {sent && (!myTeam || staff ? (
@@ -236,7 +257,13 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
             <div className="absolute inset-y-0 left-1/2 w-px bg-line" /><div className="absolute inset-x-0 top-1/2 h-px bg-line" />
           </div>
           <p className="text-sm text-sub">{off ? 'This court is closed for now.' : 'Waiting for the next match.'}</p>
-          {onPlaceHere && !off && <Button size="sm" busy={placing} onClick={onPlaceHere}>Put next match here</Button>}
+          {!off && (onPlaceHere || onDrawHere) && (
+            <div className="flex flex-wrap justify-center gap-2">
+              {onPlaceHere && !placeBlock && <Button size="sm" busy={placing} onClick={onPlaceHere}>Put next match here</Button>}
+              {onDrawHere && rule && <Button size="sm" variant={onPlaceHere && !placeBlock ? 'secondary' : 'primary'} busy={drawing} onClick={onDrawHere}><Shuffle size={15} />Draw for {court.name}</Button>}
+            </div>
+          )}
+          {!off && staff && !rule && !match && <button type="button" onClick={() => setRuleOpen(true)} className="text-xs text-sub underline decoration-dotted underline-offset-2">Set a rule for this court</button>}
         </div>
       )}
 
@@ -247,6 +274,8 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
           }} />}
           {staff && match && <Button variant="secondary" className="w-full" onClick={() => { setMenu(false); setTargetOpen(true) }}><Goal size={17} />Change play to ({match.target_points})</Button>}
           {staff && match && sa === 0 && sb === 0 && <Button variant="secondary" className="w-full" onClick={() => { setMenu(false); setSwap({}) }}><UserRoundCog size={17} />Change players</Button>}
+          {staff && match && !done && <Button variant="secondary" className="w-full" onClick={() => { setMenu(false); setTyping(true) }}><Keyboard size={17} />Type the final score</Button>}
+          {staff && <Button variant="secondary" className="w-full" onClick={() => { setMenu(false); setRuleOpen(true) }}><SlidersHorizontal size={17} />{rule ? `Court rule: ${ruleLabel(rule)}` : 'Set a court rule (beginners, women’s…)'}</Button>}
           {staff && match && <Button variant="danger" className="w-full" onClick={() => { setMenu(false); setCancel(true) }}><Ban size={17} />Cancel this match</Button>}
           {staff && !match && (
             <Button variant="secondary" className="w-full" onClick={async () => { setMenu(false); await run('setCourtAvailable', { session_court_id: court.id, available: !court.available }, { success: court.available ? `${court.name} closed.` : `${court.name} open.` }) }}>
@@ -286,6 +315,9 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
       {staff && match && <TargetSheet open={targetOpen} onClose={() => setTargetOpen(false)} sessionId={sessionId ?? match.session_id} sessionTarget={sessionTarget ?? match.target_points}
         game={{ id: match.id, court: court.name, target: match.target_points, score_a: sa, score_b: sb }} />}
 
+      {staff && <CourtRuleSheet open={ruleOpen} onClose={() => setRuleOpen(false)} courtId={court.id} courtName={court.name} current={rule} waitingPlayers={waitingPlayers} settings={settings} />}
+      {staff && match && typing && <ScoreEntrySheet onClose={() => setTyping(false)} courtName={court.name} matchId={match.id} version={match.version} target={match.target_points} teams={teams} now={{ a: sa, b: sb }} />}
+
       <Sheet open={cancel} onClose={() => setCancel(false)} title="Cancel match"
         footer={<><Button variant="ghost" className="flex-1" onClick={() => setCancel(false)}>Keep playing</Button>
           <Button variant="danger" className="flex-1" busy={busy === 'cancel'} disabled={reason.trim().length < 3}
@@ -320,5 +352,45 @@ function ServeChooser({ serve, teams, busy, onSet }: { serve: Serve; teams: { A:
       </div>
       <button type="button" disabled={busy} onClick={() => onSet({ action: 'off' })} className="mt-2 text-xs text-sub underline disabled:opacity-50">Don't track serve (rally scoring)</button>
     </div>
+  )
+}
+
+/** No scorer on the court: type the final score the players report, and save the result in one tap. */
+function ScoreEntrySheet({ onClose, courtName, matchId, version, target, teams, now }: {
+  onClose: () => void; courtName: string; matchId: string; version: number; target: number; teams: { A: PlayerRow[]; B: PlayerRow[] }; now: { a: number; b: number }
+}) {
+  const { run, pendingName } = useOp()
+  const [a, setA] = useState(now.a || now.b ? String(now.a) : '')
+  const [b, setB] = useState(now.a || now.b ? String(now.b) : '')
+  const na = Number(a), nb = Number(b)
+  const filled = a.trim() !== '' && b.trim() !== ''
+  const check = filled ? finalScoreCheck(na, nb, target) : null
+  const names = (t: 'A' | 'B') => teams[t].map(p => p.display_name.split(' ')[0]).join(' & ')
+  const save = async () => {
+    const ok = await run('enterScore', { match_id: matchId, expected_version: version, score_a: na, score_b: nb }, { success: `${courtName} result saved, ${Math.max(na, nb)}–${Math.min(na, nb)}.` })
+    if (ok) onClose()
+  }
+  return (
+    <Sheet open onClose={onClose} title={`${courtName} final score`}
+      footer={<><Button variant="ghost" className="flex-1" onClick={onClose}>Cancel</Button>
+        <Button className="flex-1" disabled={!check?.ok} busy={pendingName === 'enterScore'} onClick={save}><Check size={16} />Save result</Button></>}>
+      <div className="space-y-3 text-sm">
+        <p className="text-sub">Type the score the players report. Game to {target}, win by 2.</p>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+          {(['A', 'B'] as const).map((t, i) => (
+            <label key={t} className={`block rounded-[var(--radius-btn)] border p-2 ${t === 'A' ? 'border-team-a-line bg-team-a/70' : 'border-team-b-line bg-team-b/70'}`} style={{ order: i * 2 }}>
+              <span className={`block text-[0.625rem] font-bold uppercase tracking-[.14em] ${t === 'A' ? 'text-team-a-ink' : 'text-team-b-ink'}`}>Team {t}</span>
+              <span className="block truncate text-xs text-sub">{names(t)}</span>
+              <Input inputMode="numeric" pattern="[0-9]*" maxLength={2} aria-label={`Team ${t} score`} value={t === 'A' ? a : b} autoFocus={t === 'A'}
+                onChange={e => (t === 'A' ? setA : setB)(e.target.value.replace(/[^0-9]/g, ''))} className="display tnum mt-1 h-14 text-center text-[2rem]" />
+            </label>
+          ))}
+          <div className="display pb-4 text-mute" style={{ order: 1 }}>–</div>
+        </div>
+        {check && (check.ok
+          ? <p className="font-semibold text-lime">Team {na > nb ? 'A' : 'B'} wins {Math.max(na, nb)}–{Math.min(na, nb)}.</p>
+          : <p className="text-warn">{check.reason}</p>)}
+      </div>
+    </Sheet>
   )
 }

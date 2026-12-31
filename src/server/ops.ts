@@ -7,9 +7,10 @@
 import { DEFAULT_SETTINGS, FORMAT_LABEL, LEVELS, levelRating, type CompetitionMode, type Gender, type MatchFormat, type Role, type Settings, type Team } from '../domain/types'
 import { bypassedIds, formatFits, pairMap, priorityOrder, propose, redrawQuartet, type HistoryMatch, type LastResult, type MatchConfig, type QueueCandidate } from '../domain/matchmaking'
 import { clampRating, fixedPoints, type PointPart, type PointRules } from '../domain/elo'
-import { applyPoint, isGameComplete } from '../domain/scoring'
+import { applyPoint, finalScoreCheck, isGameComplete } from '../domain/scoring'
 import { serveLost, serveOf, setServer, type Serve, type Teams } from '../domain/serve'
 import { newSeed } from '../domain/rng'
+import { cannotStart, cleanRule, courtRules, fitsBand, hasBand, ruleLabel, type CourtRule, type DrawnFor } from '../domain/courtRules'
 import { eventArgs, eventInsert, promote, soft } from './events'
 import type { DB, Stmt } from './db'
 import {
@@ -116,7 +117,7 @@ export function sessionCfg(club: { settings: string }, s: { config: string }): M
 
 // ---- the write loop ---------------------------------------------------------
 /** Actions that never change a finished ranked game, so saved star ranks stay good. Anything else, known or new, resets them. */
-const RANK_SAFE = new Set(['recordScore', 'setServe', 'checkIn', 'checkOut', 'setResting', 'setStandby', 'setCourtAvailable', 'assignMatch',
+const RANK_SAFE = new Set(['recordScore', 'setServe', 'checkIn', 'checkOut', 'setResting', 'setStandby', 'setCourtAvailable', 'setCourtRule', 'assignMatch',
   'generateProposal', 'manualProposal', 'setPair', 'submitScore', 'rejectScore', 'setTarget', 'postAnnouncement', 'updateAnnouncement',
   'createAccessCode', 'revokeAccessCode', 'checkinLink', 'clubCheckinLink', 'inviteLink', 'renameCourt', 'addCourt', 'removePlayerPhoto',
   'setDuprId', 'saveEvent', 'editScheduled', 'decideSignup', 'checkInSignups', 'joinEvent', 'cancelEvent', 'scheduleSession', 'cancelScheduled',
@@ -984,6 +985,31 @@ export async function setCourtAvailable(ctx: Ctx, a: Record<string, unknown>) {
   })
 }
 
+/** Court rule: pin a court to one kind of game for this session (a format, a level band, or both). Kept in the session config.
+ *  With no format and no level, the court's rule is taken off. */
+export async function setCourtRule(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.session_court_id, 'Court')
+  if (a.format != null) oneOf(a.format, 'Format', FORMATS)
+  if (a.min != null) oneOf(a.min, 'Level', LEVELS)
+  if (a.max != null) oneOf(a.max, 'Level', LEVELS)
+  const rule = cleanRule({ format: a.format, min: a.min, max: a.max })
+  return mutate(ctx, 'setCourtRule', requestId(a.request_id), async () => {
+    const sc = await row<{ session_id: string; name: string }>(ctx.db, 'SELECT sc.session_id, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.id = ? AND sc.club_id = ?', id, ctx.clubId)
+    if (!sc) throw err('PH_NOT_FOUND', 'Court not found.')
+    const s = await getSession(ctx, sc.session_id)
+    const cfg = parse<Record<string, unknown>>(s.config, {})
+    const rules: Record<string, CourtRule> = Object.fromEntries(courtRules(cfg))
+    if (rule) rules[id] = rule; else delete rules[id]
+    return {
+      stmts: [st(ctx.db, 'UPDATE sessions SET config = ? WHERE id = ?', JSON.stringify({ ...cfg, court_rules: rules }), s.id),
+        st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", s.id), ...bumpQueue(ctx, s.id),
+        audit(ctx, rule ? 'court.rule' : 'court.rule_off', id, { court: sc.name, rule: rule ? ruleLabel(rule) : null })],
+      result: { id, rule },
+    }
+  })
+}
+
 export async function renameCourt(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'scorer')
   const id = idArg(a.court_id, 'Court'), name = str(a.name, 'Court name', 1, 30)
@@ -1215,44 +1241,95 @@ function buildExplanation(res: Extract<ReturnType<typeof propose>, { ok: true }>
   }
 }
 
+/**
+ * Draw the next four. With court rules in the session, the draw is made for a court: the one asked for, or else
+ * the free court whose own draw takes the player who has waited longest (a court with a rule wins a tie, then
+ * court order). A court's rule sets the format and keeps the draw to players in its level band.
+ */
 export async function generateProposal(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'scorer')
   const sid = idArg(a.session_id, 'Session')
   const reshuffle = a.reshuffle === true
+  const asked = a.session_court_id == null ? null : idArg(a.session_court_id, 'Court')
   return mutate(ctx, 'generateProposal', requestId(a.request_id), async club => {
     const s = await getSession(ctx, sid)
     notOnStandby(s)
     const cfg = sessionCfg(club, s)
-    const format = a.format == null ? s.default_format : oneOf(a.format, 'Format', FORMATS)
+    const settings = clubSettings(club)
+    const rules = courtRules(parse(s.config, {}))
+    const pickedFormat = a.format == null ? s.default_format : oneOf(a.format, 'Format', FORMATS)
     const seed = a.seed == null ? newSeed() : int(a.seed, 'Seed', 0, 2 ** 31 - 1)
     const q = await queueRows(ctx, sid)
     const cands = q.filter(x => x.state === 'waiting').map(toCand)
+    const recent = (n: number) => rows<{ team_a: string; team_b: string; explanation: string }>(ctx.db, "SELECT team_a, team_b, explanation FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT ?", sid, ctx.now() - 30 * 60_000, n)
+    const lastShown = (reshuffle || a.redraw === true) ? await recent(3) : []
     let avoid: { team_a: string[]; team_b: string[] }[] | null = null
-    if (reshuffle) {
-      // the two splits shown last, so three presses show all three ways to pair four players
-      const last = await rows<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 2", sid, ctx.now() - 30 * 60_000)
-      avoid = last.map(l => ({ team_a: JSON.parse(l.team_a), team_b: JSON.parse(l.team_b) }))
+    // the two splits shown last, so three presses show all three ways to pair four players
+    if (reshuffle) avoid = lastShown.slice(0, 2).map(l => ({ team_a: JSON.parse(l.team_a), team_b: JSON.parse(l.team_b) }))
+
+    // Which courts to draw for. No rules in this session: one plain draw, as always.
+    const courts = await rows<{ id: string; name: string; busy: number }>(ctx.db,
+      `SELECT sc.id, c.name, EXISTS (SELECT 1 FROM matches m WHERE m.session_court_id = sc.id AND m.status IN ('assigned', 'in_progress')) busy
+         FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.session_id = ? AND sc.available = 1 ORDER BY sc.display_order`, sid)
+    const sameCourt = (reshuffle || a.redraw === true) && !asked ? parse<DrawnFor>(lastShown[0]?.explanation ?? '{}', {}).court_id ?? null : null
+    const want = asked ?? sameCourt
+    let targets: ({ id: string; name: string } | null)[]
+    if (want) {
+      const c = courts.find(x => x.id === want)
+      if (!c) throw err(asked ? 'PH_NOT_FOUND' : 'PH_STALE', asked ? 'That court is closed or not in this session.' : 'That court is closed now. Draw again.')
+      targets = [c]
+    } else if (!rules.size) targets = [null]
+    else {
+      const free = courts.filter(c => !c.busy)
+      targets = free.length ? free : courts
+      if (!targets.length) targets = [null]
     }
-    // Re-draw names: a different four, chosen only among the players who share the same place in line
-    let players = cands
-    let redrawn = false
-    if (a.redraw === true) {
-      const last = await rows<{ team_a: string; team_b: string }>(ctx.db, "SELECT team_a, team_b FROM match_proposals WHERE session_id = ? AND status IN ('open', 'superseded', 'stale') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 3", sid, ctx.now() - 30 * 60_000)
-      const r = redrawQuartet(cands, format, cfg.max_bypasses, seed, last.map(l => [...JSON.parse(l.team_a), ...JSON.parse(l.team_b)]), pairMap(cfg.pairs))
-      if (!r) throw err('PH_UNAVAILABLE', 'These 4 are next in line, and nobody else has waited as long. To pick other people, use Change players.')
-      players = cands.filter(c => r.ids.includes(c.id))
-      redrawn = true
+
+    const results = cfg.winners && a.mix !== true && a.redraw !== true ? await lastResults(ctx, sid) : null
+    const moreComing = results ? !!await row(ctx.db, "SELECT 1 FROM matches WHERE session_id = ? AND status IN ('assigned', 'in_progress')", sid) : false
+    const history = await recentHistory(ctx)
+    const order = new Map(priorityOrder(cands, cfg.max_bypasses).map((c, i) => [c.id, i]))
+    type Try = { court: { id: string; name: string } | null; rule: CourtRule | null; format: MatchFormat; pool: QueueCandidate[]; res: Extract<ReturnType<typeof propose>, { ok: true }>; redrawn: boolean }
+    const tries: Try[] = []
+    const misses: { label: string; reason: string; wait: boolean }[] = []
+    for (const court of targets) {
+      const rule = court ? rules.get(court.id) ?? null : null
+      const format = rule?.format ?? pickedFormat
+      const pool = hasBand(rule) ? cands.filter(c => fitsBand(rule, settings, c.rating)) : cands
+      const label = court && rule ? `${court.name} (${ruleLabel(rule)})` : court?.name ?? ''
+      const fits = hasBand(rule) ? ` ${pool.length} of ${cands.length} waiting ${pool.length === 1 ? 'fits' : 'fit'} this court.` : ''
+      // Re-draw names: a different four, chosen only among the players who share the same place in line
+      let players = pool
+      let redrawn = false
+      if (a.redraw === true) {
+        const r = redrawQuartet(pool, format, cfg.max_bypasses, seed, lastShown.map(l => [...JSON.parse(l.team_a), ...JSON.parse(l.team_b)]), pairMap(cfg.pairs))
+        if (!r) { misses.push({ label, reason: 'These 4 are next in line, and nobody else has waited as long. To pick other people, use Change players.', wait: false }); continue }
+        players = pool.filter(c => r.ids.includes(c.id))
+        redrawn = true
+      }
+      // Winners vs winners, unless names are drawn again or the organizer mixes this one draw
+      const found = propose({ players, format, mode: s.competition_mode, cfg, history, seed, avoid, results: redrawn ? null : results, moreComing })
+      if (!found.ok) { misses.push({ label, reason: found.reason + fits, wait: !!found.wait }); continue }
+      tries.push({ court, rule, format, pool, res: found, redrawn })
     }
-    // Winners vs winners, unless names are drawn again or the organizer mixes this one draw
-    const wvw = !!cfg.winners && !redrawn && a.mix !== true
-    const results = wvw ? await lastResults(ctx, sid) : null
-    const moreComing = wvw ? !!await row(ctx.db, "SELECT 1 FROM matches WHERE session_id = ? AND status IN ('assigned', 'in_progress')", sid) : false
-    const found = propose({ players, format, mode: s.competition_mode, cfg, history: await recentHistory(ctx), seed, avoid, results, moreComing })
-    if (!found.ok) throw err(found.wait ? 'PH_WAITING' : 'PH_UNAVAILABLE', found.reason)
-    const res = redrawn ? { ...found, rule: 'names drawn again among players with the same place in line' } : found
+    if (!tries.length) {
+      const one = misses.length === 1
+      const reason = one ? (misses[0].label ? `${misses[0].label}: ${misses[0].reason}` : misses[0].reason)
+        : `No free court can take a game yet. ${misses.map(m => `${m.label}: ${m.reason}`).join(' ')}`
+      throw err(misses.every(m => m.wait) ? 'PH_WAITING' : 'PH_UNAVAILABLE', reason)
+    }
+    // the court whose four take the longest waiter; a court with a rule first, then court order
+    const front = (t: Try) => Math.min(...t.res.quartet.map(id => order.get(id) ?? 1e9))
+    const pick = tries.reduce((b, t) => (front(t) < front(b) || (front(t) === front(b) && !!t.rule && !b.rule) ? t : b))
+    const { format, pool } = pick
+    const res = pick.redrawn ? { ...pick.res, rule: 'names drawn again among players with the same place in line' } : pick.res
     const now = ctx.now()
-    const bypassed = bypassedIds(cands, res.quartet, format, cfg.max_bypasses)
-    const explanation = buildExplanation(res, cands, s.competition_mode, format, seed, cfg, bypassed, now)
+    const bypassed = bypassedIds(pool, res.quartet, format, cfg.max_bypasses)
+    const explanation = {
+      ...buildExplanation(pick.court && pick.rule ? { ...res, rule: `for ${pick.court.name} (${ruleLabel(pick.rule)}), ${res.rule}` } : res, pool, s.competition_mode, format, seed, cfg, bypassed, now),
+      ...(pick.court ? { court_id: pick.court.id, court_name: pick.court.name } : {}),
+      ...(hasBand(pick.rule) ? { court_band: { min: pick.rule!.min, max: pick.rule!.max } } : {}),
+    }
     const id = newId()
     const proposal = { id, session_id: sid, format, mode: s.competition_mode, team_a: res.chosen.team_a, team_b: res.chosen.team_b, seed, explanation,
       algorithm_version: ALGORITHM_VERSION, eligibility_revision: s.queue_revision, override_reason: null, status: 'open', created_at: now, expires_at: now + 15 * 60_000 }
@@ -1314,7 +1391,7 @@ export async function assignMatch(ctx: Ctx, a: Record<string, unknown>) {
     const s = await getSession(ctx, p.session_id)
     notOnStandby(s)
     const cfg = sessionCfg(club, s)
-    const sc = await row<{ available: number }>(ctx.db, 'SELECT available FROM session_courts WHERE id = ? AND session_id = ?', scId, s.id)
+    const sc = await row<{ available: number; name: string }>(ctx.db, 'SELECT sc.available, c.name FROM session_courts sc JOIN courts c ON c.id = sc.court_id WHERE sc.id = ? AND sc.session_id = ?', scId, s.id)
     if (!sc) throw err('PH_NOT_FOUND', 'Court not found in this session.')
     if (!sc.available) throw err('PH_CONFLICT', 'That court is closed.')
     if (await row(ctx.db, "SELECT 1 FROM matches WHERE session_court_id = ? AND status IN ('assigned', 'in_progress')", scId)) throw err('PH_CONFLICT', 'That court already has a match.')
@@ -1323,8 +1400,14 @@ export async function assignMatch(ctx: Ctx, a: Record<string, unknown>) {
     const by = new Map(q.map(x => [x.player_id, x]))
     if (ids.some(i => by.get(i)?.state !== 'waiting')) throw err('PH_STALE', 'Someone in these teams is no longer waiting. Draw again.')
     if (!formatFits(p.format, ta.map(i => by.get(i)!.gender), tb.map(i => by.get(i)!.gender))) throw err('PH_STALE', 'A player’s details changed. Draw again.')
+    // The court's rule: its format, and its level band
+    const rule = courtRules(parse(s.config, {})).get(scId) ?? null
+    const settings = clubSettings(club)
+    const no = cannotStart(rule, sc.name, p.format, ids.map(i => by.get(i)!.current_rating), settings, parse<DrawnFor>(p.explanation, {}))
+    if (no) throw err('PH_CONFLICT', no)
     // Still fair? Only players who were already passed over when the teams were drawn may be passed over now.
-    const cands = q.filter(x => x.state === 'waiting').map(toCand)
+    // On a court with a level band, only players who fit the band count.
+    const cands = q.filter(x => x.state === 'waiting').map(toCand).filter(c => fitsBand(rule, settings, c.rating))
     const nowBypassed = bypassedIds(cands, ids, p.format, cfg.max_bypasses)
     const allowed = new Set<string>(parse<{ bypassed?: string[] }>(p.explanation, {}).bypassed ?? [])
     if (nowBypassed.some(i => !allowed.has(i))) throw err('PH_STALE', 'Someone with a longer wait is back in the queue. Draw again.')
@@ -1406,7 +1489,7 @@ export async function setServe(ctx: Ctx, a: Record<string, unknown>) {
 export async function swapPlayer(ctx: Ctx, a: Record<string, unknown>) {
   requireRole(ctx, 'scorer')
   const id = idArg(a.match_id, 'Match'), out = idArg(a.out_id, 'Player'), inn = idArg(a.in_id, 'Player')
-  return mutate(ctx, 'swapPlayer', requestId(a.request_id), async () => {
+  return mutate(ctx, 'swapPlayer', requestId(a.request_id), async club => {
     const m = await liveMatch(ctx, id)
     if (m.score_a || m.score_b) throw err('PH_CONFLICT', 'Players can only be changed before the first point.')
     const mp = await row<{ id: string; team: Team; prior_eligible_since: number }>(ctx.db, 'SELECT id, team, prior_eligible_since FROM match_players WHERE match_id = ? AND player_id = ? AND active = 1', id, out)
@@ -1418,6 +1501,9 @@ export async function swapPlayer(ctx: Ctx, a: Record<string, unknown>) {
     const teams = await teamsOf(ctx, id)
     teams[mp.team] = teams[mp.team].map(x => (x === out ? inn : x))
     if (!formatFits(m.format, teams.A.map(i => by.get(i)!.gender), teams.B.map(i => by.get(i)!.gender))) throw err('PH_INVALID', `That change doesn't fit ${FORMAT_LABEL[m.format]}.`)
+    const s = await getSession(ctx, m.session_id)
+    const rule = courtRules(parse(s.config, {})).get(m.session_court_id) ?? null
+    if (!fitsBand(rule, clubSettings(club), e.current_rating)) throw err('PH_INVALID', `${e.display_name} does not fit this court's rule (${ruleLabel(rule)}).`)
     const now = ctx.now()
     return {
       stmts: [
@@ -1546,6 +1632,31 @@ export async function finalizeMatch(ctx: Ctx, a: Record<string, unknown>) {
     if (!isGameComplete(m.score_a, m.score_b, m.target_points)) throw err('PH_INVALID', `The game isn't finished. Play to ${m.target_points}, Slide 2 (win by 2).`)
     const s = await getSession(ctx, m.session_id)
     return finishPlan(ctx, club, m, s, 'saved by scorer')
+  })
+}
+
+/** No scorer on a court: an organizer types the final score the players report, and the result is saved at once. */
+export async function enterScore(ctx: Ctx, a: Record<string, unknown>) {
+  requireRole(ctx, 'scorer')
+  const id = idArg(a.match_id, 'Match'), expected = int(a.expected_version, 'Version', 0, 1e9)
+  const sa = int(a.score_a, 'Team A score', 0, 99), sb = int(a.score_b, 'Team B score', 0, 99)
+  return mutate(ctx, 'enterScore', requestId(a.request_id), async club => {
+    const m = await liveMatch(ctx, id)
+    if (m.version !== expected) throw err('PH_STALE', 'The score changed on another device. Check it and save again.')
+    const ok = finalScoreCheck(sa, sb, m.target_points)
+    if (!ok.ok) throw err('PH_INVALID', ok.reason)
+    const s = await getSession(ctx, m.session_id)
+    const now = ctx.now(), v = m.version + 1
+    const plan = await finishPlan(ctx, club, { ...m, score_a: sa, score_b: sb, version: v }, s, 'score typed by organizer')
+    return {
+      ...plan,
+      stmts: [
+        st(ctx.db, "UPDATE matches SET score_a = ?, score_b = ?, version = ?, status = 'in_progress', started_at = coalesce(started_at, ?) WHERE id = ?", sa, sb, v, now, id),
+        st(ctx.db, "UPDATE queue_entries SET state = 'playing' WHERE reserved_match_id = ? AND state = 'reserved'", id),
+        audit(ctx, 'score.typed', id, { score_a: sa, score_b: sb, before: [m.score_a, m.score_b] }),
+        ...plan.stmts,
+      ],
+    }
   })
 }
 
@@ -1713,10 +1824,10 @@ export async function cancelMatch(ctx: Ctx, a: Record<string, unknown>) {
 export const OPS = {
   updateClub, updateSettings, createAccessCode, revokeAccessCode,
   registerPlayer, addPlayers, updatePlayer, adjustRating, startFresh, mergePlayers, archivePlayer, archivePlayers, removePlayerPhoto, postAnnouncement, updateAnnouncement,
-  createSession, updateSession, addCourt, setCourtAvailable, renameCourt, closeSession,
+  createSession, updateSession, addCourt, setCourtAvailable, setCourtRule, renameCourt, closeSession,
   scheduleSession, editScheduled, cancelScheduled, startScheduled, setStandby, checkinLink, clubCheckinLink, inviteLink, decideJoin, removeMember, restoreMember,
   checkIn, checkOut, setResting, setPair, setTarget, setDuprId,
-  generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, submitScore, confirmScore, rejectScore, correctResult, undoFinish, cancelMatch,
+  generateProposal, manualProposal, assignMatch, recordScore, setServe, swapPlayer, finalizeMatch, enterScore, submitScore, confirmScore, rejectScore, correctResult, undoFinish, cancelMatch,
 } satisfies Record<string, (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>>
 export type OpName = keyof typeof OPS
 

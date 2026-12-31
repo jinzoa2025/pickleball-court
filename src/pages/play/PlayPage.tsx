@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { JoinRequestsNote } from '@/pages/players/JoinRequests'
 import { Hourglass, LayoutGrid, MoonStar, Play as PlayIcon, QrCode, Square, Trophy, Users } from 'lucide-react'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
+import { cannotStart, courtRules } from '@/domain/courtRules'
 import type { PlayerRow } from '@/lib/model'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
 import { Button, Empty, IconButton, Sheet, Spinner } from '@/components/ui'
@@ -84,6 +85,11 @@ export function PlayPage() {
   const myMatch = myMp ? liveMatches.find(m => m.id === myMp.match_id) : undefined
   const myCall: MyCall | null = myMp && myMatch ? { matchId: myMatch.id, court: live.courts.find(c => c.id === myMatch.session_court_id)?.name ?? 'Court',
     myTeam: myMp.team, teams: teamsOf(myMatch.id), assignedAt: myMatch.assigned_at } : null
+  const rules = courtRules(session.config)
+  const placeBlock = (scId: string, name: string) => live.proposal
+    ? cannotStart(rules.get(scId), name, live.proposal.format, [...live.proposal.team_a, ...live.proposal.team_b].map(id => byId.get(id)?.current_rating ?? 0), s.settings, live.proposal.explanation)
+    : null
+  const startable = freeCourts.filter(c => !placeBlock(c.id, c.name))
   const winnersOn = !!session.config.winners
   const teamsLabel = winnersOn ? `${MODE_LABEL[session.competition_mode]}, winners vs winners` : MODE_LABEL[session.competition_mode]
   const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
@@ -142,7 +148,7 @@ export function PlayPage() {
 
       <div className="mt-3 sm:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-3 sm:space-y-4">
-          {standby ? <StandbyCard sessionId={session.id} standby={standby} canScore={scorer} here={here} onEdit={() => setStandbyEdit(true)} /> : <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={freeCourts} waiting={waiting}
+          {standby ? <StandbyCard sessionId={session.id} standby={standby} canScore={scorer} here={here} onEdit={() => setStandbyEdit(true)} /> : <NextUp sessionId={session.id} proposal={live.proposal} byId={byId} freeCourts={startable} anyFree={freeCourts.length > 0} hasRules={rules.size > 0} waiting={waiting}
             waitingPlayers={waitingPlayers}
             defaultFormat={session.default_format} canScore={scorer} onManual={(a, b) => setManual({ a: a ?? [], b: b ?? [], format: a ? live.proposal?.format : undefined })} />}
           <section aria-label="Courts">
@@ -154,7 +160,9 @@ export function PlayPage() {
                 return <CourtCard key={c.id} court={c} match={m} teams={m ? teamsOf(m.id) : { A: [], B: [] }} canScore={scorer} now={now}
                   myTeam={s.settings.player_scoring === 0 ? null : mine} claim={m ? session.config.claims?.[m.id] : undefined}
                   serveSaved={m ? session.config.serve?.[m.id] : undefined} waitingPlayers={waitingPlayers} sessionId={session.id} sessionTarget={session.target_points}
-                  placing={pendingName === 'assignMatch'}
+                  placing={pendingName === 'assignMatch'} rule={rules.get(c.id) ?? null} settings={s.settings}
+                  placeBlock={placeBlock(c.id, c.name)} drawing={pendingName === 'generateProposal'}
+                  onDrawHere={scorer && !standby && c.available && !m ? () => run('generateProposal', { session_id: session.id, session_court_id: c.id }, { success: `Teams drawn for ${c.name}.` }) : undefined}
                   onPlaceHere={scorer && live.proposal ? () => run('assignMatch', { proposal_id: live.proposal!.id, session_court_id: c.id }, { success: 'Match is on court.' }) : undefined} />
               })}
             </div>

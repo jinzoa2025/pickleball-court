@@ -4,6 +4,7 @@ import type { Streak } from '@/domain/streak'
 /** Shapes the API returns (times are epoch milliseconds), plus adapters to the domain types used by stats. */
 import type { CompetitionMode, Explanation, Gender, Match, MatchFormat, MatchPlayer, Player, QueueState, RatingHistory, Role, Settings, Team } from '@/domain/types'
 import type { Result } from '@/domain/stats'
+import type { DrawnFor } from '@/domain/courtRules'
 
 export interface PlayerRow {
   id: string; display_name: string; gender: Gender; initial_rating: number; current_rating: number
@@ -45,7 +46,7 @@ export function partsOf(x: { rating_parts?: string | null }): PointPart[] {
 }
 export interface ProposalRow {
   id: string; session_id: string; format: MatchFormat; mode: CompetitionMode; team_a: string[]; team_b: string[]
-  explanation: Explanation & { bypassed?: string[]; rule?: string }; override_reason: string | null; created_at: number; expires_at: number
+  explanation: Explanation & DrawnFor & { bypassed?: string[]; rule?: string; court_name?: string }; override_reason: string | null; created_at: number; expires_at: number
 }
 export interface ClubState {
   club: { id: string; name: string; slug: string; timezone: string; public_visibility: boolean; created_at: number

@@ -16,3 +16,16 @@ export function scoreStatus(a: number, b: number, target: number): string {
   if (Math.max(a, b) >= target - 1) return `Game point ${a > b ? 'Team A' : 'Team B'}`
   return `To ${target} · Slide 2`
 }
+
+/**
+ * A typed final score: is it a real finished game to this target, win by 2?
+ * The winner has exactly the target and the loser 2 or more behind, or past the target by exactly 2 (a deuce game).
+ */
+export function finalScoreCheck(a: number, b: number, target: number): { ok: true } | { ok: false; reason: string } {
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return { ok: false, reason: 'Type both scores as whole numbers.' }
+  const hi = Math.max(a, b), lo = Math.min(a, b)
+  if (hi < target) return { ok: false, reason: `Nobody has reached ${target} yet. The winner needs ${target}.` }
+  if (hi - lo < 2) return { ok: false, reason: `A game to ${target} is won by 2, so ${hi}–${lo} is not finished.` }
+  if (hi > target && hi - lo !== 2) return { ok: false, reason: `Past ${target}, a game ends as soon as a team leads by 2, so ${hi}–${lo} can't happen. Check the score.` }
+  return { ok: true }
+}

@@ -13,7 +13,9 @@ import { Avatar, Button, DivisionBadge, Select, Sheet } from '@/components/ui'
 const FORMATS: MatchFormat[] = ['open', 'mixed', 'mens', 'womens', 'gender_separated']
 
 interface Props {
-  sessionId: string; proposal: ProposalRow | null; byId: Map<string, PlayerRow>; freeCourts: SessionCourtRow[]
+  sessionId: string; proposal: ProposalRow | null; byId: Map<string, PlayerRow>
+  /** free courts these teams may start on (court rules already checked) */
+  freeCourts: SessionCourtRow[]; anyFree?: boolean; hasRules?: boolean
   waiting: number; waitingPlayers: PlayerRow[]; defaultFormat: MatchFormat; canScore: boolean; onManual: (a?: string[], b?: string[]) => void
 }
 
@@ -40,7 +42,7 @@ function Shuffling({ names }: { names: string[] }) {
   )
 }
 
-export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waitingPlayers, defaultFormat, canScore, onManual }: Props) {
+export function NextUp({ sessionId, proposal, byId, freeCourts, anyFree = freeCourts.length > 0, hasRules = false, waiting, waitingPlayers, defaultFormat, canScore, onManual }: Props) {
   const { run } = useOp()
   const [format, setFormat] = useState<MatchFormat>(defaultFormat)
   const [why, setWhy] = useState(false)
@@ -52,7 +54,8 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
   const draw = async (how: 'new' | 'partners' | 'names' = 'new', mix = false) => {
     if (drawing) return
     setDrawing(true)
-    const go = run('generateProposal', { session_id: sessionId, format, reshuffle: how === 'partners', redraw: how === 'names', ...(mix ? { mix: true } : {}) }, { raw: true })
+    const court = how !== 'new' ? proposal?.explanation.court_id : undefined
+    const go = run('generateProposal', { session_id: sessionId, format, reshuffle: how === 'partners', redraw: how === 'names', ...(court ? { session_court_id: court } : {}), ...(mix ? { mix: true } : {}) }, { raw: true })
       .then(() => setWaitNote(null), (e: unknown) => {
         if (e instanceof PHError && e.code === 'PH_WAITING') setWaitNote(e.message)
         else toast.show(e instanceof Error ? e.message : 'Something went wrong.', 'error')
@@ -78,7 +81,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
         <BouncingBall />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-[0.9375rem] font-semibold"><span className="tnum">{waiting}</span> waiting</div>
-          <div className="truncate text-xs text-sub">{ready ? 'Ready to draw' : `Need ${4 - waiting} more`}</div>
+          <div className="truncate text-xs text-sub">{!ready ? `Need ${4 - waiting} more` : hasRules ? 'Draws fill the next free court by its rule' : 'Ready to draw'}</div>
         </div>
         <DrawHelp label="" className="size-10 shrink-0 px-0" />
         {canScore && <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-3">
@@ -108,7 +111,7 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
     <section key={proposal.id} className={`card relative overflow-hidden border-lime/40 p-3 shadow-[var(--shadow-glow)] sm:p-4 ${sending ? 'send-off' : 'deal-in'}`} aria-label="Next match">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="eyebrow">Next up · {FORMAT_LABEL[proposal.format]}</div>
+          <div className="eyebrow">Next up{ex.court_name ? ` · for ${ex.court_name}` : ''} · {FORMAT_LABEL[proposal.format]}</div>
           <h2 className="display mt-1 text-[1.375rem] sm:text-[1.625rem]">{proposal.override_reason ? 'Teams picked by hand' : 'Fair teams drawn'}</h2>
         </div>
         <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why?</Button>
@@ -135,8 +138,9 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, waiting, waiting
       </div>
       {canScore && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2 sm:mt-3">
-          {!freeCourts.length && <p className="flex basis-full items-center gap-1.5 text-xs leading-snug text-sub"><Clock size={13} className="shrink-0" aria-hidden />All courts are busy. These teams can wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before a fresh draw.</p>}
-          {freeCourts.length > 0 && freeCourts.map(c => (
+          {!freeCourts.length && anyFree && <p className="flex basis-full items-center gap-1.5 text-xs leading-snug text-sub"><Clock size={13} className="shrink-0" aria-hidden />These teams don't fit the rules of the free courts. Draw again, or wait for {ex.court_name ?? 'a court that fits'}.</p>}
+          {!freeCourts.length && !anyFree && <p className="flex basis-full items-center gap-1.5 text-xs leading-snug text-sub"><Clock size={13} className="shrink-0" aria-hidden />All courts are busy. These teams can wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before a fresh draw.</p>}
+          {freeCourts.length > 0 && [...freeCourts].sort((x, y) => Number(y.id === ex.court_id) - Number(x.id === ex.court_id)).map(c => (
             <Button key={c.id} size="sm" disabled={!!sending && sending !== c.id} className={sending === c.id ? 'sending' : ''} onClick={() => assign(c.id)}>
               {sending === c.id ? <>Sending to {c.name}<ArrowRight size={16} className="nudge-right" /></> : <>Start on {c.name}</>}
             </Button>

@@ -1,8 +1,8 @@
 import { mulberry32 } from './rng'
 /**
- * Fair random matchmaking, algorithm "mm-1". This is a line-for-line mirror of the SQL in
- * supabase/migrations/*_functions.sql (pick_quartet, pair_history, score_split, generate_match_proposal),
- * so the on-device backend, tests and the "Why these teams?" sheet all use the same rules as the server.
+ * Fair random matchmaking, algorithm "mm-1". This file is the only copy of the rules (the old Supabase SQL
+ * mirror is gone): the Cloudflare server, the on-device demo, tests and the "Why these teams?" sheet all use it.
+ * Court rules (src/domain/courtRules.ts) narrow the waiting players before these rules run.
  */
 import type { CompetitionMode, Gender, MatchFormat, SplitScore, Team } from './types'
 import { expectedScore } from './elo'
