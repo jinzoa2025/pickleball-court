@@ -56,7 +56,7 @@ export function WinnersToggles({ winners, keepTeams, onWinners, onKeepTeams }: {
 export function AutoDrawChoice({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
     <Field label="When a court opens" hint={value
-      ? 'The next game starts on that court by itself, from the players who waited longest. A court with a rule (like Beginners or Women’s) only takes players who fit it. You can still swap a player or cancel the game.'
+      ? 'The next game starts on that court by itself, drawn the same fair way as the Draw teams button. A court with a rule (like Beginners or Women’s) only takes players who fit it. You can still swap a player or cancel the game.'
       : 'An organizer taps Draw teams, then Start on a court. Same as now.'}>
       <Segmented label="When a court opens" value={value ? 'auto' : 'manual'} onChange={v => onChange(v === 'auto')}
         options={[{ value: 'manual', label: 'Manual draw' }, { value: 'auto', label: 'Auto draw' }]} />
