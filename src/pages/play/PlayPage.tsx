@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { JoinRequestsNote } from '@/pages/players/JoinRequests'
-import { Hourglass, LayoutGrid, MoonStar, Play as PlayIcon, QrCode, Square, Trophy, Users } from 'lucide-react'
+import { Hourglass, LayoutGrid, MoonStar, Play as PlayIcon, QrCode, Square, Trophy, Users, Zap } from 'lucide-react'
 import { FORMAT_LABEL, MODE_LABEL, type MatchFormat } from '@/domain/types'
 import { cannotStart, courtRules } from '@/domain/courtRules'
 import type { PlayerRow } from '@/lib/model'
@@ -91,6 +91,7 @@ export function PlayPage() {
     : null
   const startable = freeCourts.filter(c => !placeBlock(c.id, c.name))
   const winnersOn = !!session.config.winners
+  const autoOn = session.config.auto_draw === true
   const teamsLabel = winnersOn ? `${MODE_LABEL[session.competition_mode]}, winners vs winners` : MODE_LABEL[session.competition_mode]
   const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
 
@@ -140,6 +141,7 @@ export function PlayPage() {
             : <span className="whitespace-nowrap">To {session.target_points}</span>}
           {scorer ? <button type="button" onClick={() => setTeamsOpen(true)} className="-my-1 flex items-center gap-1 whitespace-nowrap py-1 font-semibold text-lime underline decoration-dotted underline-offset-2" aria-label={`Teams: ${teamsLabel}. Change`}>{winnersOn && <Trophy size={13} aria-hidden />}{teamsLabel}</button>
             : <span className="flex items-center gap-1 whitespace-nowrap">{winnersOn && <Trophy size={13} aria-hidden />}{teamsLabel}</span>}
+          {autoOn && <span className="flex items-center gap-1 whitespace-nowrap rounded-full bg-lime/10 px-2 py-0.5 text-[0.75rem] font-semibold text-lime" title="Open courts get their next game by themselves"><Zap size={12} aria-hidden />Auto draw</span>}
         </div>
       </div>
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
@@ -179,7 +181,7 @@ export function PlayPage() {
       <ScheduleSection s={s} />
       <div className="mt-6 empty:hidden"><TournamentEntry where="bottom" /></div>
       {qr && <CheckinQrSheet s={s} onClose={() => setQr(false)} />}
-      {scorer && <TeamsSheet open={teamsOpen} onClose={() => setTeamsOpen(false)} sessionId={session.id} mode={session.competition_mode} winners={winnersOn} keepTeams={session.config.winners_keep_teams !== false} />}
+      {scorer && <TeamsSheet open={teamsOpen} onClose={() => setTeamsOpen(false)} sessionId={session.id} mode={session.competition_mode} winners={winnersOn} keepTeams={session.config.winners_keep_teams !== false} autoDraw={autoOn} />}
       {scorer && <TargetSheet open={targetOpen} onClose={() => setTargetOpen(false)} sessionId={session.id} sessionTarget={session.target_points} />}
       {scorer && <StandbySheet open={standbyEdit} onClose={() => setStandbyEdit(false)} sessionId={session.id} current={standby} />}
       <YouAreUp call={myCall} />

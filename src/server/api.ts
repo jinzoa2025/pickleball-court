@@ -28,6 +28,7 @@ import { EVENT_OPS } from './events'
 import { RECOUNT_OPS } from './recount'
 import { LINK_OPS, accountMatches } from './links'
 import { kudosGet, kudosGive } from './kudos'
+import { AUTO_DRAW_AFTER, autoFill } from './autodraw'
 import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -167,6 +168,8 @@ export async function handle(req: Request, env: Env): Promise<Response> {
         : Object.hasOwn(RECOUNT_OPS, op[1]) ? await RECOUNT_OPS[op[1] as keyof typeof RECOUNT_OPS](ctx, a)
         : Object.hasOwn(LINK_OPS, op[1]) ? await LINK_OPS[op[1] as keyof typeof LINK_OPS](ctx, a)
         : await TOURNAMENT_OPS[op[1] as keyof typeof TOURNAMENT_OPS](ctx, a)
+      // auto draw: a court that just opened gets its next game now; a problem here never undoes the action itself
+      if (AUTO_DRAW_AFTER.has(op[1])) await autoFill(ctx).catch(e => console.error('picklehub auto draw', e))
       // ?with=state sends the fresh screen back with the answer, so the app needs no second trip to show the change
       if (url.searchParams.get('with') !== 'state') return ok(data)
       const state = await clubState(ctx).catch(() => null)

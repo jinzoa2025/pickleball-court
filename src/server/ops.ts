@@ -945,12 +945,14 @@ export async function updateSession(ctx: Ctx, a: Record<string, unknown>) {
     const cfg = parse<Record<string, unknown>>(s.config, {})
     const winners = a.winners === undefined ? !!cfg.winners : bool(a.winners, 'Winners vs winners')
     const keepTeams = a.keep_teams === undefined ? cfg.winners_keep_teams !== false : bool(a.keep_teams, 'Keep teams')
-    const config = { ...cfg, winners, winners_keep_teams: keepTeams }
+    // auto draw: a court that opens gets its next game at once (see autodraw.ts)
+    const autoDraw = a.auto_draw === undefined ? cfg.auto_draw === true : bool(a.auto_draw, 'Auto draw')
+    const config = { ...cfg, winners, winners_keep_teams: keepTeams, auto_draw: autoDraw }
     return {
       stmts: [st(ctx.db, 'UPDATE sessions SET title = ?, competition_mode = ?, default_format = ?, ranked_default = ?, target_points = ?, config = ? WHERE id = ?', title, mode, format, ranked, target, JSON.stringify(config), id),
         st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE session_id = ? AND status = 'open'", id), ...bumpQueue(ctx, id),
-        audit(ctx, 'session.update', id, { mode, format, ranked: !!ranked, target, winners, keep_teams: keepTeams })],
-      result: { id, mode, format, ranked: !!ranked, target, winners, keep_teams: keepTeams },
+        audit(ctx, 'session.update', id, { mode, format, ranked: !!ranked, target, winners, keep_teams: keepTeams, auto_draw: autoDraw })],
+      result: { id, mode, format, ranked: !!ranked, target, winners, keep_teams: keepTeams, auto_draw: autoDraw },
     }
   })
 }
