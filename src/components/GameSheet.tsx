@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { PencilLine, RotateCcw, Trophy } from 'lucide-react'
+import { HandHeart, PencilLine, RotateCcw, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { FORMAT_LABEL } from '@/domain/types'
-import { can, useAuth, useOp } from '@/lib/session'
+import { can, useAuth, useClub, useOp } from '@/lib/session'
+import { KudosPicker } from '@/components/Kudos'
 import { minutes, when } from '@/lib/format'
 import { Avatar, Button, Field, Input, Sheet } from '@/components/ui'
 import { isGameComplete } from '@/domain/scoring'
@@ -53,6 +54,7 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
           )
         })}
       </div>
+      {!cancelled && m.status === 'completed' && <GiveKudos m={m} ids={players.map(x => x.player_id)} byId={byId} />}
       {cancelled && m.cancel_reason && <p className="mt-3 text-sm text-sub">Reason: {m.cancel_reason}</p>}
       {!cancelled && m.override_reason && <p className="mt-3 flex items-start gap-1.5 text-sm text-sub"><PencilLine size={15} className="mt-0.5 shrink-0 text-lime" />An admin fixed this score: {m.override_reason}</p>}
       {!m.ranked && !cancelled && <p className="mt-3 text-xs text-mute">Casual games do not change ratings.</p>}
@@ -61,6 +63,32 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
         : <p className="mt-3 text-xs text-mute">This score is locked. Ask an admin if it is wrong.</p>)}
       {!cancelled && m.status === 'completed' && reopen && staff && !fix && <UndoFinish m={m} onDone={onClose} inline={admin} />}
     </Sheet>
+  )
+}
+
+/** Under a finished game: tap a player, then tap what they did well. */
+function GiveKudos({ m, ids, byId }: { m: MatchRow; ids: string[]; byId: Map<string, PlayerRow> }) {
+  const me = useClub().data?.me.player_id ?? null
+  const others = ids.filter(id => id !== me && byId.has(id))
+  const [pick, setPick] = useState<string | null>(null)
+  if (!others.length) return null
+  const p = pick ? byId.get(pick) : undefined
+  return (
+    <section className="mt-3 rounded-[var(--radius-btn)] border border-line p-3" aria-label="Give kudos">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><HandHeart size={16} className="text-lime" aria-hidden />Give kudos</h3>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {others.map(id => {
+          const x = byId.get(id)!
+          return (
+            <button key={id} type="button" aria-pressed={pick === id} onClick={() => setPick(pick === id ? null : id)}
+              className={`flex min-h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm font-medium transition ${pick === id ? 'border-lime bg-lime/10' : 'border-line bg-elev hover:border-ink/30'}`}>
+              <Avatar name={x.display_name} photo={x.photo_key} size={28} zoom={false} />{x.display_name.split(' ')[0]}
+            </button>
+          )
+        })}
+      </div>
+      {p && <div className="claim-in mt-1"><KudosPicker key={p.id} playerId={p.id} name={p.display_name} matchId={m.id} /></div>}
+    </section>
   )
 }
 

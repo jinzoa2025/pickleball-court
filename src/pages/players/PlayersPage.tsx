@@ -15,6 +15,7 @@ import { useToast } from '@/components/Toast'
 import { PasteListSheet } from './PasteListSheet'
 import { JoinRequests } from './JoinRequests'
 import { asset } from '@/lib/format'
+import { KudosCard } from '@/components/Kudos'
 
 export function PlayersPage() {
   const { auth } = useAuth()
@@ -130,6 +131,8 @@ export function PlayerProfile() {
         <Stat label="Point diff" value={signed(stats.point_diff)} />
         <Stat label="Streak" value={stats.current_streak ? `${stats.current_streak.kind}${stats.current_streak.n}` : '—'} />
       </div>
+
+      <KudosCard playerId={p.id} name={p.display_name} />
 
       {res.isLoading ? <Spinner /> : (
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">

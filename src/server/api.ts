@@ -14,6 +14,7 @@
  *   GET  /api/tournaments   GET /api/tournaments/:id         -> the club's tournaments
  *   GET  /api/e/:key, POST /api/e/:key/join|cancel             -> a scheduled game's sign-up page (see events.ts)
  *   GET  /api/t/:key?since=                                  -> live tournament view, no sign-in (secret link)
+ *   GET  /api/kudos?player=   POST /api/kudos                -> a player's kudos; give or take back one (see kudos.ts)
  */
 import { PHError } from '../domain/types'
 import type { DB } from './db'
@@ -26,6 +27,7 @@ import { TOURNAMENT_OPS, publicTournament, tournamentGet, tournamentList } from 
 import { EVENT_OPS } from './events'
 import { RECOUNT_OPS } from './recount'
 import { LINK_OPS, accountMatches } from './links'
+import { kudosGet, kudosGive } from './kudos'
 import { RESERVED_SLUGS, err, newId, newToken, normalizeCode, row, safeEqual, sha256, st } from './util'
 
 export interface Env { DB: DB; SETUP_KEY?: string }
@@ -149,6 +151,8 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (req.method === 'GET' && path === '/api/codes') return ok(await accessCodes(ctx))
     if (req.method === 'GET' && path === '/api/audit') return ok(await auditLog(ctx))
     if (req.method === 'GET' && path === '/api/accounts') return ok(await accountMatches(ctx, url.searchParams.get('player') ?? '', url.searchParams.get('u')))
+    if (req.method === 'GET' && path === '/api/kudos') return ok(await kudosGet(ctx, url.searchParams.get('player')))
+    if (req.method === 'POST' && path === '/api/kudos') return ok(await kudosGive(ctx, await body(req)))
     if (req.method === 'GET' && path === '/api/chat') return ok(await chatList(ctx, Number(url.searchParams.get('before')) || undefined, Number(url.searchParams.get('after')) || undefined))
     if (req.method === 'POST' && path === '/api/chat') return ok(await chatPost(ctx, await body(req)))
     if (req.method === 'POST' && path === '/api/chat/delete') return ok(await chatDelete(ctx, await body(req)))

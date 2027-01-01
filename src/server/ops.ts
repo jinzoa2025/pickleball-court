@@ -518,6 +518,10 @@ export async function mergePlayers(ctx: Ctx, a: Record<string, unknown>) {
       st(ctx.db, 'UPDATE queue_entries SET player_id = ? WHERE player_id = ? AND session_id NOT IN (SELECT session_id FROM queue_entries WHERE player_id = ?)', keep, drop, keep),
       st(ctx.db, 'DELETE FROM queue_entries WHERE player_id = ?', drop),
       st(ctx.db, "UPDATE match_proposals SET status = 'stale' WHERE club_id = ? AND status = 'open'", club.id),
+      // kudos follow the player we keep; one the same giver gave both on the same day counts once
+      st(ctx.db, 'UPDATE OR IGNORE kudos SET to_player = ? WHERE club_id = ? AND to_player = ?', keep, club.id, drop),
+      st(ctx.db, 'UPDATE OR IGNORE kudos SET from_key = ? WHERE club_id = ? AND from_key = ?', keep, club.id, drop),
+      st(ctx.db, 'DELETE FROM kudos WHERE club_id = ? AND (to_player = ? OR from_key = ? OR (to_player = ? AND from_key = ?))', club.id, drop, drop, keep, keep),
       st(ctx.db, 'UPDATE players SET member_id = NULL, archived_at = coalesce(archived_at, ?), updated_at = ? WHERE id = ?', now, now, drop),
       st(ctx.db, 'UPDATE players SET member_id = ?, updated_at = ? WHERE id = ?', stay, now, keep),
     ]

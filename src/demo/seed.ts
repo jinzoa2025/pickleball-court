@@ -10,6 +10,7 @@ import { expectedScore } from '@/domain/elo'
 import { mulberry32 } from '@/domain/rng'
 import { TOURNAMENT_OPS } from '@/server/tournaments'
 import { resolve, type TData } from '@/domain/tournament'
+import { KUDOS, clubDay } from '@/domain/kudos'
 
 const ROSTER: [string, 'male' | 'female', number][] = [
   ['Marco Reyes', 'male', 1640], ['Bea Santos', 'female', 1580], ['Jun Navarro', 'male', 1510], ['Ivy Cruz', 'female', 1470],
@@ -89,8 +90,29 @@ export async function seedDemo(db: DB, realNow = Date.now(), timezone = 'Asia/Ma
   void sid
   await seedTournament(ctx, rnd, () => clock, (t: number) => { clock = t }, realNow)
   await seedEvent(ctx, (t: number) => { clock = t }, realNow, sid)
+  await seedKudos(ctx, rnd, realNow, timezone)
   clock = realNow - 10_000
   return { ownerCode: club.owner_code }
+}
+
+/** Kudos players gave each other over the past weeks, so player pages show some. Better players get more skill kudos. */
+async function seedKudos(ctx: Ctx, rnd: () => number, realNow: number, timezone: string) {
+  const ps = await rows<{ id: string; current_rating: number }>(ctx.db, 'SELECT id, current_rating FROM players WHERE club_id = ? AND archived_at IS NULL ORDER BY current_rating DESC', ctx.clubId)
+  const stmts: ReturnType<typeof st>[] = []
+  for (const [i, p] of ps.entries()) {
+    const givers = ps.filter(x => x.id !== p.id)
+    for (const k of KUDOS) {
+      const chance = k.kind === 'skill' ? 0.5 - i * 0.02 : 0.25
+      if (rnd() > chance) continue
+      const n = 1 + Math.floor(rnd() * (k.kind === 'skill' ? 6 - i / 4 : 4))
+      for (let j = 0; j < n; j++) {
+        const from = givers[Math.floor(rnd() * givers.length)]
+        const at = realNow - (1 + Math.floor(rnd() * 27)) * DAY
+        stmts.push(st(ctx.db, 'INSERT OR IGNORE INTO kudos (club_id, to_player, from_key, tag, day, created_at) VALUES (?, ?, ?, ?, ?, ?)', ctx.clubId, p.id, from.id, k.key, clubDay(at, timezone), at))
+      }
+    }
+  }
+  if (stmts.length) await ctx.db.batch(stmts)
 }
 
 /** A women's doubles tournament: two groups played, the bracket half way, one semifinal on court. */
@@ -164,7 +186,7 @@ async function seedEvent(ctx: Ctx, setClock: (t: number) => void, realNow: numbe
     ['Kim Ong', 'female', 'confirmed', 0, true, null], ['Raimon Ty', 'male', 'confirmed', 0, false, null],
     ['Alexa Chua', 'female', 'pending', 0, false, 'GCash ref 4471 0923'], ['Mico Lee', 'male', 'pending', 1, false, null], ['Shane Yu', 'female', 'pending', 0, false, 'Will pay tonight'],
   ]
-  const stmts = []
+  const stmts: ReturnType<typeof st>[] = []
   let t = realNow - 24 * 3_600_000
   const member = (name: string, gender: string) => {
     const id = newId()
