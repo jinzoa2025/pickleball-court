@@ -54,7 +54,7 @@ export function GameSheet({ m, players, byId, tz, onClose, reopen }: { m: MatchR
           )
         })}
       </div>
-      {!cancelled && m.status === 'completed' && <GiveKudos m={m} ids={players.map(x => x.player_id)} byId={byId} />}
+      {!cancelled && m.status === 'completed' && <GiveKudos m={m} ids={[...players].sort((a, b) => a.team.localeCompare(b.team)).map(x => x.player_id)} byId={byId} />}
       {cancelled && m.cancel_reason && <p className="mt-3 text-sm text-sub">Reason: {m.cancel_reason}</p>}
       {!cancelled && m.override_reason && <p className="mt-3 flex items-start gap-1.5 text-sm text-sub"><PencilLine size={15} className="mt-0.5 shrink-0 text-lime" />An admin fixed this score: {m.override_reason}</p>}
       {!m.ranked && !cancelled && <p className="mt-3 text-xs text-mute">Casual games do not change ratings.</p>}

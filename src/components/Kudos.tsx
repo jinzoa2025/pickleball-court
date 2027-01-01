@@ -10,8 +10,8 @@ export interface KudosView { player_id: string; counts: Record<string, number>; 
 
 /** Skill kudos wear the club's lime, character kudos wear gold, so the two kinds read apart at a glance. */
 const TONE: Record<KudoKind, { dot: string; count: string; ring: string; on: string }> = {
-  skill: { dot: 'bg-lime', count: 'bg-lime/15 text-lime', ring: 'border-lime/30', on: 'border-lime bg-lime/15' },
-  character: { dot: 'bg-gold', count: 'bg-gold/15 text-gold', ring: 'border-gold/35', on: 'border-gold bg-gold/15' },
+  skill: { dot: 'bg-lime', count: 'bg-lime/20 text-lime', ring: 'border-lime/40', on: 'border-lime bg-lime/15' },
+  character: { dot: 'bg-gold', count: 'bg-gold/20 text-gold', ring: 'border-gold/45', on: 'border-gold bg-gold/15' },
 }
 const KIND_LABEL: Record<KudoKind, string> = { skill: 'Skill', character: 'Character' }
 
@@ -50,7 +50,7 @@ export function KudosCard({ playerId, name }: { playerId: string; name: string }
         : chips.length ? (
           <ul className="mt-3 flex flex-wrap gap-2">
             {chips.map(k => (
-              <li key={k.key} className={`flex min-h-10 items-center gap-2 rounded-full border bg-elev py-1 pl-1 pr-3.5 ${TONE[k.kind].ring}`}>
+              <li key={k.key} className={`flex min-h-10 items-center gap-2 rounded-full border bg-surf py-1 pl-1 pr-3.5 ${TONE[k.kind].ring}`}>
                 <span className={`tnum flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-sm font-bold ${TONE[k.kind].count}`}>{k.n}</span>
                 <span className="text-[0.9375rem] font-medium">{k.label}</span>
               </li>
