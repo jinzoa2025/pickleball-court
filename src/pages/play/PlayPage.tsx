@@ -17,6 +17,7 @@ import { CourtScene } from '@/components/Court3DLazy'
 import { CheckinQrSheet, MyQueueCard, ScheduleSection } from './ScheduleAndCheckin'
 import { StandbyCard, StandbySheet, standbyOf } from './Standby'
 import { YouAreUp, type MyCall } from './YouAreUp'
+import { SimplePlayer } from './SimplePlayer'
 import { FinishedGames } from './FinishedGames'
 import { TargetSheet } from './TargetSheet'
 import { TeamsSheet } from './TeamsSheet'
@@ -40,6 +41,11 @@ export function PlayPage() {
   const [standbyEdit, setStandbyEdit] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
   const [teamsOpen, setTeamsOpen] = useState(false)
+  // players see Simple mode unless they asked for everything on this phone
+  const SIMPLE_OFF = 'ph-simple-off'
+  const [everything, setEverything] = useState(() => { try { return localStorage.getItem(SIMPLE_OFF) === '1' } catch { return false } })
+  const showEverything = (on: boolean) => { setEverything(on); try { localStorage.setItem(SIMPLE_OFF, on ? '1' : '0') } catch { /* private mode */ } }
+  const [keepScore, setKeepScore] = useState(false)
   const s = club.data
   const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
   if (club.isLoading) return <Spinner />
@@ -93,6 +99,31 @@ export function PlayPage() {
   const winnersOn = !!session.config.winners
   const autoOn = session.config.auto_draw === true
   const teamsLabel = winnersOn ? `${MODE_LABEL[session.competition_mode]}, winners vs winners` : MODE_LABEL[session.competition_mode]
+  if (auth?.role === 'player' && !everything && s.me.player_id) {
+    const m = myMatch ?? null
+    const mine = myMp?.team ?? null
+    const canKeep = !!m && s.settings.player_scoring !== 0
+    return (
+      <div>
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5"><span className={`size-2 shrink-0 rounded-full ${standby ? 'bg-warn' : 'live-dot bg-lime'}`} /><h1 className="line-clamp-2 min-w-0 text-lg font-semibold leading-tight">{session.title}</h1></div>
+          <NewsButton s={s} />
+        </div>
+        <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
+        <SimplePlayer s={s} byId={byId} call={myCall} standbyUntil={standby ? standby.until ?? 0 : null} onShowAll={() => showEverything(true)} />
+        {m && (
+          <div className="mt-3 space-y-2">
+            <CourtCard court={live.courts.find(c => c.id === m.session_court_id)!} match={m} teams={teamsOf(m.id)} canScore={false} now={now}
+              myTeam={canKeep && keepScore ? mine : null} claim={session.config.claims?.[m.id]} serveSaved={session.config.serve?.[m.id]}
+              sessionId={session.id} sessionTarget={session.target_points} rule={rules.get(m.session_court_id) ?? null} settings={s.settings} />
+            {canKeep && <Button size="lg" variant="secondary" className="w-full" onClick={() => setKeepScore(v => !v)}>{keepScore ? 'Done keeping score' : 'Keep score for this game'}</Button>}
+          </div>
+        )}
+        <YouAreUp call={myCall} />
+      </div>
+    )
+  }
+
   const standbyBtn = scorer && !standby && <IconButton label="Standby until play starts" className="size-10 border border-line bg-surf max-[390px]:size-9" onClick={() => setStandbyEdit(true)}><MoonStar size={16} /></IconButton>
 
   return (
@@ -146,6 +177,7 @@ export function PlayPage() {
       </div>
       <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
       <div className="mt-3 empty:hidden"><TournamentEntry where="top" /></div>
+      {auth?.role === 'player' && <Button variant="secondary" className="mt-3 w-full" onClick={() => showEverything(false)}>Back to the simple view</Button>}
       {auth?.role === 'player' && <MyQueueCard s={s} byId={byId} standbyUntil={standby ? standby.until ?? 0 : null} />}
 
       <div className="mt-3 sm:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
