@@ -348,3 +348,24 @@ input.bare-input, html[data-theme="light"] input.bare-input, html[data-theme="li
 /* rank tags: the tier's light colour on dark, its deep colour on light */
 .rank-ink { color: var(--rk-l); --rk-off: rgb(255 255 255 / .16); }
 html[data-theme="light"] .rank-ink { color: var(--rk-d); --rk-off: rgb(0 0 0 / .12); }
+
+/* ---- easier to see: sun at the courts, older eyes, a TV across the room ---- */
+/* Each team gets a solid colour bar on its left edge, so Team A and Team B differ by more than a pale tint. */
+:root { --color-team-a-bar: #4CB874; --color-team-b-bar: #5B9BEA; }
+html[data-theme="light"] { --color-team-a-bar: #1E7A45; --color-team-b-bar: #1F5FB8; --color-line: #CBD2C6; }
+.border-team-a-line { border-left: 6px solid var(--color-team-a-bar) !important; }
+.border-team-b-line { border-left: 6px solid var(--color-team-b-bar) !important; }
+/* cards keep a clear edge in bright light */
+html[data-theme="light"] .card { border-color: rgba(18, 26, 22, .16); box-shadow: 0 1px 2px rgba(18, 26, 22, .06), 0 6px 18px rgba(18, 26, 22, .08); }
+html[data-theme="light"] .btn-secondary { border-color: rgba(18, 26, 22, .28); }
+/* Bigger text: nothing smaller than about 14px (labels, team names, little counts) */
+html[data-size="large"] .text-\[0\.625rem\], html[data-size="large"] .text-\[0\.6875rem\], html[data-size="large"] .text-\[0\.75rem\], html[data-size="large"] .text-xs { font-size: .8125rem; line-height: 1.3; }
+html[data-size="large"] .eyebrow { font-size: .8125rem; }
+
+/* TV look for the live board: near black, bright text, thick edges */
+.tv-look { --color-bg: #000000; --color-surf: #0B0F0D; --color-ink: #FFFFFF; --color-sub: #D9E3DC; --color-mute: #A9B8AE; --color-line: #3A4A40;
+  --color-lime: #D8FF6B; --color-gold: #FFD257; --color-team-a: #0F3B22; --color-team-b: #0F2A4D; --color-team-a-ink: #9BF0B8; --color-team-b-ink: #A9D0FF;
+  --color-team-a-line: #2E7D4C; --color-team-b-line: #3A6FB5; --color-team-a-bar: #43D17A; --color-team-b-bar: #5AA2FF;
+  background: var(--color-bg); color: var(--color-ink); }
+html[data-theme] .tv-look .card, html .tv-look .card { background: var(--color-surf); border: 2px solid var(--color-line); box-shadow: none; }
+html[data-theme] .tv-look .eyebrow, html .tv-look .eyebrow { color: var(--color-lime); }

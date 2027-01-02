@@ -1,6 +1,6 @@
 import { startRank } from '@/domain/stars'
 import { useEffect, useState } from 'react'
-import { ArrowRight, Clock, Dices, Hand, HelpCircle, Shuffle, Sparkles, Trophy, UserRoundCog } from 'lucide-react'
+import { ArrowRight, ChevronDown, Clock, Dices, Hand, HelpCircle, Shuffle, Sparkles, Trophy, UserRoundCog } from 'lucide-react'
 import { DrawHelp } from '@/components/DrawHelp'
 import { BouncingBall } from '@/components/PickleBall'
 import { FORMAT_LABEL, MODE_LABEL, PHError, type MatchFormat } from '@/domain/types'
@@ -46,6 +46,8 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, anyFree = freeCo
   const { run } = useOp()
   const [format, setFormat] = useState<MatchFormat>(defaultFormat)
   const [why, setWhy] = useState(false)
+  /** the extra choices (new partners, other names, by hand, chances) stay folded away until asked for */
+  const [more, setMore] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [sending, setSending] = useState<string | null>(null)
   /** Winners vs winners: the group up next is waiting for a game on court to finish */
@@ -114,7 +116,6 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, anyFree = freeCo
           <div className="eyebrow">Next up{ex.court_name ? ` · for ${ex.court_name}` : ''} · {FORMAT_LABEL[proposal.format]}</div>
           <h2 className="display mt-1 text-[1.375rem] sm:text-[1.625rem]">{proposal.override_reason ? 'Teams picked by hand' : 'Fair teams drawn'}</h2>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why?</Button>
       </div>
       <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1.5 sm:mt-3 sm:gap-2">
         {(['A', 'B'] as const).map((t, i) => (
@@ -131,24 +132,39 @@ export function NextUp({ sessionId, proposal, byId, freeCourts, anyFree = freeCo
         ))}
         <div className="display flex items-center text-[0.875rem] text-mute sm:text-[1.125rem]" style={{ order: 1 }}>VS</div>
       </div>
-      <div className="mt-2 flex items-center gap-2 text-xs text-sub sm:mt-3">
-        <span className="tnum w-9 text-right">{winA}%</span>
-        <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-team-b" aria-label={`Team A has a ${winA}% chance to win`}><div className="bg-team-a-ink/80" style={{ width: `${winA}%` }} /></div>
-        <span className="tnum w-9">{100 - winA}%</span>
-      </div>
       {canScore && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 sm:mt-3">
-          {!freeCourts.length && anyFree && <p className="flex basis-full items-center gap-1.5 text-xs leading-snug text-sub"><Clock size={13} className="shrink-0" aria-hidden />These teams don't fit the rules of the free courts. Draw again, or wait for {ex.court_name ?? 'a court that fits'}.</p>}
-          {!freeCourts.length && !anyFree && <p className="flex basis-full items-center gap-1.5 text-xs leading-snug text-sub"><Clock size={13} className="shrink-0" aria-hidden />All courts are busy. These teams can wait {minutes(Math.max(0, proposal.expires_at - Date.now()))} before a fresh draw.</p>}
-          {freeCourts.length > 0 && [...freeCourts].sort((x, y) => Number(y.id === ex.court_id) - Number(x.id === ex.court_id)).map(c => (
-            <Button key={c.id} size="sm" disabled={!!sending && sending !== c.id} className={sending === c.id ? 'sending' : ''} onClick={() => assign(c.id)}>
-              {sending === c.id ? <>Sending to {c.name}<ArrowRight size={16} className="nudge-right" /></> : <>Start on {c.name}</>}
+        <div className="mt-3 space-y-2">
+          {!freeCourts.length && anyFree && <p className="flex items-center gap-1.5 text-sm leading-snug text-sub"><Clock size={15} className="shrink-0" aria-hidden />These teams don't fit the rules of the free courts. Draw again, or wait for {ex.court_name ?? 'a court that fits'}.</p>}
+          {!freeCourts.length && !anyFree && <p className="flex items-center gap-1.5 text-sm leading-snug text-sub"><Clock size={15} className="shrink-0" aria-hidden />All courts are busy. These 4 play on the first court that opens.</p>}
+          {freeCourts.length > 0 && [...freeCourts].sort((x, y) => Number(y.id === ex.court_id) - Number(x.id === ex.court_id)).map((c, i) => (
+            <Button key={c.id} size={i === 0 ? 'lg' : 'sm'} variant={i === 0 ? 'primary' : 'secondary'} disabled={!!sending && sending !== c.id} className={`w-full ${sending === c.id ? 'sending' : ''} ${i === 0 ? 'btn-shine' : ''}`} onClick={() => assign(c.id)}>
+              {sending === c.id ? <>Sending to {c.name}<ArrowRight size={18} className="nudge-right" /></> : <>Start on {c.name}</>}
             </Button>
           ))}
-          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => draw('partners')} title="Same 4 players, new partners"><Shuffle size={16} />Swap partners</Button>
-          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => draw('names')} title="Draw 4 other names from players with the same place in line"><Dices size={16} />Re-draw names</Button>
-          <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" disabled={!!sending} onClick={() => onManual(proposal.team_a, proposal.team_b)}><UserRoundCog size={16} />Change players</Button>
-          <p className="flex basis-full flex-wrap items-center gap-x-1 text-xs leading-snug text-sub">Swap partners keeps these 4. Re-draw names picks 4 others who waited as long.<DrawHelp className="-ml-2 h-7 px-2 text-xs" /></p>
+          <button type="button" onClick={() => setMore(v => !v)} aria-expanded={more} className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-[var(--radius-btn)] text-sm font-semibold text-sub hover:text-ink">
+            {more ? 'Fewer choices' : 'Other choices'}<ChevronDown size={16} className={`transition-transform ${more ? 'rotate-180' : ''}`} aria-hidden />
+          </button>
+          {more && (
+            <div className="space-y-2.5 rounded-[var(--radius-btn)] border border-line p-2.5">
+              <div className="grid grid-cols-3 gap-2">
+                <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => draw('partners')} title="Same 4 players, new partners"><Shuffle size={16} />New partners</Button>
+                <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => draw('names')} title="Draw 4 other names from players with the same place in line"><Dices size={16} />Other names</Button>
+                <Button size="sm" variant="secondary" disabled={!!sending} onClick={() => onManual(proposal.team_a, proposal.team_b)}><UserRoundCog size={16} />By hand</Button>
+              </div>
+              <p className="text-xs leading-snug text-sub">New partners keeps these 4. Other names picks 4 others who waited as long.</p>
+              <div className="flex items-center gap-2 text-xs text-sub">
+                <span className="shrink-0">Chance to win</span>
+                <span className="tnum w-9 text-right">{winA}%</span>
+                <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-team-b" aria-label={`Team A has a ${winA}% chance to win`}><div className="bg-team-a-ink/80" style={{ width: `${winA}%` }} /></div>
+                <span className="tnum w-9">{100 - winA}%</span>
+              </div>
+              {!freeCourts.length && !anyFree && <p className="text-xs leading-snug text-sub">If no court opens in {minutes(Math.max(0, proposal.expires_at - Date.now()))}, draw again so new arrivals can play.</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setWhy(true)}><HelpCircle size={16} />Why these teams?</Button>
+                <DrawHelp className="h-9 px-2 text-xs" />
+              </div>
+            </div>
+          )}
         </div>
       )}
 

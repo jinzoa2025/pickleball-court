@@ -42,7 +42,7 @@ interface Props {
 type Step = { k: 'pt'; team: 'A' | 'B'; delta: 1 | -1 } | { k: 'lost' }
 type Reply = { score_a: number; score_b: number; version: number; status: MatchRow['status']; serve?: Serve }
 
-export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHere, placing, serveSaved, waitingPlayers = [], myTeam = null, claim, sessionTarget, sessionId, rule = null, settings = {}, onDrawHere, drawing, placeBlock }: Props) {
+export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHere, serveSaved, waitingPlayers = [], myTeam = null, claim, sessionTarget, sessionId, rule = null, settings = {}, onDrawHere, drawing, placeBlock }: Props) {
   // scorers keep score on every court; a player keeps score on their own game when the club allows it
   const canScore = staff || !!myTeam
   const { run } = useOp()
@@ -257,10 +257,11 @@ export function CourtCard({ court, match, teams, canScore: staff, now, onPlaceHe
             <div className="absolute inset-y-0 left-1/2 w-px bg-line" /><div className="absolute inset-x-0 top-1/2 h-px bg-line" />
           </div>
           <p className="text-sm text-sub">{off ? 'This court is closed for now.' : 'Waiting for the next match.'}</p>
-          {!off && (onPlaceHere || onDrawHere) && (
+          {/* one way to start the next game: the Start button on the Next up card. Here it only says so. */}
+          {!off && onPlaceHere && !placeBlock && <p className="text-sm font-semibold text-lime">Next teams are ready. Tap Start on {court.name} at the top.</p>}
+          {!off && onDrawHere && rule && (
             <div className="flex flex-wrap justify-center gap-2">
-              {onPlaceHere && !placeBlock && <Button size="sm" busy={placing} onClick={onPlaceHere}>Put next match here</Button>}
-              {onDrawHere && rule && <Button size="sm" variant={onPlaceHere && !placeBlock ? 'secondary' : 'primary'} busy={drawing} onClick={onDrawHere}><Shuffle size={15} />Draw for {court.name}</Button>}
+              <Button size="sm" variant={onPlaceHere && !placeBlock ? 'secondary' : 'primary'} busy={drawing} onClick={onDrawHere}><Shuffle size={15} />Draw for {court.name}</Button>
             </div>
           )}
           {!off && staff && !rule && !match && <button type="button" onClick={() => setRuleOpen(true)} className="text-xs text-sub underline decoration-dotted underline-offset-2">Set a rule for this court</button>}
