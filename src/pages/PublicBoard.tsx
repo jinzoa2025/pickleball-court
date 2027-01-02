@@ -86,7 +86,8 @@ export function PublicBoard() {
         <section className="board-next card mt-5 p-4 lg:p-6" aria-label="Next on court">
           <div className="flex flex-wrap items-baseline gap-x-3">
             <h2 className="display text-[1.5rem] text-lime lg:text-[2.5rem]">Next on court</h2>
-            {next.court && <span className="display text-[1.5rem] lg:text-[2.5rem]">{next.court}</span>}
+            {next.court ? <span className="display text-[1.5rem] lg:text-[2.5rem]">{next.court}</span>
+              : <span className="text-lg text-sub lg:text-2xl">on the first court that opens</span>}
           </div>
           <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 lg:gap-6">
             {(['A', 'B'] as const).map((t, i) => (
