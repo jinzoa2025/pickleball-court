@@ -103,9 +103,10 @@ export function ScheduleSection({ s }: { s: ClubState }) {
                       <Button size="sm" variant="secondary" className="w-full" onClick={() => setEditOf(g.id)}><Pencil size={14} />Edit</Button>
                       <Button size="sm" variant="secondary" className="w-full" onClick={() => (g.event ? setShareOf(g.id) : setInviting(g))}><Share2 size={14} />Share</Button>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {!s.live && <Button size="sm" variant="secondary" className="flex-1" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
-                      <Button size="sm" variant="ghost" className={s.live ? 'ml-auto' : ''} aria-label={`Cancel ${g.title}`} onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={14} />Cancel game</Button>
+                    {!s.live && <Button size="sm" variant="secondary" className="w-full" busy={pendingName === 'startScheduled'} onClick={() => run('startScheduled', { session_id: g.id }, { success: 'Session started. Show the check-in code at the courts.' })}><PlayIcon size={14} />Start now</Button>}
+                    {/* cancelling sits apart from Start, at the far side of its own line, so a slip of the finger can't cancel a game */}
+                    <div className="mt-1 flex justify-end border-t border-line pt-2">
+                      <button type="button" className="flex min-h-9 items-center gap-1.5 rounded-[var(--radius-btn)] px-2 text-xs font-semibold text-err hover:bg-err/10" aria-label={`Cancel ${g.title}`} onClick={() => { if (confirm(`Cancel ${g.title} on ${fmt(g.scheduled_at)}? Players who said they are coming will see it is gone.`)) void run('cancelScheduled', { session_id: g.id }, { success: 'Game cancelled.' }) }}><Trash2 size={13} />Cancel this game</button>
                     </div>
                   </div>
                 )}

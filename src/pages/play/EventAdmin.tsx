@@ -10,6 +10,11 @@ import { peso } from '@/lib/format'
 const fmt = (ms: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms)
 export const eventUrl = (key: string) => `${location.origin}/e/${key}`
 const seats = (x: { guests: number }) => 1 + x.guests
+/** "17 people + 3 friends": names on the list, and the extra spots their friends take */
+const people = (list: { guests: number }[]) => {
+  const friends = list.reduce((n, x) => n + x.guests, 0)
+  return `${list.length} ${list.length === 1 ? 'person' : 'people'}${friends ? ` + ${friends} ${friends === 1 ? 'friend' : 'friends'}` : ''}`
+}
 const areaCls = 'w-full min-h-28 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-ink placeholder:text-mute focus:border-lime/70 focus:outline-none'
 
 export interface EventFields { fee: string; guests_max: string; map_url: string; details: string; announce: boolean }
@@ -102,19 +107,19 @@ export function SignupsSheet({ s, g, onClose }: { s: ClubState; g: ScheduledGame
         footer={<><Button variant="secondary" className="flex-1" onClick={() => setEditing(true)}><Pencil size={16} />Change page</Button><Button className="flex-1" onClick={() => setSharing(true)}><Share2 size={16} />Share link</Button></>}>
         <p className="text-sm text-sub">{fmt(g.scheduled_at)} · {g.event.fee ? `${peso(g.event.fee)} per player` : 'Free game, players are confirmed right away'}</p>
         <div className={`mt-3 grid gap-2 ${free ? 'grid-cols-2' : 'grid-cols-3'}`}>
-          <Count label="Confirmed" value={g.capacity ? `${taken}/${g.capacity}` : String(taken)} accent />
-          <Count label="Waitlist" value={String(waiting.reduce((n, x) => n + seats(x), 0))} />
-          {!free && <Count label="Paid" value={`${paidCount}/${confirmed.length}`} />}
+          <Count label="Spots taken" value={g.capacity ? `${taken}/${g.capacity}` : String(taken)} accent />
+          <Count label={waiting.length === 1 ? 'Person waiting' : 'People waiting'} value={String(waiting.length)} />
+          {!free && <Count label="People paid" value={`${paidCount}/${confirmed.length}`} />}
         </div>
         <a href={eventUrl(g.event.share_key)} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-lime"><ExternalLink size={14} />Open the page players see</a>
         {!list.length && <p className="card mt-4 p-4 text-sm text-sub">Nobody signed up yet. Share the link in your group chat.</p>}
         {waiting.length > 0 && <>
-          <h3 className="mt-5 flex items-center gap-1.5 font-semibold"><Hourglass size={15} className="text-gold" />Waitlist · {waiting.length}</h3>
+          <h3 className="mt-5 flex items-center gap-1.5 font-semibold"><Hourglass size={15} className="text-gold" />Waitlist · {people(waiting)}</h3>
           <p className="text-xs text-mute">{free ? 'The game is full. People here move up by themselves when a spot opens, or you can confirm one now.' : 'Confirm each player once they pay. Confirmed players can check in on the day.'}</p>
           <ul className="divide-y divide-line">{waiting.map(row)}</ul>
         </>}
         {confirmed.length > 0 && <>
-          <h3 className="mt-5 flex items-center gap-1.5 font-semibold"><Check size={16} className="text-lime" />Confirmed · {confirmed.length}</h3>
+          <h3 className="mt-5 flex items-center gap-1.5 font-semibold"><Check size={16} className="text-lime" />Confirmed · {people(confirmed)}</h3>
           <ul className="divide-y divide-line">{confirmed.map(row)}</ul>
         </>}
       </Sheet>
@@ -190,8 +195,8 @@ export function EventBadge({ g }: { g: ScheduledGame }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
       <span className={`rounded-full px-2 py-0.5 font-semibold ${g.event.fee ? 'bg-gold/15 text-gold' : 'bg-lime/15 text-lime'}`}>{peso(g.event.fee)}</span>
-      <span className="text-sub">{c} confirmed{g.capacity ? ` of ${g.capacity}` : ''}</span>
-      {w > 0 && <span className="font-semibold text-gold">· {w} waiting</span>}
+      <span className="text-sub">{g.capacity ? `${c} of ${g.capacity} spots taken` : `${c} ${c === 1 ? 'spot' : 'spots'} taken`}</span>
+      {w > 0 && <span className="font-semibold text-gold">· {w} {w === 1 ? 'person' : 'people'} waiting</span>}
       {g.event.details && <span className="flex items-center gap-0.5 text-mute"><Megaphone size={11} aria-hidden />Note</span>}
     </div>
   )
