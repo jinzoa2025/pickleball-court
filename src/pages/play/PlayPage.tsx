@@ -114,15 +114,14 @@ export function PlayPage() {
           <NewsButton s={s} />
         </div>
         <div className="mt-3 empty:hidden"><NewsBar s={s} /></div>
-        <SimplePlayer s={s} byId={byId} call={myCall} standbyUntil={standby ? standby.until ?? 0 : null} onShowAll={() => showEverything(true)} />
-        {m && (
+        <SimplePlayer s={s} byId={byId} call={myCall} standbyUntil={standby ? standby.until ?? 0 : null} onShowAll={() => showEverything(true)} court={m && (
           <div className="mt-3 space-y-2">
             <CourtCard court={live.courts.find(c => c.id === m.session_court_id)!} match={m} teams={teamsOf(m.id)} canScore={false} now={now}
               myTeam={canKeep && keepScore ? mine : null} claim={session.config.claims?.[m.id]} serveSaved={session.config.serve?.[m.id]}
               sessionId={session.id} sessionTarget={session.target_points} rule={rules.get(m.session_court_id) ?? null} settings={s.settings} />
             {canKeep && <Button size="lg" variant="secondary" className="w-full" onClick={() => setKeepScore(v => !v)}>{keepScore ? 'Done keeping score' : 'Keep score for this game'}</Button>}
           </div>
-        )}
+        )} />
         <YouAreUp call={myCall} />
       </div>
     )

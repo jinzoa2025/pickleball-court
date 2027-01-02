@@ -17,8 +17,10 @@ const joinNames = (names: string[]) => names.length <= 1 ? names.join('') : `${n
  * Not checked in, your place in line with a rough wait, the court to go to, or resting.
  * Everything else (courts, line, results) is one tap away under "Show everything".
  */
-export function SimplePlayer({ s, byId, call, standbyUntil, onShowAll }: {
+export function SimplePlayer({ s, byId, call, standbyUntil, onShowAll, court }: {
   s: ClubState; byId: Map<string, PlayerRow>; call: MyCall | null; standbyUntil: number | null; onShowAll: () => void
+  /** the player's own court card, shown right under the big card while they play */
+  court?: React.ReactNode
 }) {
   const { run, pendingName } = useOp()
   const [scan, setScan] = useState(false)
@@ -105,6 +107,7 @@ export function SimplePlayer({ s, byId, call, standbyUntil, onShowAll }: {
           {q?.state === 'resting' && <Button size="lg" variant="secondary" busy={pendingName === 'checkOut'} onClick={() => run('checkOut', args, { success: 'You left the line. See you next time.' })}><LogOut size={20} />Leave</Button>}
         </div>
       </section>
+      {court}
       {lastLine && <p className="card mt-3 p-4 text-center text-lg">{lastLine}</p>}
       <button type="button" onClick={onShowAll} className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-surf text-base font-semibold text-sub">
         Show courts, line and everything<ChevronDown size={18} aria-hidden />
