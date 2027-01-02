@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { Archive, Calculator, Check, CheckSquare, ChevronRight, Combine, Globe, LogIn, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, UserMinus, X } from 'lucide-react'
 import { useMe, useMember } from '@/lib/member'
 import { can, useAuth, useClub, useOp } from '@/lib/session'
@@ -27,33 +27,64 @@ export function AdminPage() {
     { n: s.join_requests.length, label: 'Want to join', hot: s.join_requests.length > 0 },
     { n: s.players.length - active.length, label: 'Archived' },
   ]
+  return <AdminTabs s={s} role={auth.role} label={auth.label} stats={stats} active={active} />
+}
+
+type AdminTab = 'players' | 'club' | 'codes'
+const TABS: { value: AdminTab; label: string }[] = [{ value: 'players', label: 'Players' }, { value: 'club', label: 'Club' }, { value: 'codes', label: 'Codes' }]
+
+/** Admin in three tabs instead of one long page: players, the club's settings, and access codes. The tab is kept in the link, so Back returns to it. */
+function AdminTabs({ s, role, label, stats, active }: { s: ClubState; role: NonNullable<ReturnType<typeof useAuth>['auth']>['role']; label: string; stats: { n: number; label: string; hot?: boolean }[]; active: PlayerRow[] }) {
+  const [params, setParams] = useSearchParams()
+  const tab: AdminTab = (['players', 'club', 'codes'] as const).find(t => t === params.get('tab')) ?? 'players'
+  const pick = (t: AdminTab) => setParams(t === 'players' ? {} : { tab: t }, { replace: true })
+  const asks = s.join_requests.length
   return (
     <div>
       <div className="eyebrow flex items-center gap-1.5"><ShieldCheck size={13} aria-hidden />{s.club.name}</div>
       <h1 className="display text-[1.75rem] leading-tight">Club admin</h1>
-      <RoleCard role={auth.role} label={auth.label} club={s.club.name} />
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {stats.map(x => (
-          <div key={x.label} className="card px-3 py-2.5">
-            <div className={`display tnum text-[1.75rem] leading-none ${x.hot ? 'text-lime' : ''}`}>{x.n}</div>
-            <div className="mt-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-sub">{x.label}</div>
-          </div>
+      <div role="tablist" aria-label="Admin sections" className="sticky top-0 z-10 -mx-1 mt-3 grid grid-cols-3 gap-1 rounded-[var(--radius-btn)] border border-line bg-surf p-1 shadow-sm">
+        {TABS.map(t => (
+          <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => pick(t.value)}
+            className={`flex min-h-12 items-center justify-center gap-1.5 rounded-[calc(var(--radius-btn)-2px)] text-base font-semibold transition ${tab === t.value ? 'bg-lime text-on-lime' : 'text-sub hover:text-ink'}`}>
+            {t.label}{t.value === 'players' && asks > 0 && <span className={`tnum rounded-full px-1.5 text-xs ${tab === t.value ? 'bg-on-lime/20' : 'bg-lime/15 text-lime'}`}>{asks}</span>}
+          </button>
         ))}
       </div>
-      <SiteAdminLink owner={auth.role === 'owner'} />
-      <PlannerLink />
-      <JoinRequests s={s} />
-      <AppMembers members={s.members} />
-      <Roster players={s.players} />
-      <MergeTwice players={active} members={s.members} />
-      <h2 className="display mt-8 text-[1.5rem]">Club details</h2>
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <ClubCard />
-        <CheckinQrCard s={s} />
-        <DirectoryCard />
-        <CodesCard role={auth.role} />
-      </div>
-      <StartFresh players={active.length} />
+      {tab === 'players' && (
+        <div role="tabpanel" aria-label="Players">
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {stats.map(x => (
+              <div key={x.label} className="card px-3 py-2.5">
+                <div className={`display tnum text-[1.75rem] leading-none ${x.hot ? 'text-lime' : ''}`}>{x.n}</div>
+                <div className="mt-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-sub">{x.label}</div>
+              </div>
+            ))}
+          </div>
+          <JoinRequests s={s} />
+          <AppMembers members={s.members} />
+          <Roster players={s.players} />
+          <MergeTwice players={active} members={s.members} />
+        </div>
+      )}
+      {tab === 'club' && (
+        <div role="tabpanel" aria-label="Club" className="mt-4">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <ClubCard />
+            <CheckinQrCard s={s} />
+            <DirectoryCard />
+          </div>
+          <PlannerLink />
+          <SiteAdminLink owner={role === 'owner'} />
+          <StartFresh players={active.length} />
+        </div>
+      )}
+      {tab === 'codes' && (
+        <div role="tabpanel" aria-label="Codes" className="mt-4">
+          <RoleCard role={role} label={label} club={s.club.name} />
+          <div className="mt-3"><CodesCard role={role} /></div>
+        </div>
+      )}
     </div>
   )
 }
@@ -74,15 +105,17 @@ function CheckinQrCard({ s }: { s: ClubState }) {
 function StartFresh({ players }: { players: number }) {
   const { run, pending } = useOp()
   const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const sure = typed.trim().toUpperCase() === 'START FRESH'
   return (
-    <section className="card mt-8 p-4">
+    <section className="card mt-8 border-err/30 p-4">
       <h2 className="display text-[1.25rem]">Start fresh</h2>
       <p className="mt-1 text-sm text-sub">Done testing? Put every rating back to where it started and clear all games.</p>
-      <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}><RotateCcw size={16} />Start fresh</Button>
+      <Button variant="danger" className="mt-3" onClick={() => { setTyped(''); setOpen(true) }}><RotateCcw size={16} />Start fresh</Button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Start fresh?"
         footer={<>
           <Button variant="ghost" className="flex-1" onClick={() => setOpen(false)}>Keep everything</Button>
-          <Button variant="danger" className="flex-1" busy={pending} onClick={async () => {
+          <Button variant="danger" className="flex-1" disabled={!sure} busy={pending} onClick={async () => {
             if (await run('startFresh', { confirm: 'START FRESH' }, { success: 'Fresh start. Every rating is back to the start.' })) setOpen(false)
           }}><RotateCcw size={16} />Yes, start fresh</Button>
         </>}>
@@ -103,6 +136,10 @@ function StartFresh({ players }: { players: number }) {
             </ul>
           </div>
           <p className="rounded-lg bg-err/10 px-3 py-2 font-medium text-err">You can't undo this.</p>
+          <label className="block">
+            <span className="font-semibold">To go ahead, type START FRESH</span>
+            <Input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" placeholder="START FRESH" className="mt-1.5" />
+          </label>
         </div>
       </Sheet>
     </section>
