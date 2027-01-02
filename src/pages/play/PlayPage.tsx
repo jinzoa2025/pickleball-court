@@ -30,8 +30,12 @@ function useNow(ms = 15_000) {
 }
 
 export function PlayPage() {
-  const { auth } = useAuth()
+  const { auth: realAuth } = useAuth()
   const club = useClub()
+  // PREVIEW ONLY (never merge): on the demo, ?as=<first name> shows Play as that player sees it
+  const asName = new URLSearchParams(location.search).get('as')
+  const pv = realAuth?.backend === 'demo' && asName && club.data ? club.data.players.find(p => p.display_name.toLowerCase().startsWith(asName.toLowerCase())) ?? null : null
+  const auth = pv && realAuth ? { ...realAuth, role: 'player' as const } : realAuth
   const { run, pendingName } = useOp()
   const now = useNow()
   const [start, setStart] = useState(false)
@@ -46,7 +50,7 @@ export function PlayPage() {
   const [everything, setEverything] = useState(() => { try { return localStorage.getItem(SIMPLE_OFF) === '1' } catch { return false } })
   const showEverything = (on: boolean) => { setEverything(on); try { localStorage.setItem(SIMPLE_OFF, on ? '1' : '0') } catch { /* private mode */ } }
   const [keepScore, setKeepScore] = useState(false)
-  const s = club.data
+  const s = pv && club.data ? { ...club.data, me: { ...club.data.me, role: 'player' as const, player_id: pv.id } } : club.data
   const byId = useMemo(() => new Map<string, PlayerRow>((s?.players ?? []).map(p => [p.id, p])), [s?.players])
   if (club.isLoading) return <Spinner />
   if (!s) return <Empty title="Could not load the club" body={club.error instanceof Error ? club.error.message : undefined}><Button onClick={() => club.refetch()}>Try again</Button></Empty>
